@@ -4,7 +4,7 @@ const {buildDocument,exportDocument}=require('./pdf.cjs');
 
 const band={id:'internal-long-25',name:'Bande Novembre',arrivalDate:'2026-11-08',received:100,live:100,deaths:0,consumed:0,costs:0,sales:0,
  participants:[{id:'a',name:'Élise',subjects:40},{id:'b',name:'Charles',subjects:60}]};
-const doc=(kind='band',person=null,b=band)=>buildDocument(b,kind,person,{orgName:'Entreprise fictive',farmName:'Ferme fictive',issuedDate:'2026-12-21'});
+const doc=(kind='band',person=null,b=band)=>buildDocument(b,kind,person,{orgName:'Entreprise fictive',farmName:'Ferme fictive',issuedDate:'2026-12-21',exportedBy:'Camille Export'});
 
 test('nom de la bande, motif, participant le cas échéant, puis mois et année de la bande',()=>{
  assert.equal(doc().fileName,'Bande Novembre - Bilan de la bande - 11.26.pdf');
@@ -41,4 +41,28 @@ test('le téléchargement Android et les deux chemins de partage gardent le bon 
 });
 test('annuler le choix du dossier ne génère ni fichier ni partage',async()=>{
  assert.equal(await exportDocument(doc(),'save',{pickFolder:async()=>({granted:false}),print:assert.fail,shareNamed:assert.fail}),'cancelled');
+});
+test('le bilan sépare le titre du nom de la bande et identifie la personne qui répond de l’export',async()=>{
+ const d=doc('band',null,{...band,name:'Janvier',sales:1520,costs:520});
+ assert.equal(d.title,'Bilan de la bande');
+ assert.equal(d.bandName,'Janvier');
+ assert.equal(d.exportedBy,'Camille Export');
+ assert.equal(d.areas.at(-1).tone,'gain');
+ const print=require('./pdf.cjs').documentHtml(d);
+ assert.match(print,/<img alt="" src="data:image\/jpeg;base64,[^"]+">FaremManager/);
+ assert.match(print,/<h1>Janvier<\/h1>/);
+ assert.match(print,/Responsable de la vérification :<\/strong> Camille Export/);
+ assert.match(print,/D’après les rapports, ventes et dépenses enregistrés/);
+ assert.match(print,/<span class="gain">/);
+ await assert.rejects(exportDocument({...d,exportedBy:''},'save',{}),/personne qui exporte/);
+});
+test('les pertes sont signalées dans les trois formats ; le détail financier global reste dans le bilan de bande',()=>{
+ const loss={...band,costs:520,manualExpenses:[{id:'m',category:'misc',date:'2026-11-09',label:'Transport & aide',amount:80}]};
+ const all=doc('all',null,loss),part=doc('part','b',loss),total=doc('band',null,loss);
+ assert.equal(all.areas.at(-1).tone,'loss');
+ assert.equal(part.areas[0].rows.at(-1).tone,'loss');
+ assert.equal(total.areas.at(-1).tone,'loss');
+ assert.match(require('./pdf.cjs').documentHtml(total),/Transport &amp; aide/);
+ assert.deepEqual(all.ledger,[]);assert.deepEqual(part.ledger,[]);
+ assert.equal(doc().areas.at(-1).tone,'neutral');
 });

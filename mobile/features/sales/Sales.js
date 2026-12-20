@@ -1,5 +1,5 @@
 import React,{forwardRef,useImperativeHandle,useRef,useState} from 'react';
-import {Alert,Platform,Text,TextInput,View} from 'react-native';
+import {Alert,Image,Platform,Text,TextInput,View} from 'react-native';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import {StorageAccessFramework,EncodingType} from 'expo-file-system/legacy';
@@ -18,24 +18,36 @@ const localToday=()=>{const d=new Date();return [d.getFullYear(),String(d.getMon
 const dateText=date=>{const d=new Date(date+'T00:00:00Z');return Number.isNaN(+d)?date:new Intl.DateTimeFormat('fr-FR',{day:'numeric',month:'long',timeZone:'UTC'}).format(d);};
 const isDate=s=>{const d=new Date(s+'T00:00:00Z');return /^\d{4}-\d{2}-\d{2}$/.test(s)&&!Number.isNaN(+d)&&d.toISOString().slice(0,10)===s;};
 const card=(name,caption,total)=> <View style={[ui.box,{backgroundColor:colors.soft}]}><Text style={ui.muted}>{name}</Text><Text style={ui.title}>{total}</Text>{caption&&<Text style={ui.muted}>{caption}</Text>}</View>;
-function Rows({items}){return items.map(([name,value,bold=false],i)=><View style={[ui.moneyRow,i>0&&{borderTopWidth:1,borderTopColor:colors.line}]} key={name}><Text style={[ui.muted,{flex:1},bold&&ui.tileTitle]}>{name}</Text><Text style={bold?ui.metricVal:ui.muted}>{value}</Text></View>);}
+const resultColor={gain:'#146339',loss:'#a12029',neutral:'#233445'};
+function Rows({items}){return items.map(([name,value,bold=false,tone],i)=><View style={[ui.moneyRow,i>0&&{borderTopWidth:1,borderTopColor:colors.line}]} key={name}><Text style={[ui.muted,{flex:1},bold&&ui.tileTitle]}>{name}</Text><Text style={[bold?ui.metricVal:ui.muted,tone&&{color:resultColor[tone]}]}>{value}</Text></View>);}
 const saleKinds={band:['Toute la bande','Identité, ventes, charges et résultat'],part:['Un participant','La part d’un seul participant'],all:['Tous les participants','Récapitulatif des parts et résultats']};
 const periods={all:'Toute la bande',week:'7 derniers jours',month:'30 derniers jours'};
 function Numeric({label,value,onChange,i}){
  return <View style={ui.fill}><Text style={[ui.muted,{fontSize:11}]}>{label}</Text><TextInput accessibilityLabel={label+' de la ligne '+(i+1)} value={value} onChangeText={onChange} keyboardType="number-pad" maxLength={12} style={[ui.input,{minHeight:39,paddingHorizontal:8,paddingVertical:5,fontSize:14}]}/></View>;
 }
 function Preview({doc}){
- return <><Text style={ui.tileTitle}>{doc.label}</Text><View style={[ui.box,{padding:17}]}>
-   <Text style={ui.kicker}>{doc.kicker}</Text><Text style={[ui.title,{fontSize:22}]}>{doc.title}</Text>
+ return <View style={[ui.box,{padding:17}]}>
+   <View style={{flexDirection:'row',alignItems:'center',gap:10}}><Image accessible={false} source={{uri:doc.brand.logo}} style={{width:38,height:38,borderRadius:8}}/><Text style={[ui.tileTitle,{flexShrink:1}]}>{doc.brand.name}</Text></View>
+   <Text style={ui.kicker}>{doc.title}</Text>
+   <Text accessibilityRole="header" style={[ui.title,{fontSize:25}]}>{doc.bandName}</Text>
+   <Text style={ui.muted}>{doc.kicker}</Text>
    <Text style={ui.muted}>{doc.period}</Text><Text style={[ui.kicker,{textAlign:'right'}]}>{doc.status}</Text>
    {doc.areas.map((section,i)=><View key={i} style={{borderTopWidth:1,borderTopColor:colors.line,paddingTop:10,gap:5}}>
-    <View style={[ui.topRow,{gap:8}]}><Text style={[ui.tileTitle,{flex:1}]}>{section.title}</Text>{section.summary&&<Text style={ui.metricVal}>{section.summary}</Text>}</View>
+    <View style={[ui.topRow,{gap:8}]}><Text style={[ui.tileTitle,{flex:1}]}>{section.title}</Text>{section.summary&&<Text style={[ui.metricVal,{color:resultColor[section.tone],flexShrink:1,textAlign:'right'}]}>{section.summary}</Text>}</View>
     {section.detail&&<Text style={ui.muted}>{section.detail}</Text>}
-    {section.rows&&<Rows items={section.rows.map(x=>[x.label,x.value,x.em])}/>}
+    {section.rows&&<Rows items={section.rows.map(x=>[x.label,x.value,x.em,x.tone])}/>}
    </View>)}
+   {!!doc.ledger.length&&<View style={{gap:4}}><Section>Détail des dépenses enregistrées</Section>
+    <Rows items={doc.ledger.slice(0,12).map(x=>[x.date+' · '+x.label,x.amount])}/>
+    {doc.ledger.length>12&&<Text style={ui.muted}>Toutes les lignes de dépense figurent dans le PDF.</Text>}
+   </View>}
    {!!doc.notice.length&&<View style={ui.cluster}>{doc.notice.map((x,i)=><Text style={ui.muted} key={i}>{x}</Text>)}</View>}
-   <Text style={[ui.muted,{borderTopWidth:1,borderTopColor:colors.line,paddingTop:8}]}>{doc.footer}</Text>
- </View></>;
+   <View style={{borderTopWidth:1,borderTopColor:colors.line,paddingTop:8,gap:3}}>
+    <Text style={ui.tileTitle}>{doc.exportedBy||'Nom à renseigner'}</Text>
+    <Text style={ui.muted}>Personne qui génère le bilan et vérifie les données.</Text>
+    <Text style={ui.muted}>{doc.sourceText}</Text><Text style={ui.muted}>{doc.footer}</Text>
+   </View>
+ </View>;
 }
 const Sales=forwardRef(function Sales({state,route,go,back,commit},ref){
  const o=access.orgOf(state,route.orgId), farm=o?.farms.find(x=>x.id===route.farmId), b=farm?.bands.find(x=>x.id===route.bandId);
@@ -56,6 +68,9 @@ const Sales=forwardRef(function Sales({state,route,go,back,commit},ref){
  const entry=b?.participants?.find(p=>p.id===route.person);
  const [capital,setCapital]=useState(String(entry?.capital??'')),[withdrawn,setWithdrawn]=useState(String(entry?.withdrawn??''));
  const [error,setError]=useState(''),[message,setMessage]=useState(''),[exporting,setExporting]=useState(false);
+ const profileName=(state.localProfile?.id===state.session?state.localProfile?.name:null)??access.memberOf(o,state.session)?.name;
+ const namedProfile=typeof profileName==='string'&&!/^(vous|espace local|propriétaire)$/i.test(profileName.trim())?profileName.trim():'';
+ const [exportName,setExportName]=useState('');
  const busyExport=useRef(false);
  const rawBack=()=>{
   if(route.name!=='sales-edit'||!changeFlag.current){back();return;}
@@ -210,7 +225,7 @@ const Sales=forwardRef(function Sales({state,route,go,back,commit},ref){
  }
  if(route.name==='result-preview'){
    if(!canExport)return <Intro title="Export non autorisé"/>;
-   let doc;try{doc=pdf.buildDocument(b,route.kind,route.person,{orgName:o.name,farmName:farm.name,issuedDate:localToday()});}catch(e){return <Intro title="Aperçu indisponible" caption={e.message}/>;}
+   let doc;try{doc=pdf.buildDocument(b,route.kind,route.person,{orgName:o.name,farmName:farm.name,issuedDate:localToday(),exportedBy:namedProfile||exportName});}catch(e){return <Intro title="Aperçu indisponible" caption={e.message}/>;}
    const exportPdf=async(action)=>{
     if(busyExport.current)return;
     busyExport.current=true;setExporting(true);setError('');setMessage('');
@@ -235,7 +250,8 @@ const Sales=forwardRef(function Sales({state,route,go,back,commit},ref){
     }catch{setError('Le PDF n’a pas pu être enregistré. Réessayez depuis l’aperçu.');}
     finally{busyExport.current=false;setExporting(false);}
    };
-   return <><Preview doc={doc}/><Tile title="Nom du fichier" detail={doc.fileName}/><View style={ui.cluster}><Action label={exporting?'Préparation du PDF…':'Télécharger le PDF'} disabled={exporting} onPress={()=>exportPdf('save')}/><Action mode="outline" label="Envoyer vers…" disabled={exporting} onPress={()=>exportPdf('share')}/></View>
+   return <>{!namedProfile&&<Field label="Nom de la personne responsable de l’export" value={exportName} onChangeText={setExportName} maxLength={90}/>}
+    <Preview doc={doc}/><Tile title="Nom du fichier" detail={doc.fileName}/><View style={ui.cluster}><Action label={exporting?'Préparation du PDF…':'Télécharger le PDF'} disabled={exporting||!doc.exportedBy} onPress={()=>exportPdf('save')}/><Action mode="outline" label="Envoyer vers…" disabled={exporting||!doc.exportedBy} onPress={()=>exportPdf('share')}/></View>
     {message&&<Text style={ui.note} accessibilityLiveRegion="polite">{message}</Text>}{err}<Text style={[ui.muted,{textAlign:'center'}]}>Les montants sont exprimés en francs CFA.</Text></>;
  }
  return <Intro title="Activité indisponible"/>;
