@@ -128,6 +128,32 @@ function priceProduct(b,d,productId,raw,mutationId){
  if(!unsaved)return next;
  return {...next,reportDrafts:{...reportDrafts(next),[d]:{...unsaved,products:unsaved.products.map(x=>x.id===productId&&!String(x.price??'').trim()?{...x,price:raw}:x)}}};
 }
+const heatingDays=b=>Object.keys(records(b)).filter(d=>records(b)[d].heating!=null).sort();
+function heatingPosition(b,d){
+ const days=heatingDays(b),i=days.indexOf(d);
+ return i<0?null:{position:i+1,total:days.length,previous:days[i-1]??null,next:days[i+1]??null};
+}
+function editHeating(b,d,input,mutationId,expectedRev){
+ assertActive(b);
+ const previous=records(b)[d];
+ if(previous?.heating==null)throw new Error('Aucun chauffage enregistré pour ce jour.');
+ if(!mutationId)throw new Error('Identifiant de saisie absent.');
+ if(queue(b).some(x=>x.id===mutationId))return b;
+ if(previous.rev!==expectedRev)throw new Error('Ce rapport a changé. Revenez à la liste et rouvrez le chauffage.');
+ const fuel=readFuel(input.fuel);
+ // Old reports may only contain a global amount. Do not invent a fuel type.
+ const heating=fuel?Math.round(fuel.quantity*fuel.price):previous.fuel?null:num(input.legacyAmount,'Le montant du chauffage',{required:true});
+ if(heating===null)throw new Error('Choisissez le type de chauffage, puis la quantité et le prix unitaire.');
+ if(previous.heating===heating&&JSON.stringify(previous.fuel??null)===JSON.stringify(fuel))return b;
+ const entry={...previous,fuel,heating,rev:(previous.rev??0)+1};
+ const draft=reportDrafts(b)[d];
+ const patchDraft=draft?{reportDrafts:{...reportDrafts(b),[d]:{...draft,
+  heating:fuel?'':String(heating),
+  fuel:fuel?{...fuel,quantity:String(fuel.quantity),price:String(fuel.price)}:null,
+ }}}:{};
+ return {...b,...patchDraft,reports:{...records(b),[d]:entry},
+  localOutbox:[...queue(b),{id:mutationId,kind:'report',key:d,baseRevision:previous.serverRevision??null,payload:entry}]};
+}
 function journal(b){
  const entries=[...(b.manualExpenses??[]).filter(x=>x.category!=='feedManual'||b.feedCostMode==='manual').map(x=>({...x,category:x.category==='feedManual'?'feed':x.category,source:'manual'}))];
  for(const [d,r] of Object.entries(records(b))){
@@ -138,4 +164,4 @@ function journal(b){
  return entries.sort((a,b)=>(b.date??'').localeCompare(a.date??''));
 }
 const totalCharges=b=>journal(b).reduce((sum,x)=>sum+(x.amount??0),settings.effectiveAmount(b,'costs'));
-module.exports={stamp,addDays,bandDay,period,scopeReportDay,records,reportDrafts,draftShape,saveDraft,saveReport,saveReportPeriod,reportEntered,reportSummary,addExpense,priceProduct,journal,totalCharges};
+module.exports={stamp,addDays,bandDay,period,scopeReportDay,records,reportDrafts,draftShape,saveDraft,saveReport,saveReportPeriod,reportEntered,reportSummary,addExpense,priceProduct,heatingDays,heatingPosition,editHeating,journal,totalCharges};

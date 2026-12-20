@@ -26,6 +26,9 @@ export default function Reports({state,route,go,back,commit}){
  const prior=b?.reportPeriod??(b?m.period(b,b.arrivalDate,'end',defaultEnd):null);
  const [start,setStart]=useState(prior?.start??''),[end,setEnd]=useState(prior?.end??'');
  const [heatingOpen,setHeatingOpen]=useState(false);
+ const [heatingEdit,setHeatingEdit]=useState(()=>route.name==='expense-heating-day'&&b?m.draftShape({...b,reportDrafts:{}},route.date):null);
+ const [heatingRevision]=useState(()=>route.name==='expense-heating-day'&&b?m.records(b)[route.date]?.rev:undefined);
+ const [heatSaving,setHeatSaving]=useState(false),heatBusy=useRef(false);
  const [addingVet,setAddingVet]=useState(null);
  const [vetForm,setVetForm]=useState(vet.blankForm),[vetBusy,setVetBusy]=useState(false),vetSaving=useRef(false);
  const vetChoices=pharmacy.choices(state,route),miscChoices=farm?.preferences?.miscLabels??[];
@@ -161,12 +164,52 @@ export default function Reports({state,route,go,back,commit}){
   const feed=getRows('feed'),vet=getRows('vet');
   return <><Intro kicker={K} title="Dépenses" caption="Un total commun, deux façons de le composer."/>
    <Tile tint title={cash(m.totalCharges(b))} detail={'Charges confirmées'+(unpriced?' · '+unpriced+' ligne(s) à valoriser':'')}/>
-   <Section>À saisir</Section><Tile title="Chauffage et dépenses diverses" detail="Saisie manuelle" onPress={()=>nav('expense-manual')}/>
+   <Section>À saisir et à corriger</Section>
+   <Tile title="Chauffage" detail={m.heatingDays(b).length+' jour(s) saisi(s) dans les rapports'} onPress={()=>nav('expense-heating')}/>
+   <Tile title="Dépenses diverses" detail="Saisies manuelles" onPress={()=>nav('expense-manual')}/>
    <Section>Calculées depuis les rapports</Section>
    <Tile title="Aliment" detail={cash(feed.reduce((n,x)=>n+(x.amount??0),0))+' · '+n.format(feed.reduce((n,x)=>n+(x.quantity??0),0))+' sacs des rapports saisis'} onPress={()=>nav('expense-feed')}/>
    <Tile title="Produits vétérinaires" detail={cash(vet.reduce((n,x)=>n+(x.amount??0),0))+' · '+vet.filter(x=>x.amount===null).length+' prix manquant(s)'} onPress={()=>nav('expense-vet')}/>
    {edit&&<Action label="Ajouter une dépense" onPress={()=>nav('expense-add')}/>}
    <Action label="Voir le journal des charges" mode="outline" onPress={()=>nav('expense-journal')}/>
+  </>;
+ }
+ if(route.name==='expense-heating'){
+  const days=m.heatingDays(b),manual=getRows('heating').filter(x=>x.source==='manual');
+  return <><Intro kicker={K} title="Chauffage" caption="Choisissez le jour à corriger."/>
+   {days.length?days.map(date=>{
+    const row=m.records(b)[date];
+    return <Tile key={date} title={fr(date)} detail={(row.fuel?.type?row.fuel.type+' · ':'')+cash(row.heating)} onPress={()=>nav('expense-heating-day',{date})}/>;
+   }):<Text style={ui.muted}>Aucun chauffage renseigné dans les rapports.</Text>}
+   {!!manual.length&&<><Section>Dépenses saisies séparément</Section>{manual.map(x=><Tile key={x.id} title={x.label} detail={fr(x.date)+' · '+cash(x.amount)}/>)}</>}
+  </>;
+ }
+ if(route.name==='expense-heating-day'){
+  const current=m.records(b)[route.date],pos=m.heatingPosition(b,route.date);
+  if(!pos||!heatingEdit)return <Intro title="Chauffage indisponible"/>;
+  const move=date=>nav('expense-heating-day',{date},{replace:true});
+  const updateFuel=(field,value)=>setHeatingEdit(x=>({...x,fuel:{...x.fuel,[field]:value}}));
+  const save=async date=>{
+   if(heatBusy.current)return;
+   heatBusy.current=true;setHeatSaving(true);setError('');
+   try{
+    await commit(s=>a.updateBand(s,route.orgId,route.farmId,route.bandId,
+     x=>m.editHeating(x,route.date,{fuel:heatingEdit.fuel,legacyAmount:heatingEdit.heating},sourceId,heatingRevision),writeRight));
+    if(date)move(date);else back();
+   }catch(e){setError(e.message);}finally{heatBusy.current=false;setHeatSaving(false);}
+  };
+  return <><Intro kicker={K} title="Chauffage" caption={fr(route.date)+' · '+pos.position+' sur '+pos.total+' jours saisis'}/>
+   {edit?<><Choice label="Type de chauffage" value={heatingEdit.fuel?.type} items={['Bois','Charbon','Gaz']} onChange={value=>updateFuel('type',value)}/>
+    {heatingEdit.fuel?.type?<><Field label="Quantité" value={heatingEdit.fuel?.quantity??''} onChangeText={value=>updateFuel('quantity',value)} keyboardType="decimal-pad"/>
+      <Field label="Prix unitaire (FCFA)" value={heatingEdit.fuel?.price??''} onChangeText={value=>updateFuel('price',value)} keyboardType="number-pad"/></>:
+      <Field label="Ancien montant global (FCFA)" value={heatingEdit.heating??''} onChangeText={heating=>setHeatingEdit(x=>({...x,heating}))} keyboardType="number-pad"/>}
+    {Err}{pos.next&&<Action label="Enregistrer et suivant" disabled={heatSaving} onPress={()=>save(pos.next)}/>}
+    <Action mode={pos.next?'outline':'primary'} label="Enregistrer" disabled={heatSaving} onPress={()=>save(null)}/>
+    {pos.previous&&<Action mode="quiet" label="Enregistrer et précédent" disabled={heatSaving} onPress={()=>save(pos.previous)}/>}
+   </>:<><Tile title={current.fuel?.type??'Chauffage'} detail={(current.fuel?n.format(current.fuel.quantity)+' × '+cash(current.fuel.price)+' · ':'')+cash(current.heating)}/>
+    {pos.next&&<Action label="Suivant" onPress={()=>move(pos.next)}/>}
+    {pos.previous&&<Action mode="quiet" label="Précédent" onPress={()=>move(pos.previous)}/>}
+   </>}
   </>;
  }
  if(route.name==='expense-pending'){
@@ -229,8 +272,8 @@ export default function Reports({state,route,go,back,commit}){
   </>;
  }
  const kind=route.name==='expense-feed'?'feed':route.name==='expense-vet'?'vet':null;
- const list=kind?getRows(kind):route.name==='expense-manual'?journal.filter(x=>x.category==='heating'||x.category==='misc'):journal;
- const title=kind==='feed'?'Coût de l’aliment':kind==='vet'?'Produits vétérinaires':route.name==='expense-manual'?'Chauffage et dépenses diverses':'Journal des charges';
+ const list=kind?getRows(kind):route.name==='expense-manual'?getRows('misc'):journal;
+ const title=kind==='feed'?'Coût de l’aliment':kind==='vet'?'Produits vétérinaires':route.name==='expense-manual'?'Dépenses diverses':'Journal des charges';
  return <><Intro kicker={K} title={title} caption={kind==='feed'?'Les quantités viennent des rapports de la bande.':undefined}/>
   {!kind&&route.name==='expense-journal'&&<Tile tint title="Montant de départ" detail={cash(b.costs)+' · Valeur initiale de la bande'}/>}
   {kind==='feed'&&<Tile tint title={cash(list.reduce((sum,x)=>sum+(x.amount??0),0))} detail={b.feedCostMode==='manual'?'Achats saisis dans les dépenses':n.format(list.filter(x=>x.amount!==null).reduce((sum,x)=>sum+(x.quantity??0),0))+' sacs valorisés'}/>}
@@ -241,7 +284,7 @@ export default function Reports({state,route,go,back,commit}){
     <Action mode="quiet" label={b.feedCostMode==='manual'?'Utiliser les quantités des rapports':'Utiliser les achats saisis dans les dépenses'} onPress={()=>fix(x=>({...x,feedCostMode:x.feedCostMode==='manual'?'computed':'manual'}))}/>
     {b.feedCostMode==='manual'&&<Action mode="outline" label="Ajouter un achat d’aliment" onPress={()=>nav('expense-add',{category:'feedManual'})}/>}</>}
    {Err}<Section>Détail par date</Section></>}
-  {list.length?list.map(x=><View key={x.id} style={{gap:5}}><Tile title={x.label} detail={fr(x.date)+' · '+cash(x.amount)+(x.feedRate?.tariffCode?' · '+cash(x.feedRate.price)+' / sac · Tarif '+x.feedRate.tariffCode+' · '+x.feedRate.storeName:x.source==='report'?' · Rapport d’origine':' · Saisie manuelle')} onPress={x.category==='vet'?()=>nav('expense-price',{rowId:x.id}):x.source==='report'&&canReadReport?()=>reportTo(x.date):undefined}/>
+  {list.length?list.map(x=><View key={x.id} style={{gap:5}}><Tile title={x.label} detail={fr(x.date)+' · '+cash(x.amount)+(x.feedRate?.tariffCode?' · '+cash(x.feedRate.price)+' / sac · Tarif '+x.feedRate.tariffCode+' · '+x.feedRate.storeName:x.source==='report'?' · Rapport d’origine':' · Saisie manuelle')} onPress={x.category==='vet'?()=>nav('expense-price',{rowId:x.id}):x.category==='heating'&&x.source==='report'?()=>nav('expense-heating-day',{date:x.date}):x.source==='report'&&canReadReport?()=>reportTo(x.date):undefined}/>
    {x.attachment&&<Image accessibilityLabel={'Justificatif : '+x.label} source={{uri:x.attachment}} style={{width:92,height:76,borderRadius:7}}/>}</View>):<Text style={ui.muted}>Aucune ligne enregistrée ici.</Text>}
   {kind==='feed'&&<><Tile tint title="Corriger à la source" detail={'Quantités : rapport d’origine.\nPrix de cette bande : Modifier le prix par âge.'}/>{canReadReport&&<Action mode="outline" label="Ouvrir les rapports d’origine" onPress={()=>nav('report-period')}/>}</>}
   {route.name==='expense-manual'&&edit&&<Action label="Ajouter une dépense" onPress={()=>nav('expense-add')}/>}

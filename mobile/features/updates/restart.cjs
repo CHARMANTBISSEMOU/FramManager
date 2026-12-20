@@ -1,6 +1,6 @@
 'use strict';
 const simpleRoutes=new Set(['home','directory','account','settings','company','farm','band',
- 'archives','reports','sales','expenses','result','feed-stores','feed-store','feed-price-history','inventory-list']);
+ 'archives','reports','sales','expenses','expense-heating','result','feed-stores','feed-store','feed-price-history','inventory-list']);
 const needsConfirmation=route=>!simpleRoutes.has(route);
 function createRestart({reload,waitForSave=async()=>{},onBusy=()=>{},onError=()=>{}}){
  let busy=false;
