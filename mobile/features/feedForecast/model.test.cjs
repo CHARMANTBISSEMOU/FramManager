@@ -5,7 +5,7 @@ const formula={id:'f',recipe:{ingredients:[{id:'a',name:'Maïs',packKg:50},{id:'
  {from:2,to:null,name:'Croissance',quantities:{a:80,'b-ref':20}},
 ]}};
 const when='2026-03-02';
-const store={ingredients:[{id:'a',name:'Maïs',unit:'kg'},{id:'b',name:'Soja',unit:'sac'}],
+const store={formulas:[formula],ingredients:[{id:'a',name:'Maïs',unit:'kg'},{id:'b',name:'Soja',unit:'sac',packKg:25}],
  operations:[{date:'2026-03-01',sequence:1,ingredientId:'a',kind:'purchase',quantity:75},{date:when,sequence:2,ingredientId:'b',kind:'count',quantity:2},{date:'2026-03-03',sequence:3,ingredientId:'a',kind:'count',quantity:1000}],
  tariffs:[{formulaId:'f',effectiveDate:when,inputs:[{id:'a',packKg:50,amount:10000},{id:'b-ref',packKg:25,amount:7500}]}]};
 test('besoin des sacs, quantité réalisable et stock/manque convertis sans modifier le magasin',()=>{
@@ -29,4 +29,17 @@ test('stades par âge et PDF de la même prévision sans HTML injecté',()=>{
  assert.deepEqual(a.ingredients.map(x=>x.needKg),[110,40]);
  const pdf=m.pdf(a,{store:'<Magasin>',formula:'Ma formule',when,selected:['Archive'],mode:'Bande',head:500});
  assert.match(pdf,/&lt;Magasin&gt;/);assert.match(pdf,/Croissance/);assert.match(pdf,/Archive/);assert.doesNotMatch(pdf,/<Magasin>/);
+});
+
+test('une vraie recette et ses achats alimentent le devis dans les bonnes unités',()=>{
+ const empty={id:'s',owner:'o',formulas:[formula],ingredients:[],tariffs:[]};
+ const maïs=ops.recipeStockItem(empty,formula.recipe.ingredients[0]);
+ const soja=ops.recipeStockItem(empty,formula.recipe.ingredients[1]);
+ const next=ops.recordBatch({session:'o',feedStores:[empty]},'s','purchase',{
+  id:'achat',date:when,rows:[{ingredientId:maïs.id,quantity:2,mode:'total',amount:14000},{ingredientId:soja.id,quantity:3,mode:'unit',amount:5000}],
+ }).feedStores[0];
+ const estimate=m.batch(next,formula,'1','3',when,ops.stockAt);
+ assert.deepEqual(estimate.ingredients.map(x=>[x.needKg,x.stockKg,x.shortKg]),[[90,100,0],[60,75,0]]);
+ assert.equal(estimate.complete,3);
+ assert.equal(estimate.cost,24600);
 });

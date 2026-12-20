@@ -74,7 +74,7 @@ test('inventaire valorisé : quantité absolue, aucun achat et un seul comptage 
 });
 test('le devis peut distinguer le dernier achat et la dernière valorisation à la date choisie',()=>{
  let s=fixture();
- s.feedStores[0].formulas=[{id:'recipe',recipe:{ingredients:[{id:'kg'}]}}];
+ s.feedStores[0].formulas=[{id:'recipe',versions:[{rows:[{ingredientId:'kg'}]}]}];
  assert.deepEqual(m.recipeIngredients(s.feedStores[0],'recipe').map(x=>x.id),['kg']);
  s=m.recordBatch(s,'store','purchase',{id:'buy',date:'2024-02-01',rows:[
   {ingredientId:'kg',quantity:10,mode:'unit',amount:80},
@@ -89,4 +89,50 @@ test('le devis peut distinguer le dernier achat et la dernière valorisation à 
  assert.equal(m.lastValuation(store,'kg','2024-02-29').unitPrice,80);
  assert.equal(m.lastValuation(store,{formulaId:'recipe'},'2024-02-29').unitPrice,1200);
  assert.equal(m.stockAt(store,{formulaId:'recipe'},'2024-03-01'),2);
+});
+test('recettes v2 : deux lignes nommées comme le même sac partagent un stock ; poids différent isolé',()=>{
+ let s=fixture();
+ const x={id:'one',name:'Son   de blé',packKg:25};
+ const y={id:'two',name:' son de BLÉ ',packKg:25};
+ const z={id:'three',name:'Son de blé',packKg:50};
+ s.feedStores[0].formulas=[{id:'a',recipe:{ingredients:[x]}},{id:'b',recipe:{ingredients:[y,z]}}];
+ let store=s.feedStores[0];
+ const row=m.recipeStockItem(store,x), same=m.recipeStockItem(store,y),other=m.recipeStockItem(store,z);
+ assert.equal(row.id,same.id);
+ assert.notEqual(row.id,other.id);
+ assert.deepEqual([row.unit,row.packKg,other.packKg],['sac',25,50]);
+ assert.equal(m.recipeIngredients(store,'a')[0].id,row.id);
+ s=m.recordBatch(s,'store','purchase',{id:'recipe-buy',date,rows:[
+  {ingredientId:row.id,quantity:'2',mode:'total',amount:'12000'},
+  {ingredientId:other.id,quantity:'',amount:''}
+ ]});
+ store=s.feedStores[0];
+ assert.equal(store.operations.length,1);
+ assert.equal(m.stockAt(store,same.id,date)*same.packKg,50);
+ assert.equal(m.lastValuation(store,same.id,date).unitPrice/same.packKg,240);
+ assert.equal(m.stockAt(store,other.id,date),null);
+ const withoutRecipe={...store,formulas:[]};
+ assert.equal(m.ingredientCatalog(withoutRecipe).find(x=>x.id===row.id).packKg,25);
+ assert.equal(m.stockAt(withoutRecipe,row.id,date),2);
+});
+test('historique legacy kg compatible, sac sans poids non assimilé à un sac de poids connu',()=>{
+ let s=fixture();
+ s.feedStores[0].ingredients=[{id:'maize',name:'Mâïs',unit:'kg'},{id:'unknown',name:'Autre',unit:'sac'}];
+ s=m.recordBatch(s,'store','purchase',{id:'old',date,rows:[
+  {ingredientId:'maize',quantity:'20',mode:'unit',amount:'500'},
+  {ingredientId:'unknown',quantity:'1',mode:'unit',amount:'2500'}
+ ]});
+ const a={id:'recipe-a',name:'Mâïs',packKg:1}, b={id:'recipe-b',name:'Autre',packKg:25};
+ s.feedStores[0].formulas=[{id:'recipe',recipe:{ingredients:[a,b]}}];
+ const store=s.feedStores[0];
+ const same=m.recipeStockItem(store,a),other=m.recipeStockItem(store,b);
+ assert.notEqual(same.id,'maize');
+ assert.deepEqual(same.aliases,['maize']);
+ assert.equal(m.stockAt(store,same.id,date),20);
+ assert.equal(m.lastValuation(store,same.id,date).unitPrice,500);
+ assert.equal(m.stockAt(store,other.id,date),null);
+ assert.equal(m.stockAt(store,'unknown',date),1);
+ assert.equal(store.operations[0].ingredientId,'maize');
+ s=m.recordBatch(s,'store','count',{id:'shared-count',date:'2024-01-02',rows:[{ingredientId:same.id,quantity:'5'}]});
+ assert.equal(m.stockAt(s.feedStores[0],'maize','2024-01-02'),5);
 });

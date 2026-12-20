@@ -28,7 +28,7 @@ function profile(bands,head){
  })};
 }
 function estimate(store,formula,rows,when,stockAt=()=>null){
- const {lastValuation}=require('../storeOps/model.cjs');
+ const {lastValuation,recipeStockItem}=require('../storeOps/model.cjs');
  need(formula?.recipe?.ingredients?.length,'Choisissez une formule avec ingrédients.');
  reports.stamp(when);
  const recipe=formula.recipe;
@@ -50,11 +50,14 @@ function estimate(store,formula,rows,when,stockAt=()=>null){
  }
  const ingredients=recipe.ingredients.filter(i=>qty.has(i.id)).map(i=>{
   const {kg,each}=qty.get(i.id);
-  const normalize=x=>String(x??'').trim().normalize('NFC').toLocaleLowerCase('fr');
-  const sameName=(store.ingredients??[]).filter(x=>normalize(x.name)===normalize(i.name));
-  const item=(store.ingredients??[]).find(x=>x.id===i.id)??(sameName.length===1?sameName[0]:null);
-  const stock=item?stockAt(store,item.id,when):null;
-  const factor=item?.unit==='kg'?1:['sac','unité'].includes(item?.unit)?i.packKg:null;
+  const normalize=x=>String(x??'').trim().replace(/\s+/g,' ').normalize('NFC').toLocaleLowerCase('fr');
+  const canonical=recipeStockItem(store,i);
+  const canonicalStock=canonical?stockAt(store,canonical.id,when):null;
+  const legacy=(store.ingredients??[]).filter(x=>normalize(x.name)===normalize(i.name)&&
+   (x.unit==='kg'||x.unit==='sac'&&x.packKg===i.packKg));
+  const item=canonicalStock!=null?canonical:legacy.length===1?legacy[0]:canonical;
+  const stock=item?.id===canonical?.id?canonicalStock:item?stockAt(store,item.id,when):null;
+  const factor=item?.unit==='kg'?1:item?.unit==='sac'?item.packKg:null;
   const available=Number.isFinite(stock)&&stock>=0&&Number.isFinite(factor)&&factor>0?round(stock*factor):null;
   const valuation=item?lastValuation(store,item.id,when):null;
   const tariff=priceBy.get(i.id);

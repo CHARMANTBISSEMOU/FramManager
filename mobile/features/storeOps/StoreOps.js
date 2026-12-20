@@ -15,9 +15,9 @@ export default function StoreOps({state,route,go,back,commit}){
  const [error,setError]=useState(''),[busy,setBusy]=useState(false),saving=useRef(false),operationId=useRef(key());
  if(!store)return <Intro title="Magasin indisponible"/>;
  const buy=route.name==='store-ops-buy', counting=route.name==='store-ops-count';
- const articles=[...store.ingredients.map(i=>({ingredientId:i.id,formulaId:'',title:'Ingrédient · '+i.name,unit:i.unit})),
+ const articles=[...m.ingredientCatalog(store).map(i=>({ingredientId:i.id,formulaId:'',title:'Ingrédient · '+i.name+(i.unit==='sac'&&i.packKg?' · sac de '+format.format(i.packKg)+' kg':' · '+i.unit),unit:i.unit})),
   ...store.formulas.map(i=>({ingredientId:'',formulaId:i.id,title:'Aliment · '+i.name,unit:'sac'}))];
- const articleOf=x=>articles.find(a=>m.articleKey(a)===m.articleKey(x));
+ const articleOf=x=>articles.find(a=>m.articleKey(a)===m.articleKey(x))??articles.find(a=>!a.formulaId&&m.ingredientCatalog(store).find(i=>i.id===a.ingredientId)?.aliases.includes(x.ingredientId));
  const nav=name=>go({name,storeId:store.id});
  if(!buy&&!counting)return <>
   <Intro title="Stock et historique" kicker={store.name} caption="Vos stocks et leur valeur restent indépendants des tarifs des bandes."/>
