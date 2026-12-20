@@ -53,6 +53,7 @@ export default function RecipeScreens({state,route,store,save,go,back,err,busy})
   </>;
  }
  if(route.name==='feed-recipe-edit'){
+  const conflicts=r.ageConflicts(stages);
   return <><Intro kicker={store.name} title={formula?'Modifier la formule':'Nouvelle formule alimentaire'} caption="Une liste d’ingrédients, des quantités par âge. Un sac d’aliment fini pèse 50 kg."/>
    <Field label="Nom de la formule" value={title} onChangeText={setTitle} maxLength={90}/>
    <Section>Ingrédients de la formule</Section>
@@ -65,7 +66,7 @@ export default function RecipeScreens({state,route,store,save,go,back,err,busy})
    <Action mode="outline" label="＋ Ajouter un ingrédient" onPress={()=>setIngredients(old=>[...old,{id:uid(),name:'',packKg:'1'}])}/>
    <Section>Âges et quantités</Section>
    {stages.map((s,index)=><View key={s.id} style={ui.box}>
-    <Tile title={s.name||'Âge '+(index+1)} detail={kg(sum(s,ingredients))+' · '+bags(sum(s,ingredients)/50)} onPress={()=>setOpened(opened===s.id?null:s.id)}/>
+    <Tile title={s.name||'Âge '+(index+1)} detail={kg(sum(s,ingredients))+' · '+bags(sum(s,ingredients)/50)+(conflicts.some(c=>c.left===s.id||c.right===s.id)?' · Chevauchement':'')} onPress={()=>setOpened(opened===s.id?null:s.id)}/>
     {opened===s.id&&<>
      <Field label="Nom de l’âge" value={s.name} onChangeText={name=>setStages(xs=>patch(xs,s.id,{name}))} maxLength={90}/>
      <View style={ui.row}><View style={{flex:1}}><Field label="Premier jour" value={s.from} onChangeText={from=>setStages(xs=>patch(xs,s.id,{from}))} keyboardType="number-pad"/></View>
@@ -83,6 +84,8 @@ export default function RecipeScreens({state,route,store,save,go,back,err,busy})
      <Action compact mode="quiet" label="Retirer cet âge" onPress={()=>setStages(xs=>xs.filter(x=>x.id!==s.id))}/>
     </>}
    </View>)}
+   {conflicts.slice(0,5).map(c=><Text key={c.left+'/'+c.right} style={ui.error} accessibilityRole="alert">{c.message}</Text>)}
+   {conflicts.length>5&&<Text style={ui.error}>{conflicts.length-5} autres chevauchements à corriger.</Text>}
    <Action mode="outline" label="＋ Ajouter un âge" onPress={()=>{const x=stage();setStages(xs=>[...xs,x]);setOpened(x.id);}}/>
    {!!localError&&<Text style={ui.error} accessibilityRole="alert">{localError}</Text>}{err}
    <Action label="Enregistrer la formule" disabled={busy} onPress={()=>ensureDraft(()=>{

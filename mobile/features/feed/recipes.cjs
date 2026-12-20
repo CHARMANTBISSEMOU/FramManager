@@ -29,6 +29,22 @@ function sourceRecipe(store,formula){
  const quantities=Object.fromEntries(legacy.rows.filter(row=>ingredients.find(x=>x.id===row.ingredientId).packKg===1).map(row=>[row.ingredientId,row.quantity]));
  return {ingredients,stages:[{id:'legacy',name:'Aliment',from:1,to:null,quantities}]};
 }
+function ageConflicts(stages){
+ const cleanDay=v=>/^\d+$/.test(text(v))&&Number(v)>=1&&Number(v)<=3650?Number(v):null;
+ const rows=stages.map((x,i)=>{const from=cleanDay(x.from),
+  to=x.open===true||x.to===null?Infinity:cleanDay(x.to);
+  return {id:x.id,name:text(x.name)||'Âge '+(i+1),from,to};
+ }).filter(x=>x.from!==null&&x.to!==null&&x.to>=x.from);
+ const format=x=>x.name+' (J'+x.from+(x.to===Infinity?' jusqu’à la fin':' à J'+x.to)+')';
+ const conflicts=[];
+ for(let i=0;i<rows.length;i++)for(let j=i+1;j<rows.length;j++){
+  const a=rows[i],b=rows[j],start=Math.max(a.from,b.from),end=Math.min(a.to,b.to);
+  if(start>end)continue;
+  const when=start===end?'au jour '+start:end===Infinity?'à partir du jour '+start:'du jour '+start+' au jour '+end;
+  conflicts.push({left:a.id,right:b.id,start,end,message:format(a)+' et '+format(b)+' se chevauchent '+when+'.'});
+ }
+ return conflicts;
+}
 function parseRecipe(input){
  need(input.ingredients?.length>=1&&input.ingredients.length<=100,'Ajoutez au moins un ingrédient.');
  const seen=new Set(),ids=new Set();
@@ -47,7 +63,8 @@ function parseRecipe(input){
   const out={id:stageId,name:name(stage.name),from,to,quantities};
   need(kg(out)>0,'Indiquez au moins une quantité pour '+out.name+'.');return out;
  }).sort((x,y)=>x.from-y.from);
- for(let i=1;i<stages.length;i++)need(stages[i-1].to!==null&&stages[i-1].to<stages[i].from,'Les âges ne doivent pas se chevaucher.');
+ const clashes=ageConflicts(stages);
+ need(!clashes.length,clashes[0]?.message);
  return {ingredients,stages};
 }
 function saveRecipe(s,storeId,input){
@@ -132,4 +149,4 @@ function bandTariff(b,when){
  const stage=link.totals.find(x=>x.from<=age&&(x.to===null||x.to>=age));
  return {itemId:null,price:stage?.amount??null,source:'shared-store',tariffId:link.id,tariffCode:link.code,storeName:link.storeName,formulaName:link.formulaName,stageName:stage?.name??null};
 }
-module.exports={sourceRecipe,parseRecipe,saveRecipe,valueRecipe,eligible,saveTariff,targetKey,bandTariff,kg};
+module.exports={sourceRecipe,parseRecipe,saveRecipe,valueRecipe,eligible,saveTariff,targetKey,bandTariff,kg,ageConflicts};

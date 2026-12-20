@@ -61,3 +61,10 @@ test('nouvelle application valorise les rapports couverts sans changer la quanti
  assert.equal(b.reports['2026-10-12'].sacks,2);
  assert.equal(b.reports['2026-10-12'].feedRate.tariffCode,1);
 });
+test('les deux noms et le jour partagé apparaissent avant et après validation',()=>{
+ const stages=compose.stages.map((x,i)=>i===1?{...x,from:'15',to:'28'}:x);
+ assert.deepEqual(r.ageConflicts(stages).map(x=>[x.left,x.right,x.start,x.end]),[['pre','fin',15,15]]);
+ assert.throws(()=>r.parseRecipe({...compose,stages}),/Pré-démarrage \(J1 à J15\) et Finition \(J15 à J28\) se chevauchent au jour 15/);
+ assert.match(r.ageConflicts([{id:'a',name:'Lancement',from:'1',open:true},{id:'b',name:'Finition',from:'20',to:'25'}])[0].message,/du jour 20 au jour 25/);
+ assert.equal(r.ageConflicts([{id:'a',from:'2',to:''},{id:'b',from:'2',to:'10'}]).length,0);
+});
