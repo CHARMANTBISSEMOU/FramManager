@@ -81,6 +81,8 @@ function saveReport(b,d,draft,mutationId,feedItems){
   feedItems!==undefined&&sacks>0&&feedItems.some(x=>x.id===feedRate?.itemId)?feedRate.itemId:null;
  const entry={...(feedRate===undefined?{}:{feedRate}),feedStockId,date:d,deaths,consumed,sacks,ration,heating,fuel,observations,products,rev,serverRevision:previous?.serverRevision??null};
  const {[d]:omitted,...drafts}=reportDrafts(b);
+ if(previous&&['deaths','consumed','sacks','heating','fuel','ration','observations','products'].every(
+  key=>JSON.stringify(entry[key]??null)===JSON.stringify(previous[key]??null)))return {...b,reportDrafts:drafts};
  return {...b,live:b.live-stockChange,deaths:b.deaths+(deaths??0)-(previous?.deaths??0),consumed:b.consumed+(consumed??0)-(previous?.consumed??0),
   sacks:Math.round((b.sacks+(sacks??0)-(previous?.sacks??0))*1000)/1000,reports:{...records(b),[d]:entry},reportDrafts:drafts,
   localOutbox:[...queue(b),{id:mutationId,kind:'report',key:d,baseRevision:previous?.serverRevision??null,payload:entry}]};

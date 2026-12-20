@@ -14,42 +14,22 @@ import {Action,ui,colors} from './features/access/chrome';
 const {createStartupUpdateRunner}=require('./startup-update');
 const {initialState}=require('./features/access/model.cjs');
 const runStartup=createStartupUpdateRunner(Updates,{enabled:!__DEV__});
-const storageKey='frammanager-v2-local-state-v1';
+const {createLocalState}=require('./features/storage/local-state.cjs');
 const home={name:'home'};
 const tabs=[['home','Accueil','⌂'],['directory','Annuaire','▤'],['account','Compte','◉'],['settings','Paramètres','⚙']];
 const tabScreens=new Set(['home','directory','account','login','settings','company','farm','band','reports','sales','expenses','result','archives']);
 const idOf=(route)=>[route.name,route.orgId,route.farmId,route.bandId,route.requestId,route.memberId,route.roleId,route.saleDate,route.person,route.kind,route.itemId,route.subject,route.price].join('/');
 function useLocalState() {
  const [state,setState]=useState(initialState),[storageMessage,setStorageMessage]=useState(null);
- const current=useRef(state),loaded=useRef(false),canWrite=useRef(true),queue=useRef(Promise.resolve());
+ const local=useRef(null);
+ if(!local.current)local.current=createLocalState(Storage);
  useEffect(()=>{
    let alive=true;
-   (async()=>{
-    try {
-     const raw=await Storage.getItem(storageKey);
-     if(!alive)return;
-     if(raw){
-      const result=JSON.parse(raw);
-      if(result?.schema!==1||!Array.isArray(result.organisations)||!Array.isArray(result.requests))throw new Error('Format local inconnu');
-      current.current=result;setState(result);
-     }
-    } catch {
-     if(!alive)return;
-     canWrite.current=false;setStorageMessage('Le stockage local est indisponible. Aucune donnée existante n’a été remplacée.');
-    } finally {if(alive)loaded.current=true;}
-   })();
+   local.current.load().then(result=>{if(alive)setState(result);},error=>{if(alive)setStorageMessage(error.message);});
    return ()=>{alive=false;};
  },[]);
  function commit(update){
-   const task=queue.current.catch(()=>undefined).then(async()=>{
-     if(!loaded.current)throw new Error('Le stockage se prépare. Réessayez dans un instant.');
-     if(!canWrite.current)throw new Error('Le stockage local est indisponible. Aucune modification n’a été enregistrée.');
-     const next=update(current.current);
-     if(next===current.current)return next;
-     try{await Storage.setItem(storageKey,JSON.stringify(next));}catch{throw new Error('L’enregistrement local a échoué. Vos modifications n’ont pas été validées.');}
-     current.current=next;setState(next);return next;
-   });
-   queue.current=task;return task;
+  return local.current.commit(update).then(next=>{setState(next);return next;});
  }
  return {state,commit,storageMessage};
 }

@@ -39,7 +39,7 @@ function buildDocument(band,kind,personId,{orgName,farmName,issuedDate}){
    areas.push({title:r.resultat<0?'Perte répartie':'Bénéfice réparti',summary:cash(r.resultat),detail:'Solde restant total : '+cash(source.participants.reduce((sum,p)=>sum+p.soldeRestant,0))});
  }
  return {title,kicker:orgName+' / '+farmName,period:'Du '+toDate(band.arrivalDate)+' au '+toDate(asOf),label:kind==='band'?'Toute la bande':kind==='part'?'Un participant':'Tous les participants',
-  status:source.mode,areas,notice,footer:'Établi le '+toDate(issuedDate),fileName:'FramManager-'+band.id.replace(/[^a-zA-Z0-9-]/g,'-')+'-'+kind+'.pdf'};
+  status:source.mode,areas,notice,footer:'Établi le '+toDate(issuedDate),fileName:'FaremManager-'+band.id.replace(/[^a-zA-Z0-9-]/g,'-')+'-'+kind+'.pdf'};
 }
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function documentHtml(d){

@@ -64,6 +64,7 @@ function saveSale(b,date,lines,mutationId){
  const salesRecords={...allSales(b),[date]:sale};
  const saleDelta=Object.values(salesRecords).reduce((x,y)=>safe(x+y.net),0);
  const {[date]:ignored,...saleDrafts}=allDrafts(b);
+ if(prior&&JSON.stringify(prior.lines)===JSON.stringify(summary.lines))return {...b,saleDrafts};
  return {...b,live:stock-sale.quantity,saleDelta,salesRecords,saleDrafts,localOutbox:[...(b.localOutbox??[]),{id:mutationId,kind:'sale',key:date,baseRevision:prior?.serverRevision??null,payload:sale}]};
 }
 const saleEntered=lines=>lines.some(line=>[line.label,line.quantity,line.unitPrice,line.discount].some(x=>String(x??'').trim()));
