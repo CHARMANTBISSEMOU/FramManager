@@ -12,7 +12,10 @@ const localToday=()=>{const d=new Date();return [d.getFullYear(),String(d.getMon
 const stage=()=>({id:uid(),name:'',from:'',to:'',open:false,quantities:{}});
 const unpack=(x)=>x?{ingredients:x.ingredients.map(i=>({...i,packKg:i.packKg==null?'':String(i.packKg)})),
  stages:x.stages.map(s=>({...s,from:String(s.from),to:s.to===null?'':String(s.to),open:s.to===null,quantities:Object.fromEntries(Object.entries(s.quantities).map(([k,v])=>[k,v>0?String(v):'']))}))}:{ingredients:[],stages:[]};
-const sum=x=>Object.values(x.quantities).reduce((n,q)=>n+(Number(String(q).replace(',','.'))||0),0);
+const sum=(x,ingredients)=>ingredients.reduce((n,i)=>{
+ const q=String(x.quantities[i.id]??'').trim().replace(/[ \u202f\u00a0]/g,'').replace(',','.');
+ return n+(/^\d+(\.\d{0,3})?$/.test(q)&&Number(q)<=1e9?Number(q):0);
+},0);
 const range=x=>'Jour '+x.from+(x.to===null?' jusqu’à la fin':' à '+x.to);
 const patch=(rows,id,delta)=>rows.map(x=>x.id===id?{...x,...delta}:x);
 export default function RecipeScreens({state,route,store,save,go,back,err,busy}){
@@ -62,7 +65,7 @@ export default function RecipeScreens({state,route,store,save,go,back,err,busy})
    <Action mode="outline" label="＋ Ajouter un ingrédient" onPress={()=>setIngredients(old=>[...old,{id:uid(),name:'',packKg:'1'}])}/>
    <Section>Âges et quantités</Section>
    {stages.map((s,index)=><View key={s.id} style={ui.box}>
-    <Tile title={s.name||'Âge '+(index+1)} detail={kg(sum(s))+' · '+bags(sum(s)/50)} onPress={()=>setOpened(opened===s.id?null:s.id)}/>
+    <Tile title={s.name||'Âge '+(index+1)} detail={kg(sum(s,ingredients))+' · '+bags(sum(s,ingredients)/50)} onPress={()=>setOpened(opened===s.id?null:s.id)}/>
     {opened===s.id&&<>
      <Field label="Nom de l’âge" value={s.name} onChangeText={name=>setStages(xs=>patch(xs,s.id,{name}))} maxLength={90}/>
      <View style={ui.row}><View style={{flex:1}}><Field label="Premier jour" value={s.from} onChangeText={from=>setStages(xs=>patch(xs,s.id,{from}))} keyboardType="number-pad"/></View>
@@ -73,6 +76,10 @@ export default function RecipeScreens({state,route,store,save,go,back,err,busy})
       <Text style={[ui.fieldLabel,{flex:1}]}>{i.name||'Ingrédient '+(j+1)}</Text>
       <View style={{flex:1}}><Field label="Quantité (kg)" value={s.quantities[i.id]??''} onChangeText={q=>setStages(xs=>xs.map(x=>x.id===s.id?{...x,quantities:{...x.quantities,[i.id]:q}}:x))} keyboardType="decimal-pad"/></View>
      </View>)}
+     <View style={ui.moneyRow} accessibilityLiveRegion="polite">
+      <Text style={ui.fieldLabel}>Total saisi</Text>
+      <Text style={ui.tileTitle}>{kg(sum(s,ingredients))} · {bags(sum(s,ingredients)/50)}</Text>
+     </View>
      <Action compact mode="quiet" label="Retirer cet âge" onPress={()=>setStages(xs=>xs.filter(x=>x.id!==s.id))}/>
     </>}
    </View>)}

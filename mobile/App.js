@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { BackHandler, Pressable, ScrollView, Text, View } from 'react-native';
+import { BackHandler, Pressable, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
+import ScrollView from './features/layout/FocusedScrollView';
 import * as Updates from 'expo-updates';
 import Storage from 'expo-sqlite/kv-store';
 import AccessScreens from './features/access/AccessScreens';
