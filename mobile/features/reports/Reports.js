@@ -4,7 +4,7 @@ import * as Picker from 'expo-image-picker';
 import {File,Paths} from 'expo-file-system';
 import {Action,Tile,Intro,Section,Field,ui,colors} from '../access/chrome';
 import {Choice,PeriodFields} from '../PeriodFields';
-const m=require('./model.cjs'), a=require('../access/model.cjs');
+const m=require('./model.cjs'), a=require('../access/model.cjs'), pharmacy=require('./pharmacy.cjs'), stock=require('../inventory/model.cjs');
 const n=new Intl.NumberFormat('fr-FR');
 const cash=x=>x==null?'Non valorisé':n.format(x)+' FCFA';
 const key=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
@@ -24,7 +24,9 @@ export default function Reports({state,route,go,back,commit}){
  const prior=b?.reportPeriod??(b?m.period(b,b.arrivalDate,'end',defaultEnd):null);
  const [start,setStart]=useState(prior?.start??''),[end,setEnd]=useState(prior?.end??'');
  const [heatingOpen,setHeatingOpen]=useState(false);
- const vetChoices=farm?.preferences?.vetProducts??[],miscChoices=farm?.preferences?.miscLabels??[];
+ const [addingVet,setAddingVet]=useState(null);
+ const [vetName,setVetName]=useState(''),[vetUnit,setVetUnit]=useState(''),[vetBusy,setVetBusy]=useState(false);
+ const vetChoices=pharmacy.choices(state,route),miscChoices=farm?.preferences?.miscLabels??[];
  const entryDate=route.date??prior?.start;
  const [draft,draw]=useState(()=>b&&entryDate?m.draftShape(b,entryDate):{products:[]});
  const latest=useRef(draft);
@@ -36,6 +38,18 @@ export default function Reports({state,route,go,back,commit}){
  const nav=(name,params={},opts={})=>go({orgId:route.orgId,farmId:route.farmId,bandId:route.bandId,name,...params},opts);
  const fix=(transform,after,override=writeRight)=>{setError('');return commit(s=>a.updateBand(s,route.orgId,route.farmId,route.bandId,transform,override)).then(()=>after?.(),e=>setError(e.message));};
  const Err=error?<Text accessibilityRole="alert" style={ui.error}>{error}</Text>:null;
+ const vetEnabled=stock.enabled(org,'vet'),canAddVet=vetEnabled&&stock.canEdit(state,route.orgId,route.farmId,'vet');
+ const vetPatch=(id,fn)=>update('products',latest.current.products.map(row=>row.id===id?fn(row):row));
+ async function addVet(){
+  if(vetBusy||!addingVet)return;
+  setError('');setVetBusy(true);
+  const id=key(),name=vetName.trim().replace(/\s+/g,' '),unit=vetUnit;
+  const target=addingVet;
+  try{
+   await commit(s=>stock.addItem(s,route.orgId,route.farmId,'vet',{id,name,unit}));
+   vetPatch(target,row=>pharmacy.select(row,{name,item:{id,name,unit}},entryDate));setAddingVet(null);
+  }catch(e){setError(e.message);}finally{setVetBusy(false);}
+ }
  const K=b.name+' / '+(right==='band.expenses'?'Dépenses':'Rapports');
  const summary=m.reportSummary(b,prior);
  const journal=m.journal(b);
@@ -83,18 +97,20 @@ export default function Reports({state,route,go,back,commit}){
    const nextTo=()=>reportTo(next,p,{replace:true});
    const save=(advance)=>{
     let saved=0,empty=0;
-    fix(x=>{
-     const drafts=m.reportDrafts(x);
-     if(advance)return drafts[d]&&m.reportEntered(drafts[d])?m.saveReport(x,d,drafts[d],key()):x;
-     const selected=Object.keys(drafts).filter(date=>date>=p.start&&date<=p.end&&m.reportEntered(drafts[date]));
+    setError('');
+    commit(s=>{
+     const x=a.orgOf(s,route.orgId)?.farms.find(f=>f.id===route.farmId)?.bands.find(item=>item.id===route.bandId);
+     if(!x)throw new Error('Bande indisponible.');
+     const drafts=m.reportDrafts(x),records=m.records(x);
+     const selected=Object.keys(drafts).filter(date=>(advance?date===d:date>=p.start&&date<=p.end)&&(records[date]||m.reportEntered(drafts[date])));
      saved=selected.length;
-     empty=p.count-Object.keys(m.records(x)).filter(date=>date>=p.start&&date<=p.end&&!selected.includes(date)).length-saved;
-     return m.saveReportPeriod(x,p,drafts,key);
-    },()=>{if(advance&&hasNext){nextTo();return;}setNotice(saved?(saved===1?'1 rapport enregistré.':saved+' rapports enregistrés.')+(empty>0?' '+empty+' jour'+(empty===1?' vide ignoré.':'s vides ignorés.'):''):'Aucune nouvelle saisie à enregistrer.');});
+     empty=advance?0:p.count-new Set([...Object.keys(records).filter(date=>date>=p.start&&date<=p.end),...selected]).size;
+     return pharmacy.save(s,route,advance?d:p,key);
+    }).then(()=>{if(advance&&hasNext){nextTo();return;}setNotice(saved?(saved===1?'1 rapport enregistré.':saved+' rapports enregistrés.')+(empty>0?' '+empty+' jour'+(empty===1?' vide ignoré.':'s vides ignorés.'):''):'Aucune nouvelle saisie à enregistrer.');},e=>setError(e.message));
    };
    return <><Intro title={edit?'Saisir le rapport':'Consulter le rapport'} kicker={K} caption={fr(d)+(p.count>1?' · '+(m.bandDay(b,d)-m.bandDay(b,p.start)+1)+' sur '+p.count+' jours':'')}/>
     <View style={ui.pair}><View style={ui.fill}><Action compact label={'‹ Jour '+(age-1)} mode="quiet" disabled={prev<p.start||age<=1} onPress={()=>reportTo(prev,p,{replace:true})}/></View><View style={ui.fill}><Text style={[ui.note,{textAlign:'center'}]}>Jour {age}</Text></View><View style={ui.fill}><Action compact label={'Jour '+(age+1)+' ›'} mode="quiet" disabled={!hasNext} onPress={nextTo}/></View></View>
-    {!edit?<>{[['Mortalité',draft.deaths],['Ration (poulets consommés)',draft.consumed],['Aliment consommé en sacs',draft.sacks],['Chauffage',draft.fuel?.type?draft.fuel.type+' · '+draft.fuel.quantity+' × '+draft.fuel.price:draft.heating],['Observations',draft.observations]].map(([t,v])=><Tile key={t} title={t} detail={v||'Non saisi'}/>)}<Section>Produits vétérinaires</Section>{draft.products.map(x=><Tile key={x.id} title={x.name} detail={x.quantity+' · '+(x.price?cash(Number(x.price)):'Non valorisé')}/>)}</>:
+    {!edit?<>{[['Mortalité',draft.deaths],['Ration (poulets consommés)',draft.consumed],['Aliment consommé en sacs',draft.sacks],['Chauffage',draft.fuel?.type?draft.fuel.type+' · '+draft.fuel.quantity+' × '+draft.fuel.price:draft.heating],['Observations',draft.observations]].map(([t,v])=><Tile key={t} title={t} detail={v||'Non saisi'}/>)}<Section>Produits vétérinaires</Section>{draft.products.map(x=><Tile key={x.id} title={x.name} detail={x.quantity+(x.unit?' '+x.unit:'')+' · '+(x.price?cash(Number(x.price)):'Prix à compléter')}/>)}</>:
     <><View style={ui.pair}><View style={ui.fill}><Field label="Mortalité" value={draft.deaths} onChangeText={v=>update('deaths',v)} keyboardType="number-pad"/></View><View style={ui.fill}><Field label="Ration (poulets consommés)" value={draft.consumed} onChangeText={v=>update('consumed',v)} keyboardType="number-pad"/></View></View>
      <Field label="Aliment consommé (sacs)" value={draft.sacks} onChangeText={v=>update('sacks',v)} keyboardType="decimal-pad"/>
      <Tile title="Chauffage" detail={draft.fuel?.type} onPress={()=>setHeatingOpen(!heatingOpen)}/>
@@ -104,9 +120,23 @@ export default function Reports({state,route,go,back,commit}){
       <Action compact mode="quiet" label="Effacer le chauffage" onPress={()=>{const next={...latest.current,heating:'',fuel:null};latest.current=next;draw(next);fix(x=>m.saveDraft(x,entryDate,next));}}/>
      </View>}
      <View style={ui.box}><Text style={ui.tileTitle}>Produits vétérinaires</Text>
-      {draft.products.map((row,i)=><View key={row.id} style={{gap:5}}><View style={ui.pair}><View style={{flex:2}}><Choice label={'Produit '+(i+1)} value={row.name} items={vetChoices} onCreate={newCatalogItem('vetProducts')} createLabel="Créer un produit vétérinaire" onChange={v=>update('products',latest.current.products.map(x=>x.id===row.id?{...x,name:v}:x))}/></View>
-       <View style={ui.fill}><Field label="Quantité" value={row.quantity} onChangeText={v=>update('products',latest.current.products.map(x=>x.id===row.id?{...x,quantity:v}:x))} keyboardType="decimal-pad"/></View></View>
-       <Field label="Prix unitaire" value={row.price} onChangeText={v=>update('products',latest.current.products.map(x=>x.id===row.id?{...x,price:v}:x))} keyboardType="number-pad"/><Action compact mode="quiet" label="Retirer la ligne" onPress={()=>update('products',latest.current.products.filter(x=>x.id!==row.id))}/></View>)}
+      {draft.products.map((row,i)=><View key={row.id} style={{gap:5}}>
+       <Choice label={'Produit '+(i+1)} value={row.name} items={vetChoices.map(x=>x.name)}
+        onCreate={!vetEnabled?newCatalogItem('vetProducts'):undefined} createLabel="Créer un produit vétérinaire"
+        onChange={name=>vetPatch(row.id,x=>pharmacy.select(x,vetChoices.find(v=>v.name===name)??{name},d))}/>
+       {row.catalogId?<Text style={ui.muted}>{vetEnabled?'Catalogue de cette ferme · '+row.unit:'Catalogue désactivé · aucun mouvement de stock'}</Text>:
+        <Field label="Nom du produit (saisie ponctuelle)" value={row.name} maxLength={90} onChangeText={name=>vetPatch(row.id,x=>({...x,name}))}/>}
+       {canAddVet&&addingVet!==row.id&&<Action compact mode="quiet" label="Créer dans la pharmacie" onPress={()=>{setAddingVet(row.id);setVetName(row.name);setVetUnit('');}}/>}
+       {canAddVet&&addingVet===row.id&&<View style={ui.box}>
+        <Field label="Nom du produit" value={vetName} onChangeText={setVetName} maxLength={90}/>
+        <Choice label="Unité" value={vetUnit} items={stock.units.vet} onChange={setVetUnit}/>
+        <Action compact label="Créer et utiliser" disabled={vetBusy||!vetUnit||vetName.trim().length<2} onPress={addVet}/>
+        <Action compact mode="quiet" label="Annuler" disabled={vetBusy} onPress={()=>setAddingVet(null)}/>
+       </View>}
+       <Field label={row.unit?'Quantité ('+row.unit+')':'Quantité'} value={row.quantity} onChangeText={quantity=>vetPatch(row.id,x=>({...x,quantity}))} keyboardType="decimal-pad"/>
+       <Field label="Prix unitaire (FCFA)" value={row.price} placeholder="Prix à compléter" onChangeText={price=>vetPatch(row.id,x=>({...x,price}))} keyboardType="number-pad"/>
+       <Action compact mode="quiet" label="Retirer la ligne" onPress={()=>{if(addingVet===row.id)setAddingVet(null);update('products',latest.current.products.filter(x=>x.id!==row.id));}}/>
+      </View>)}
       <Action mode="quiet" label="＋ Ajouter une ligne" onPress={()=>update('products',[...latest.current.products,{id:key(),name:'',quantity:'',price:''}])}/>
      </View>
      <Field label="Observations" value={draft.observations} onChangeText={v=>update('observations',v)} placeholder="Ajouter une note" multiline maxLength={500}/>

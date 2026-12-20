@@ -46,7 +46,7 @@ function readFuel(f){
 const reportEntered=draft=>[draft.deaths,draft.consumed,draft.sacks,draft.heating,draft.ration,draft.observations].some(entered)||fuelEntered(draft.fuel)||(draft.products??[]).some(x=>[x.name,x.quantity,x.price].some(entered));
 function saveReportPeriod(b,p,drafts,makeId){
  const checked=period(b,p.start,'end',p.end);
- return Object.keys(drafts).sort().filter(d=>d>=checked.start&&d<=checked.end&&reportEntered(drafts[d])).reduce((next,d)=>{
+ return Object.keys(drafts).sort().filter(d=>d>=checked.start&&d<=checked.end&&(records(b)[d]||reportEntered(drafts[d]))).reduce((next,d)=>{
   try{return saveReport(next,d,drafts[d],makeId());}catch(e){throw new Error(d+' : '+e.message);}
  },b);
 }
@@ -66,10 +66,10 @@ function saveReport(b,d,draft,mutationId){
   if(quantity===0)throw new Error('La quantité du produit doit être supérieure à zéro.');
   const price=num(x.price,'Le prix unitaire du produit');
   if(price!==null&&!Number.isSafeInteger(Math.round(price*quantity)))throw new Error('Le montant du produit est trop élevé.');
-  return {id:x.id,name,quantity,price};
+  return {id:x.id,name,quantity,price,...(x.catalogId?{catalogId:x.catalogId,unit:x.unit}:{})};
  });
  if(new Set(products.map(x=>x.id)).size!==products.length)throw new Error('Une ligne produit existe déjà.');
- if([deaths,consumed,sacks,heating].every(x=>x===null)&&!ration&&!observations&&!products.length)throw new Error('Saisissez au moins une donnée. Un champ vide ne compte pas comme zéro.');
+ if(!records(b)[d]&&[deaths,consumed,sacks,heating].every(x=>x===null)&&!ration&&!observations&&!products.length)throw new Error('Saisissez au moins une donnée. Un champ vide ne compte pas comme zéro.');
  const previous=records(b)[d], rev=(previous?.rev??0)+1;
  const stockChange=(deaths??0)+(consumed??0)-(previous?.deaths??0)-(previous?.consumed??0);
  if(b.live-stockChange<0)throw new Error('Les sorties dépassent l’effectif en vie.');

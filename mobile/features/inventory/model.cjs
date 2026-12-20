@@ -125,7 +125,7 @@ function reverseMovement(state,orgId,farmId,kind,movementId,input){
  const id=identifier(input.id),when=movementDate(input.date),reason=clean(input.reason,2,140,'Indiquez le motif de la correction.');
  return change(state,orgId,farmId,kind,data=>{
   const row=data.movements.find(x=>x.id===movementId);
-  check(row&&!row.reverses,'Mouvement non rectifiable.');
+  check(row&&!row.reverses&&!row.source,'Rectifiez un mouvement de rapport dans son rapport d’origine.');
   const item=itemOf(data,row.itemId);check(!item.archived,'Réactivez cet article avant la correction.');
   const prior=data.movements.find(x=>x.id===id);
   if(prior){check(prior.reverses===movementId&&prior.date===when&&prior.reason===reason,'Cette saisie a déjà été utilisée.');return data;}
@@ -145,4 +145,45 @@ function setArchived(state,orgId,farmId,kind,itemId,archived){
   return {...data,items:data.items.map(x=>x.id===itemId?{...x,archived}:x)};
  });
 }
-module.exports={kinds,units,enabled,isOwner,canRead,canEdit,list,setModuleEnabled,addItem,priceAt,setPrice,timeline,availableMilli,recordMovement,reverseMovement,setArchived};
+// Only the report transaction supplies validated entries. Changes are dated to consumption.
+function reconcileVeterinary(data,bandId,entries,author){
+ const additions=[], affected=new Set();
+ for(const report of entries){
+  const wanted=new Map(),current=new Map();
+  for(const row of report.products){
+   if(!row.catalogId)continue;
+   const item=itemOf(data,row.catalogId);
+   check(item.name===row.name&&item.unit===row.unit,'Référence ou unité de pharmacie invalide.');
+   wanted.set(item.id,(wanted.get(item.id)??0)+quantityMilli(row.quantity));
+  }
+  for(const move of data.movements){
+   if(move.source==='vet-report'&&move.bandId===bandId&&move.date===report.date)
+    current.set(move.itemId,(current.get(move.itemId)??0)-move.deltaMilli);
+  }
+  for(const itemId of new Set([...wanted.keys(),...current.keys()])){
+   const deltaMilli=(current.get(itemId)??0)-(wanted.get(itemId)??0);
+   if(!deltaMilli)continue;
+   const item=itemOf(data,itemId);
+   check(!item.archived,'Réactivez « '+item.name+' » avant de modifier sa consommation.');
+   const when=movementDate(report.date);
+   const id=JSON.stringify(['vet-report',bandId,when,report.rev,itemId]);
+   check(!data.movements.some(x=>x.id===id),'Ce mouvement de rapport existe déjà.');
+   affected.add(itemId);
+   additions.push({id,itemId,date:when,deltaMilli,source:'vet-report',bandId,reportRevision:report.rev,
+    reason:deltaMilli>0?'Correction du rapport de bande':'Consommation du rapport de bande',author,recordedAt:new Date().toISOString()});
+  }
+ }
+ if(!additions.length)return data;
+ const result={...data,movements:[...data.movements,...additions]};
+ for(const id of affected){
+  const daily=new Map();
+  for(const move of timeline(result,id))daily.set(move.date,(daily.get(move.date)??0)+move.deltaMilli);
+  let total=0;
+  for(const [when,delta] of [...daily].sort(([x],[y])=>x.localeCompare(y))){
+   total+=delta;
+   check(Number.isSafeInteger(total)&&total>=0,'Stock insuffisant pour « '+itemOf(data,id).name+' » le '+when+'. Le brouillon est conservé.');
+  }
+ }
+ return result;
+}
+module.exports={reconcileVeterinary,kinds,units,enabled,isOwner,canRead,canEdit,list,setModuleEnabled,addItem,priceAt,setPrice,timeline,availableMilli,recordMovement,reverseMovement,setArchived};

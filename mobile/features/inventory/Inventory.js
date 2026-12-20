@@ -63,7 +63,7 @@ export default function Inventory({state,route,go,back,commit}){
    {movements.length?movements.map(m=><View key={m.id} style={ui.box}>
     <Text style={ui.tileTitle}>{m.deltaMilli>0?'+':'−'}{n.format(Math.abs(m.deltaMilli)/1000)} {current.unit}</Text>
     <Text style={ui.muted}>{m.date+' · '+(m.reverses?'Correction : ':'')+m.reason}</Text>
-    {canWrite&&!current.archived&&!m.reverses&&!movements.some(x=>x.reverses===m.id)&&<View style={{alignSelf:'flex-start'}}><Action compact label="Rectifier" mode="quiet" onPress={()=>goTo('inventory-reverse',{subject:m.id})}/></View>}
+    {canWrite&&!current.archived&&!m.reverses&&!m.source&&!movements.some(x=>x.reverses===m.id)&&<View style={{alignSelf:'flex-start'}}><Action compact label="Rectifier" mode="quiet" onPress={()=>goTo('inventory-reverse',{subject:m.id})}/></View>}
    </View>):<Text style={ui.muted}>Aucun mouvement enregistré.</Text>}
    <Section>Historique des prix</Section>
    {prices.length?prices.map(p=><Tile key={p.id} title={money(p.amount)} detail={'À partir du '+p.effectiveDate}/>):<Text style={ui.muted}>Aucun prix enregistré.</Text>}
@@ -81,7 +81,7 @@ export default function Inventory({state,route,go,back,commit}){
   const reversed=name==='inventory-reverse';
   if(!reversed&&!['in','out'].includes(subject))return <Intro title="Mouvement indisponible"/>;
   const target=reversed?data.movements.find(x=>x.id===subject&&x.itemId===current.id):null;
-  if(reversed&&!target)return <Intro title="Mouvement indisponible"/>;
+  if(reversed&&(!target||target.source))return <Intro title="Mouvement indisponible"/>;
   return <><Intro title={reversed?'Rectifier un mouvement':subject==='in'?'Entrée de stock':'Sortie de stock'} kicker={caption} caption={current.name}/>
    {reversed?<Tile title={'Mouvement du '+target.date} detail={n.format(target.deltaMilli/1000)+' '+current.unit+' · Le mouvement original est conservé.'}/>:<Field label={'Quantité en '+current.unit} value={quantity} onChangeText={setQuantity} keyboardType="decimal-pad"/>}
    <Field label="Date (AAAA-MM-JJ)" value={date} onChangeText={setDate} maxLength={10}/>
