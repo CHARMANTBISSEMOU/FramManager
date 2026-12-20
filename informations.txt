@@ -1,0 +1,63 @@
+FRAMMANAGER — INFORMATIONS DE CONFIGURATION ET DE TEST
+Dernière vérification : 21 décembre 2026 (heure du Cameroun)
+
+1. RETROUVER LE CODE
+   Dépôt : https://github.com/CHARMANTBISSEMOU/FramManager
+   Compte GitHub : CHARMANTBISSEMOU
+   Branche de travail : work/mobile-v2. Branche principale : main.
+   Dossier de l’application Expo : mobile/
+   Depuis mobile/ : npm ci, puis npm start.
+   Expo Go sert aux essais compatibles du code et des écrans. Pour vérifier
+   l’OTA et les fonctionnalités natives, utiliser l’APK de test.
+
+2. EXPO / EAS
+   Compte : charmantbissemou
+   Projet V2 : @charmantbissemou/frammanager-v2 (ne pas confondre avec l’ancien projet).
+   Tableau de bord : https://expo.dev/accounts/charmantbissemou/projects/frammanager-v2
+   ID EAS : f957f71d-5e77-45dc-aaba-b529afd2ac04
+   Dépôt GitHub lié dans Expo ; dossier de base : /mobile.
+   Profil Android de test : preview → APK interne, canal OTA preview.
+   Le canal production est distinct. Un commit GitHub ne publie pas une OTA.
+   La liaison GitHub est confirmée ; le premier build depuis GitHub reste
+   à valider, notamment le choix de l’image de build dans eas.json.
+
+3. FIREBASE
+   Compte Google à choisir dans la console : compte professionnel Agrolis Group,
+   adresse se terminant par …group@gmail.com (pas le compte Google personnel).
+   Adresse complète communiquée dans le chat privé : le dépôt est public.
+   Projet : FramManager — frammanager-565e6 ; numéro : 1063857274269.
+   Console directe : https://console.firebase.google.com/project/frammanager-565e6
+   Si le projet ne s’affiche pas, changer de compte via l’avatar Google.
+   Application : FramManager Android
+   Package : com.charmantbissemou.frammanagerv2
+   ID Android Firebase : 1:1063857274269:android:3efb38e2d65df0b4cbc374
+   Paramètres du projet → Général → Vos applications → FramManager Android :
+   empreintes publiques SHA-1 et SHA-256 de l’APK signé déjà enregistrées.
+   Le fichier google-services.json est disponible à cet endroit ; il reste
+   à le récupérer et à l’intégrer à la configuration du build.
+   Authentication → Modes de connexion : Google et e-mail/mot de passe activés.
+   Offre Spark ; facturation non activée. Aucun transfert de données effectué.
+   À faire : intégrer et tester la connexion sur Android. Firestore, Storage,
+   synchronisation, chat entre téléphones et notifications push ne sont
+   pas activés par cette préparation. Les données restent dans SQLite.
+
+4. TESTER LA VERSION ANDROID ACTUELLE
+   APK de test : 1.0.3 (versionCode 4), compilé et signé par EAS.
+   Build : https://expo.dev/accounts/charmantbissemou/projects/frammanager-v2/builds/20fa021c-f4c1-4c75-9879-1c718c0b0fed
+   Dernière OTA confirmée à la date de cette fiche :
+   https://expo.dev/accounts/charmantbissemou/projects/frammanager-v2/updates/52192ba6-1817-4b38-b7a7-0bfe102cc8e9
+   Ouvrir l’APK avec Internet : le contrôle se fait en arrière-plan.
+   Enregistrer une saisie en cours avant d’appliquer la mise à jour,
+   puis utiliser « Redémarrer l’application » si le bouton est proposé.
+   Une OTA doit correspondre au canal et à la version native installée.
+   Pour le prochain APK, conserver le package et la signature Android
+   pour permettre la mise à niveau sans désinstaller l’application.
+
+5. REPRENDRE DEPUIS LE CLOUD
+   GitHub, Expo et la console Firebase sont accessibles depuis le cloud.
+   Le PC n’a pas besoin de rester allumé pour les opérations sur ces services.
+   Pour regarder ou piloter le téléphone branché en USB, utiliser scrcpy
+   sur le PC auquel il est branché.
+   Ne jamais ajouter au dépôt de mot de passe, jeton, clé privée,
+   fichier de compte de service, clé de signature ni données de ferme.
+   Mettre cette fiche à jour quand un compte, un projet ou un canal change.
