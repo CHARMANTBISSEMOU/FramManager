@@ -20,3 +20,14 @@ La reconnaissance ne se replie pas sur le réseau et aucun enregistrement audio
 n’est conservé. Sans permission ou service, les boutons restent utilisables.
 À vérifier sur appareil : prise de son en mode avion, refus de permission,
 changement d’écran pendant l’écoute, et commandes en français.
+
+### Assistant de navigation
+
+Les modules déclarent leurs routes dans le registre. `operations.cjs` enregistre
+les parcours métier ; `assistant.cjs` prépare un aperçu, puis revérifie le compte,
+le contexte et les autorisations à l’ouverture. L’assistant est disponible
+uniquement sur les pages de consultation et d’entrée, jamais dans un formulaire
+où il pourrait faire perdre une saisie. Il résout des expressions simples en
+français et ne transmet ni requêtes ni données à un service externe. Il peut
+ouvrir un formulaire, mais n’enregistre, ne supprime et ne partage rien. Les
+actions restent sur leurs écrans d’origine.

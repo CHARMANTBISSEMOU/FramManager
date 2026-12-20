@@ -1,7 +1,8 @@
 'use strict';
 const access=require('../access/model.cjs');
 const inventory=require('../inventory/model.cjs');
-const clean=x=>String(x??'').toLocaleLowerCase('fr').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().replace(/\s+/g,' ');
+const operations=require('./operations.cjs');
+const clean=x=>String(x??'').toLocaleLowerCase('fr').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[’‘]/g,"'").trim().replace(/\s+/g,' ');
 function context(s,r){
  const org=access.orgOf(s,r.orgId),farm=org?.farms.find(x=>x.id===r.farmId),band=farm?.bands.find(x=>x.id===r.bandId);
  return {s,org,farm,band,r,member:!!access.memberOf(org,s.session),farmOK:access.canFarm(org,s.session,farm),bandOK:access.canBand(org,s.session,farm,band)};
@@ -43,11 +44,15 @@ function createRegistry(extensions){
    guides.set(screen,steps);
   }
  }
- const choices=(s,r)=>[...actions.values()].filter(a=>!!a.resolve(context(s,r))).map(a=>({id:a.id,title:a.title}));
+ const choice=a=>({id:a.id,title:a.title,...(a.form?{form:true}:{})});
+ const choices=(s,r)=>[...actions.values()].filter(a=>!!a.resolve(context(s,r))).map(choice);
  const interpret=(phrase,s,r)=>{
-  const q=clean(phrase),match=[...actions.values()].find(a=>a.terms?.some(term=>clean(term)===q));
+  const q=clean(phrase).replace(/[.!?]+$/,'').trim();
+  const direct=[...actions.values()].find(a=>a.terms?.some(term=>clean(term)===q));
+  const stripped=q.replace(/^(?:je veux |je voudrais |j'aimerais )/,'').replace(/^(?:ouvrir |aller (?:au |aux |a |sur )|voir |afficher )/,'').replace(/^(?:le |la |les |l')/,'');
+  const match=direct??[...actions.values()].find(a=>a.terms?.some(term=>clean(term)===stripped));
   if(!match)return {reason:'unknown'};
-  return match.resolve(context(s,r))?{id:match.id,title:match.title}:{reason:'denied'};
+  return match.resolve(context(s,r))?choice(match):{reason:'denied'};
  };
  return {choices,interpret,destination:(id,s,r)=>actions.get(id)?.resolve(context(s,r))||null,guide:(r)=>guides.get(r.name)??[]};
 }
@@ -65,5 +70,5 @@ const storage=s=>s.extensionPrefs?.guide??{};
 const unseen=(s,route)=>!storage(s).seen?.[route.name];
 function pref(s,values){return {...s,extensionPrefs:{...s.extensionPrefs,guide:{...storage(s),...values}}};}
 const mark=(s,route)=>pref(s,{seen:{...storage(s).seen,[route.name]:true}});
-const registry=createRegistry([core,guide]);
+const registry=createRegistry([core,operations,guide]);
 module.exports={createRegistry,registry,storage,unseen,pref,mark};
