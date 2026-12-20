@@ -1,4 +1,5 @@
 'use strict';
+const stock=require('../inventory/model.cjs');
 const NUMBER=new Intl.NumberFormat('fr-FR',{maximumFractionDigits:2});
 const formulas={
  start:{id:'start',name:'Démarrage A',stages:[{from:1,to:14,price:15500},{from:15,to:null,price:15000}]},
@@ -70,24 +71,57 @@ function costAt(changes,day,sacks){
  const cost=Math.round(sacks*stage.price);
  return Number.isSafeInteger(cost)?cost:null;
 }
-function verifyFormula(b,input){
+function referenceAt(changes,day,date,items=[]){
+ const rule=entryAt(changes,day);
+ if(!rule?.stages)return null;
+ const stage=rule.stages.filter(x=>x.from<=day).at(-1);
+ if(!stage)return null;
+ const item=items.find(x=>x.id===stage.itemId);
+ const price=stage.override??stock.priceAt(item,date)?.amount??null;
+ return {itemId:stage.itemId??null,price,ruleId:rule.id};
+}
+function referenceCost(ref,sacks){
+ const amount=ref?.price==null?null:Math.round(ref.price*sacks);
+ return Number.isSafeInteger(amount)?amount:null;
+}
+function reportFeedCost(b,r,day){
+ if(r.sacks===0)return 0;
+ return Object.hasOwn(r,'feedRate')?referenceCost(r.feedRate,r.sacks):costAt(history(b),day,r.sacks);
+}
+function verifyFormula(b,input,items=[]){
  assertEditable(b);
  const day=whole(input.day,'Le jour de prise d’effet');
  if(day>3650)throw new Error('Jour de prise d’effet hors plage.');
- if(!formulas[input.formulaId])throw new Error('Sélectionnez la nouvelle formule.');
+ if(!Array.isArray(input.stages))throw new Error('Associez les aliments ou renseignez leurs prix.');
  if(!input.id||history(b).some(x=>x.id===input.id))throw new Error('Ce changement est déjà enregistré.');
- const next={id:input.id,formulaId:input.formulaId,day,createdAt:input.createdAt};
+ const name=String(input.name??'').trim();
+ if(!name||name.length>70)throw new Error('Indiquez un nom de formule.');
+ const stages=input.stages.map((row,index)=>{
+  const from=whole(row.from,'Le début du stade');
+  if(from>3650||(index===0&&from!==1))throw new Error('Le premier stade commence au jour 1.');
+  const itemId=row.itemId||null;
+  if(itemId&&!items.some(x=>x.id===itemId&&!x.archived&&x.unit==='sac'))throw new Error('Choisissez un aliment actif de cette ferme.');
+  const override=digits(row.override)?whole(row.override,'Le prix du sac',{zero:true}):null;
+  if(!itemId&&override===null)throw new Error('Sélectionnez un aliment ou indiquez le prix du sac.');
+  return {from,itemId,override};
+ });
+ if(!stages.length||stages.some((s,i)=>i>0&&s.from<=stages[i-1].from))throw new Error('Les jours de début des stades doivent être croissants.');
+ const next={id:input.id,name,stages,day,createdAt:input.createdAt};
  const beforeRules=history(b), nextRules=[...beforeRules,next];
  const reports=Object.values(b.reports??{}).filter(r=>r.date>=b.arrivalDate&&r.date>=dateAt(b,day)&&r.sacks!==null&&r.sacks!==undefined).map(r=>{
    const reportDay=Math.round((Date.parse(r.date+'T00:00:00Z')-Date.parse(b.arrivalDate+'T00:00:00Z'))/86400000)+1;
-   return {date:r.date,day:reportDay,sacks:r.sacks,before:costAt(beforeRules,reportDay,r.sacks),after:costAt(nextRules,reportDay,r.sacks)};
+   const rate=referenceAt(nextRules,reportDay,r.date,items);
+   return {date:r.date,day:reportDay,sacks:r.sacks,before:reportFeedCost(b,r,reportDay),after:r.sacks===0?0:referenceCost(rate,r.sacks),rate};
  }).sort((a,b)=>a.day-b.day);
  const totals=key=>reports.some(x=>x[key]===null)?null:reports.reduce((n,r)=>n+r[key],0);
  const before=totals('before'),after=totals('after');
  return {next,day,date:dateAt(b,day),reports,before,after,delta:before===null||after===null?null:after-before};
 }
-function confirmFormula(b,input){
- const preview=verifyFormula(b,input);
- return {...b,feedChanges:[...history(b),preview.next]};
+function confirmFormula(b,input,items=[],expected){
+ const preview=verifyFormula(b,input,items);
+ if(expected&&JSON.stringify(preview.reports)!==JSON.stringify(expected.reports))throw new Error('Les prix ou les rapports ont changé. Vérifiez à nouveau l’impact.');
+ const reports={...b.reports};
+ for(const row of preview.reports)reports[row.date]={...reports[row.date],feedRate:row.rate};
+ return {...b,reports,feedChanges:[...history(b),preview.next]};
 }
-module.exports={formulas,sumParts,percentage,changeParticipants,correctInitial,effectiveAmount,financial,adjustments,history,activeTimeline,entryAt,dateAt,costAt,verifyFormula,confirmFormula};
+module.exports={formulas,sumParts,percentage,changeParticipants,correctInitial,effectiveAmount,financial,adjustments,history,referenceAt,referenceCost,reportFeedCost,activeTimeline,entryAt,dateAt,costAt,verifyFormula,confirmFormula};

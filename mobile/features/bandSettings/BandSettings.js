@@ -1,7 +1,9 @@
 import React,{useState} from 'react';
 import { Text, TextInput, View } from 'react-native';
 import {Action,Tile,Intro,Section,Field,ui,colors} from '../access/chrome';
-const m=require('./model.cjs'), access=require('../access/model.cjs');
+const m=require('./model.cjs'), access=require('../access/model.cjs'), stock=require('../inventory/model.cjs');
+const feedItems=(org,farm)=>stock.enabled(org,'feed')?farm?.inventory?.feed?.items??[]:[];
+const formulaName=x=>x?.name??m.formulas[x?.formulaId]?.name??'Aucune formule';
 const n=new Intl.NumberFormat('fr-FR');
 const cash=x=>x==null?'Non valorisé':n.format(x)+' FCFA';
 const identity=()=>({id:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,9),createdAt:new Date().toISOString()});
@@ -22,7 +24,9 @@ export default function BandSettings({state,route,go,back,commit}){
  const [error,setError]=useState(''),[preview,setPreview]=useState(null),[done,setDone]=useState(false);
  const [rows,setRows]=useState(()=>b?.participants?.map(x=>({...x,subjects:String(x.subjects)}))??[]);
  const [count,setCount]=useState(String(b?.received??'')),[type,setType]=useState(b?.type??types[0]);
- const [formula,setFormula]=useState('grow'),[day,setDay]=useState('21');
+ const [name,setName]=useState(''),[day,setDay]=useState('1');
+ const [stages,setStages]=useState([{from:'1',itemId:'',override:''}]);
+ const updateStage=(index,patch)=>setStages(old=>old.map((row,i)=>i===index?{...row,...patch}:row));
  const [target,setTarget]=useState('costs'),[direction,setDirection]=useState('add'),[amount,setAmount]=useState(''),[reason,setReason]=useState('');
  if(!b||!access.can(o,state.session,'band.manage')||!access.canBand(o,state.session,f,b))return <Intro title="Paramètres indisponibles"/>;
  const navigate=name=>go({...route,name});
@@ -74,23 +78,39 @@ export default function BandSettings({state,route,go,back,commit}){
   </>;
  }
  if(route.name==='band-formula'){
-  const history=m.history(b), current=m.entryAt(history,b.day??1), choices=Object.values(m.formulas).map(x=>[x.id,x.name]);
+  const days=Math.max(1,Math.floor((Date.now()-Date.parse(b.arrivalDate+'T00:00:00Z'))/86400000)+1);
+  const history=m.history(b), current=m.entryAt(history,days), catalog=feedItems(o,f);
+  const choices=[['','Prix saisi pour cette bande'],...catalog.filter(x=>!x.archived).map(x=>[x.id,x.name])];
   if(preview&&!done)return <><Intro title="Vérifier l’impact" kicker={b.name+' / Formule alimentaire'} caption="Rien n’est modifié tant que vous ne confirmez pas."/>
-   <Tile tint title={'Nouvelle formule : '+m.formulas[preview.next.formulaId].name} detail={'Prise d’effet : jour '+preview.day+' · '+preview.date+'\nRapports concernés : '+(preview.reports.map(x=>x.day).join(', ')||'aucun')}/>
+   <Tile tint title={'Nouvelle formule : '+formulaName(preview.next)} detail={'Prise d’effet : jour '+preview.day+' · '+preview.date+'\nRapports concernés : '+(preview.reports.map(x=>x.day).join(', ')||'aucun')}/>
    <Section>Coût des aliments concernés</Section><MoneyRows rows={[[ 'Avant',cash(preview.before)],['Après',cash(preview.after)],['Écart de charges',preview.delta==null?'Non valorisé':(preview.delta>0?'+':'')+cash(preview.delta)]]}/>
    {preview.reports.map(x=><Tile key={x.date} title={'Jour '+x.day+' · '+x.date} detail={n.format(x.sacks)+' sacs · '+cash(x.before)+' → '+cash(x.after)}/>)}
-   <Text style={[ui.note,{backgroundColor:'#F8F0DF',color:'#6C481F'}]}>Ce changement remplace les anciens réglages à partir du jour {preview.day}, même ceux prévus plus tard. Les quantités et les jours antérieurs ne changent pas. Les anciens réglages restent dans l’historique.</Text>{err}
-   <Action label="Confirmer le changement" onPress={()=>changeBand(x=>m.confirmFormula(x,{id:preview.next.id,formulaId:preview.next.formulaId,day:preview.day,createdAt:preview.next.createdAt}),()=>setDone(true))}/>
+   <Text style={[ui.note,{backgroundColor:'#F8F0DF',color:'#6C481F'}]}>Ce changement remplace les anciens réglages à partir du jour {preview.day}, même ceux prévus plus tard. Les quantités, le stock et les jours antérieurs ne changent pas. Les anciens réglages restent dans l’historique.</Text>{err}
+   <Action label="Confirmer le changement" onPress={async()=>{setError('');try{
+    await commit(s=>{
+     const org=access.orgOf(s,route.orgId),farm=org?.farms.find(x=>x.id===route.farmId);
+     return access.updateBand(s,route.orgId,route.farmId,route.bandId,x=>m.confirmFormula(x,preview.next,feedItems(org,farm),preview));
+    });setDone(true);
+   }catch(e){setError(e.message);}}}/>
    <Action mode="outline" label="Revenir au formulaire" onPress={()=>{setPreview(null);setError('');}}/>
   </>;
   return <><Intro title="Formule alimentaire" kicker={short} caption="Choisissez la formule et le jour de prise d’effet."/>
-   <Tile tint title="Formule actuellement appliquée" detail={(m.formulas[current?.formulaId]?.name??'Aucune formule')+(current?' · Depuis le jour '+current.day:'')}/>
+   <Tile tint title="Formule actuellement appliquée" detail={formulaName(current)+(current?' · Depuis le jour '+current.day:'')}/>
    {done&&<Text style={ui.note}>Le changement a été enregistré.</Text>}
-   {edit&&<><Select label="Nouvelle formule" value={formula} choices={choices} onChange={setFormula}/>
+   {edit&&<><Field label="Nom de la formule" value={name} onChangeText={setName} maxLength={70}/>
+   {catalog.length===0&&<Text style={ui.muted}>Sans aliment actif dans le Magasin, renseignez le prix du sac pour cette bande.</Text>}
+   {stages.map((row,index)=><View key={index} style={ui.box}>
+     <Text style={ui.tileTitle}>{index===0?'Premier stade · Jour 1':'Stade '+(index+1)}</Text>
+     {index>0&&<Field label="Âge de début (jours)" value={row.from} onChangeText={from=>updateStage(index,{from})} keyboardType="number-pad" maxLength={4}/>}
+     {!!catalog.length&&<Select label="Aliment de cette ferme" value={row.itemId} choices={choices} onChange={itemId=>updateStage(index,{itemId,override:''})}/>}
+     <Field label={row.itemId?'Prix propre à la bande (FCFA / sac)':'Prix du sac (FCFA)'} value={row.override} onChangeText={override=>updateStage(index,{override})} placeholder={row.itemId?'Laisser vide pour utiliser le prix du Magasin':undefined} keyboardType="number-pad"/>
+     {index>0&&<Action compact mode="quiet" label="Retirer le stade" onPress={()=>setStages(old=>old.filter((_,i)=>i!==index))}/>}
+   </View>)}
+   <Action compact mode="outline" label="＋ Ajouter un stade" onPress={()=>setStages(old=>[...old,{from:'',itemId:'',override:''}])}/>
    <Field label="Appliquer à partir de l’âge (jours)" value={day} onChangeText={setDay} keyboardType="number-pad" maxLength={4}/>
    <Tile tint title={'Prise d’effet au jour '+day} detail="La date et les rapports touchés seront détaillés dans l’aperçu."/>
-   {err}<Action label="Vérifier l’impact" onPress={()=>{try{setError('');const next=m.verifyFormula(b,{...identity(),day,formulaId:formula});setDone(false);setPreview(next);}catch(e){setError(e.message);}}}/></>}
-   <Section>Historique des formules</Section>{history.slice().reverse().map(x=><Tile key={x.id} title={m.formulas[x.formulaId]?.name??x.formulaId} detail={'Jour '+x.day+(x.createdAt?' · '+x.createdAt.slice(0,10):' · Réglage initial')}/>)}
+   {err}<Action label="Vérifier l’impact" onPress={()=>{try{setError('');const next=m.verifyFormula(b,{...identity(),day,name,stages},catalog);setDone(false);setPreview(next);}catch(e){setError(e.message);}}}/></>}
+   <Section>Historique des formules</Section>{history.slice().reverse().map(x=><Tile key={x.id} title={formulaName(x)} detail={'Jour '+x.day+(x.createdAt?' · '+x.createdAt.slice(0,10):' · Réglage initial')}/>)}
   </>;
  }
  const start=m.effectiveAmount(b,target);

@@ -20,24 +20,31 @@ function select(row,choice,day){
  return {...fields,name:choice.name,price:amount==null?'':String(amount),...(item?{catalogId:item.id,unit:item.unit}:{})};
 }
 function save(state,{orgId,farmId,bandId},scope,makeId){
+ const initialOrg=a.orgOf(state,orgId);
+ const initialFarm=initialOrg?.farms.find(f=>f.id===farmId);
+ const feedItems=inv.enabled(initialOrg,'feed')?initialFarm?.inventory?.feed?.items??[]:[];
  let previous,updated;
  const next=a.updateBand(state,orgId,farmId,bandId,band=>{
   previous=band;
   const drafts=m.reportDrafts(band);
   if(typeof scope==='string'){
    const draft=drafts[scope];
-   updated=draft&&(m.records(band)[scope]||m.reportEntered(draft))?m.saveReport(band,scope,draft,makeId()):band;
-  }else updated=m.saveReportPeriod(band,scope,drafts,makeId);
+   updated=draft&&(m.records(band)[scope]||m.reportEntered(draft))?m.saveReport(band,scope,draft,makeId(),feedItems):band;
+  }else updated=m.saveReportPeriod(band,scope,drafts,makeId,feedItems);
   return updated;
  },'band.reports.write');
  if(previous===updated)return state;
  const org=a.orgOf(next,orgId);
- if(!inv.enabled(org,'vet'))return next;
  const farm=org.farms.find(f=>f.id===farmId);
- const data=farm.inventory?.vet??{items:[],movements:[]};
  const entries=Object.values(m.records(updated)).filter(row=>row!==m.records(previous)[row.date]);
- const result=inv.reconcileVeterinary(data,bandId,entries,state.session);
- if(result===data)return next;
- return {...next,organisations:next.organisations.map(o=>o.id!==orgId?o:{...o,farms:o.farms.map(f=>f.id!==farmId?f:{...f,inventory:{...f.inventory,vet:result}})})};
+ let inventory=farm.inventory;
+ for(const kind of ['vet','feed']){
+  if(!inv.enabled(org,kind))continue;
+  const data=inventory?.[kind]??{items:[],movements:[]};
+  const result=inv.reconcileReports(data,bandId,entries,state.session,kind);
+  if(result!==data)inventory={...inventory,[kind]:result};
+ }
+ if(inventory===farm.inventory)return next;
+ return {...next,organisations:next.organisations.map(o=>o.id!==orgId?o:{...o,farms:o.farms.map(f=>f.id!==farmId?f:{...f,inventory})})};
 }
 module.exports={choices,select,save};

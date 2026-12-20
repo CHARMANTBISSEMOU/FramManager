@@ -4,7 +4,7 @@ import * as Picker from 'expo-image-picker';
 import {File,Paths} from 'expo-file-system';
 import {Action,Tile,Intro,Section,Field,ui,colors} from '../access/chrome';
 import {Choice,PeriodFields} from '../PeriodFields';
-const m=require('./model.cjs'), a=require('../access/model.cjs'), pharmacy=require('./pharmacy.cjs'), stock=require('../inventory/model.cjs');
+const m=require('./model.cjs'), a=require('../access/model.cjs'), pharmacy=require('./pharmacy.cjs'), stock=require('../inventory/model.cjs'), settings=require('../bandSettings/model.cjs');
 const n=new Intl.NumberFormat('fr-FR');
 const cash=x=>x==null?'Non valorisé':n.format(x)+' FCFA';
 const key=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
@@ -95,6 +95,10 @@ export default function Reports({state,route,go,back,commit}){
  if(route.name==='report-day'){
    const p=route.period??directPeriod??prior, d=entryDate, age=m.bandDay(b,d), prev=m.addDays(d,-1), next=m.addDays(d,1), hasNext=next<=p.end;
    const nextTo=()=>reportTo(next,p,{replace:true});
+   const feedCatalog=stock.enabled(org,'feed')?farm.inventory?.feed?.items??[]:[];
+   const recorded=m.records(b)[d];
+   const rate=recorded?.sacks>0?recorded.feedRate:settings.referenceAt(settings.history(b),age,d,feedCatalog);
+   const feedItem=feedCatalog.find(x=>x.id===(recorded?.sacks>0?recorded.feedStockId:rate?.itemId));
    const save=(advance)=>{
     let saved=0,empty=0;
     setError('');
@@ -113,6 +117,7 @@ export default function Reports({state,route,go,back,commit}){
     {!edit?<>{[['Mortalité',draft.deaths],['Ration (poulets consommés)',draft.consumed],['Aliment consommé en sacs',draft.sacks],['Chauffage',draft.fuel?.type?draft.fuel.type+' · '+draft.fuel.quantity+' × '+draft.fuel.price:draft.heating],['Observations',draft.observations]].map(([t,v])=><Tile key={t} title={t} detail={v||'Non saisi'}/>)}<Section>Produits vétérinaires</Section>{draft.products.map(x=><Tile key={x.id} title={x.name} detail={x.quantity+(x.unit?' '+x.unit:'')+' · '+(x.price?cash(Number(x.price)):'Prix à compléter')}/>)}</>:
     <><View style={ui.pair}><View style={ui.fill}><Field label="Mortalité" value={draft.deaths} onChangeText={v=>update('deaths',v)} keyboardType="number-pad"/></View><View style={ui.fill}><Field label="Ration (poulets consommés)" value={draft.consumed} onChangeText={v=>update('consumed',v)} keyboardType="number-pad"/></View></View>
      <Field label="Aliment consommé (sacs)" value={draft.sacks} onChangeText={v=>update('sacks',v)} keyboardType="decimal-pad"/>
+     {!!draft.sacks&&<Text style={ui.muted}>{(feedItem?feedItem.name+' · ':'')+(rate?.price!=null?cash(rate.price)+' / sac':'Prix à compléter dans les paramètres de la bande')}</Text>}
      <Tile title="Chauffage" detail={draft.fuel?.type} onPress={()=>setHeatingOpen(!heatingOpen)}/>
      {heatingOpen&&<View style={ui.box}><Choice label="Type de chauffage" value={draft.fuel?.type} items={['Bois','Charbon','Gaz']} onChange={type=>update('fuel',{...latest.current.fuel,type})}/>
       <Field label="Quantité" value={draft.fuel?.quantity??''} onChangeText={quantity=>update('fuel',{...latest.current.fuel,quantity})} keyboardType="decimal-pad"/>

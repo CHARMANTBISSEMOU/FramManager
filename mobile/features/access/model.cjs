@@ -60,7 +60,7 @@ function createBand(s,id,fid,input) {
  const test=new Date(input.arrivalDate+'T00:00:00Z');
  check(!isNaN(test)&&test.toISOString().slice(0,10)===input.arrivalDate,'Date invalide.');
  const received=Number(input.received);check(Number.isSafeInteger(received)&&received>0,'Indiquez un effectif positif.');
- const b=exampleBand(input.id,name,1,{type,arrivalDate:input.arrivalDate,received,live:received});
+ const b=exampleBand(input.id,name,1,{type,arrivalDate:input.arrivalDate,received,live:received,feedChanges:[]});
  const next=patchFarm(s,id,fid,old=>({...old,bands:[...old.bands,b]}));
  return o.owner===s.session?next:patchOrg(next,id,old=>({...old,members:old.members.map(m=>m.id===s.session?{...m,bands:[...m.bands,input.id]}:m)}));
 }

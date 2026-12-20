@@ -146,18 +146,22 @@ function setArchived(state,orgId,farmId,kind,itemId,archived){
  });
 }
 // Only the report transaction supplies validated entries. Changes are dated to consumption.
-function reconcileVeterinary(data,bandId,entries,author){
+function reconcileReports(data,bandId,entries,author,kind){
+ const source=kind==='vet'?'vet-report':'feed-report';
  const additions=[], affected=new Set();
  for(const report of entries){
   const wanted=new Map(),current=new Map();
-  for(const row of report.products){
+  const lines=kind==='vet'?report.products:report.sacks>0&&report.feedStockId?[
+   {catalogId:report.feedStockId,quantity:report.sacks,unit:'sac'}
+  ]:[];
+  for(const row of lines){
    if(!row.catalogId)continue;
    const item=itemOf(data,row.catalogId);
-   check(item.name===row.name&&item.unit===row.unit,'Référence ou unité de pharmacie invalide.');
+   check((kind==='feed'||item.name===row.name)&&item.unit===row.unit,'Référence ou unité de pharmacie invalide.');
    wanted.set(item.id,(wanted.get(item.id)??0)+quantityMilli(row.quantity));
   }
   for(const move of data.movements){
-   if(move.source==='vet-report'&&move.bandId===bandId&&move.date===report.date)
+   if(move.source===source&&move.bandId===bandId&&move.date===report.date)
     current.set(move.itemId,(current.get(move.itemId)??0)-move.deltaMilli);
   }
   for(const itemId of new Set([...wanted.keys(),...current.keys()])){
@@ -166,10 +170,10 @@ function reconcileVeterinary(data,bandId,entries,author){
    const item=itemOf(data,itemId);
    check(!item.archived,'Réactivez « '+item.name+' » avant de modifier sa consommation.');
    const when=movementDate(report.date);
-   const id=JSON.stringify(['vet-report',bandId,when,report.rev,itemId]);
+   const id=JSON.stringify([source,bandId,when,report.rev,itemId]);
    check(!data.movements.some(x=>x.id===id),'Ce mouvement de rapport existe déjà.');
    affected.add(itemId);
-   additions.push({id,itemId,date:when,deltaMilli,source:'vet-report',bandId,reportRevision:report.rev,
+   additions.push({id,itemId,date:when,deltaMilli,source,bandId,reportRevision:report.rev,
     reason:deltaMilli>0?'Correction du rapport de bande':'Consommation du rapport de bande',author,recordedAt:new Date().toISOString()});
   }
  }
@@ -186,4 +190,4 @@ function reconcileVeterinary(data,bandId,entries,author){
  }
  return result;
 }
-module.exports={reconcileVeterinary,kinds,units,enabled,isOwner,canRead,canEdit,list,setModuleEnabled,addItem,priceAt,setPrice,timeline,availableMilli,recordMovement,reverseMovement,setArchived};
+module.exports={reconcileReports,kinds,units,enabled,isOwner,canRead,canEdit,list,setModuleEnabled,addItem,priceAt,setPrice,timeline,availableMilli,recordMovement,reverseMovement,setArchived};

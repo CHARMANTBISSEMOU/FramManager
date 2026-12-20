@@ -44,13 +44,13 @@ function readFuel(f){
  return {type:f.type,quantity,price};
 }
 const reportEntered=draft=>[draft.deaths,draft.consumed,draft.sacks,draft.heating,draft.ration,draft.observations].some(entered)||fuelEntered(draft.fuel)||(draft.products??[]).some(x=>[x.name,x.quantity,x.price].some(entered));
-function saveReportPeriod(b,p,drafts,makeId){
+function saveReportPeriod(b,p,drafts,makeId,feedItems){
  const checked=period(b,p.start,'end',p.end);
  return Object.keys(drafts).sort().filter(d=>d>=checked.start&&d<=checked.end&&(records(b)[d]||reportEntered(drafts[d]))).reduce((next,d)=>{
-  try{return saveReport(next,d,drafts[d],makeId());}catch(e){throw new Error(d+' : '+e.message);}
+  try{return saveReport(next,d,drafts[d],makeId(),feedItems);}catch(e){throw new Error(d+' : '+e.message);}
  },b);
 }
-function saveReport(b,d,draft,mutationId){
+function saveReport(b,d,draft,mutationId,feedItems){
  assertActive(b);if(bandDay(b,d)<1)throw new Error('Ce jour est antérieur à la bande.');
  if(!mutationId)throw new Error('Identifiant de saisie absent.');
  if(queue(b).some(x=>x.id===mutationId))return b;
@@ -73,7 +73,13 @@ function saveReport(b,d,draft,mutationId){
  const previous=records(b)[d], rev=(previous?.rev??0)+1;
  const stockChange=(deaths??0)+(consumed??0)-(previous?.deaths??0)-(previous?.consumed??0);
  if(b.live-stockChange<0)throw new Error('Les sorties dépassent l’effectif en vie.');
- const entry={date:d,deaths,consumed,sacks,ration,heating,fuel,observations,products,rev,serverRevision:previous?.serverRevision??null};
+ const feedRate=previous&&(previous.sacks>0||previous.sacks===sacks)&&Object.hasOwn(previous,'feedRate')?previous.feedRate:
+  feedItems===undefined?undefined:(settings.referenceAt(settings.history(b),bandDay(b,d),d,feedItems)??{
+   itemId:null,price:settings.costAt(settings.history(b),bandDay(b,d),1)
+  });
+ const feedStockId=previous?.sacks>0?(previous.feedStockId??null):
+  feedItems!==undefined&&sacks>0&&feedItems.some(x=>x.id===feedRate?.itemId)?feedRate.itemId:null;
+ const entry={...(feedRate===undefined?{}:{feedRate}),feedStockId,date:d,deaths,consumed,sacks,ration,heating,fuel,observations,products,rev,serverRevision:previous?.serverRevision??null};
  const {[d]:omitted,...drafts}=reportDrafts(b);
  return {...b,live:b.live-stockChange,deaths:b.deaths+(deaths??0)-(previous?.deaths??0),consumed:b.consumed+(consumed??0)-(previous?.consumed??0),
   sacks:Math.round((b.sacks+(sacks??0)-(previous?.sacks??0))*1000)/1000,reports:{...records(b),[d]:entry},reportDrafts:drafts,
@@ -113,7 +119,7 @@ function priceProduct(b,d,productId,raw,mutationId){
 function journal(b){
  const entries=[...(b.manualExpenses??[]).map(x=>({...x,source:'manual'}))];
  for(const [d,r] of Object.entries(records(b))){
-  if(r.sacks!==null)entries.push({id:d+'/feed',date:d,source:'report',category:'feed',label:'Aliment',quantity:r.sacks,amount:settings.costAt(settings.history(b),bandDay(b,d),r.sacks)});
+  if(r.sacks!=null)entries.push({id:d+'/feed',date:d,source:'report',category:'feed',label:'Aliment',quantity:r.sacks,amount:settings.reportFeedCost(b,r,bandDay(b,d))});
   if(r.heating!==null)entries.push({id:d+'/heating',date:d,source:'report',category:'heating',label:r.fuel?'Chauffage · '+r.fuel.type:'Chauffage',quantity:r.fuel?.quantity,amount:r.heating});
   for(const x of r.products)entries.push({id:d+'/'+x.id,productId:x.id,date:d,source:'report',category:'vet',label:x.name,quantity:x.quantity,amount:x.price===null?null:Math.round(x.price*x.quantity)});
  }
