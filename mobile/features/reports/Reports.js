@@ -1,0 +1,179 @@
+import React,{useRef,useState} from 'react';
+import {Image,Pressable,Text,View} from 'react-native';
+import * as Picker from 'expo-image-picker';
+import {File,Paths} from 'expo-file-system';
+import {Action,Tile,Intro,Section,Field,ui,colors} from '../access/chrome';
+import {Choice,PeriodFields} from '../PeriodFields';
+const m=require('./model.cjs'), a=require('../access/model.cjs');
+const n=new Intl.NumberFormat('fr-FR');
+const cash=x=>x==null?'Non valorisé':n.format(x)+' FCFA';
+const key=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
+const fr=(d,options={dateStyle:'long'})=>new Intl.DateTimeFormat('fr-FR',{...options,timeZone:'UTC'}).format(new Date(m.stamp(d)));
+export default function Reports({state,route,go,back,commit}){
+ const org=a.orgOf(state,route.orgId),farm=org?.farms.find(x=>x.id===route.farmId),b=farm?.bands.find(x=>x.id===route.bandId);
+ const right=route.name.startsWith('expense')?'band.expenses':'band.reports';
+ const allowed=a.can(org,state.session,right)&&a.canBand(org,state.session,farm,b);
+ const canReadReport=a.can(org,state.session,'band.reports');
+ const writeRight=right+'.write';
+ const edit=allowed&&!b?.archived&&a.can(org,state.session,writeRight);
+ const [error,setError]=useState('');
+ const todayLocal=new Date();
+ const today=[todayLocal.getFullYear(),String(todayLocal.getMonth()+1).padStart(2,'0'),String(todayLocal.getDate()).padStart(2,'0')].join('-');
+ const defaultEnd=b?[b.arrivalDate,[today,m.addDays(b.arrivalDate,6)].sort()[0]].sort()[1]:null;
+ const directPeriod=b&&route.name==='report-day'&&route.date&&!route.period?m.period(b,route.date,'days',1):null;
+ const prior=b?.reportPeriod??(b?m.period(b,b.arrivalDate,'end',defaultEnd):null);
+ const [start,setStart]=useState(prior?.start??''),[end,setEnd]=useState(prior?.end??'');
+ const [heatingOpen,setHeatingOpen]=useState(false);
+ const vetChoices=farm?.preferences?.vetProducts??[],miscChoices=farm?.preferences?.miscLabels??[];
+ const entryDate=route.date??prior?.start;
+ const [draft,draw]=useState(()=>b&&entryDate?m.draftShape(b,entryDate):{products:[]});
+ const latest=useRef(draft);
+ const [category,choose]=useState('heating'),[inputDate,changeDate]=useState(()=>route.date??b?.arrivalDate??''),[label,changeLabel]=useState(''),[amount,changeAmount]=useState('');
+ const [photo,setPhoto]=useState(null);
+ const [notice,setNotice]=useState('');
+ const [sourceId]=useState(key);
+ if(!allowed)return <Intro title="Activité indisponible" caption="Ce compte n’a pas l’autorisation d’accéder à cette activité."/>;
+ const nav=(name,params={},opts={})=>go({orgId:route.orgId,farmId:route.farmId,bandId:route.bandId,name,...params},opts);
+ const fix=(transform,after,override=writeRight)=>{setError('');return commit(s=>a.updateBand(s,route.orgId,route.farmId,route.bandId,transform,override)).then(()=>after?.(),e=>setError(e.message));};
+ const Err=error?<Text accessibilityRole="alert" style={ui.error}>{error}</Text>:null;
+ const K=b.name+' / '+(right==='band.expenses'?'Dépenses':'Rapports');
+ const summary=m.reportSummary(b,prior);
+ const journal=m.journal(b);
+ const getRows=kind=>journal.filter(e=>e.category===kind);
+ const canConfigureFarm=a.can(org,state.session,'farm.settings');
+ const newCatalogItem=catalog=>canConfigureFarm?async value=>{let option;await commit(s=>{const result=a.addFarmCatalogItem(s,route.orgId,route.farmId,catalog,value);option=result.name;return result.state;});return option;}:undefined;
+ const reportTo=(d,p=prior,opts={})=>nav('report-day',{date:d,period:m.scopeReportDay(b,p,d)},opts);
+ function update(field,value){
+  const next={...latest.current,[field]:value};latest.current=next;draw(next);
+  if(edit)fix(x=>m.saveDraft(x,entryDate,next));
+ }
+ function openPeriod(){
+  try{
+   const p=m.period(b,start,'end',end);
+   const draftDate=m.reportSummary(b,p).draft;
+   const first=Array.from({length:p.count},(_,i)=>m.addDays(p.start,i)).find(day=>!m.records(b)[day]);
+   const open=()=>reportTo(draftDate??first??p.start,p);
+   if(edit)fix(x=>({...x,reportPeriod:p}),open);else open();
+  }catch(e){setError(e.message);}
+ }
+ if(route.name==='reports'){
+  const max=Math.max(1,...summary.days.map(x=>x.deaths??0));
+  return <><Intro title="Rapports de la bande" kicker={K} caption="Reprenez vos saisies sans perdre votre place."/>
+  <Tile tint title={summary.progress+' / '+prior.count+' jours saisis'} detail={'Période du '+fr(prior.start)+' au '+fr(prior.end)}/>
+  {edit&&summary.draft&&<Action label={'Reprendre le rapport du jour '+m.bandDay(b,summary.draft)} onPress={()=>reportTo(summary.draft)}/>}
+  <Action label={edit?"Saisir des rapports":"Choisir une période"} mode={edit&&summary.draft?"outline":"primary"} onPress={()=>nav('report-period')}/>
+  <View style={ui.box}><Text style={ui.tileTitle}>Mortalité par jour</Text><Text style={ui.muted}>Sept derniers jours · Nombre de morts</Text>
+   <View style={{flexDirection:'row',alignItems:'flex-end',justifyContent:'space-around',minHeight:100}}>
+    {summary.days.map(row=><Pressable key={row.date} accessibilityRole="button" accessibilityLabel={fr(row.date)+', jour '+row.day+', '+(row.deaths===null?'non saisi':row.deaths+' morts')} onPress={()=>reportTo(row.date)} style={{alignItems:'center',flex:1,gap:3}}>
+     <Text style={ui.muted}>{row.deaths===null?'–':row.deaths}</Text><View style={{width:20,height:row.deaths===null?4:Math.max(3,Math.round(row.deaths/max*55)),backgroundColor:row.deaths===null?'transparent':colors.navy,borderColor:colors.navy,borderWidth:row.deaths===null?1:0,borderStyle:row.deaths===null?'dashed':'solid',borderRadius:3}}/>
+     <Text style={ui.muted}>{row.day}</Text>
+    </Pressable>)}
+   </View><Text style={ui.muted}>Tiret : non saisi. Touchez une barre pour ouvrir le rapport.</Text>
+  </View></>;
+ }
+ if(route.name==='report-period'){
+   let p;try{p=m.period(b,start,'end',end);}catch{}
+   return <><Intro title="Choisir une période" kicker={K}/>
+    <PeriodFields b={b} start={start} end={end} setStart={setStart} setEnd={setEnd} existing={m.records(b)}/>
+    {Err}<Action label={p?'Ouvrir les '+p.count+' jour'+(p.count===1?'':'s'):'Ouvrir la période'} onPress={openPeriod}/>
+   </>;
+ }
+ if(route.name==='report-day'){
+   const p=route.period??directPeriod??prior, d=entryDate, age=m.bandDay(b,d), prev=m.addDays(d,-1), next=m.addDays(d,1), hasNext=next<=p.end;
+   const nextTo=()=>reportTo(next,p,{replace:true});
+   const save=(advance)=>{
+    let saved=0,empty=0;
+    fix(x=>{
+     const drafts=m.reportDrafts(x);
+     if(advance)return drafts[d]&&m.reportEntered(drafts[d])?m.saveReport(x,d,drafts[d],key()):x;
+     const selected=Object.keys(drafts).filter(date=>date>=p.start&&date<=p.end&&m.reportEntered(drafts[date]));
+     saved=selected.length;
+     empty=p.count-Object.keys(m.records(x)).filter(date=>date>=p.start&&date<=p.end&&!selected.includes(date)).length-saved;
+     return m.saveReportPeriod(x,p,drafts,key);
+    },()=>{if(advance&&hasNext){nextTo();return;}setNotice(saved?(saved===1?'1 rapport enregistré.':saved+' rapports enregistrés.')+(empty>0?' '+empty+' jour'+(empty===1?' vide ignoré.':'s vides ignorés.'):''):'Aucune nouvelle saisie à enregistrer.');});
+   };
+   return <><Intro title={edit?'Saisir le rapport':'Consulter le rapport'} kicker={K} caption={fr(d)+(p.count>1?' · '+(m.bandDay(b,d)-m.bandDay(b,p.start)+1)+' sur '+p.count+' jours':'')}/>
+    <View style={ui.pair}><View style={ui.fill}><Action compact label={'‹ Jour '+(age-1)} mode="quiet" disabled={prev<p.start||age<=1} onPress={()=>reportTo(prev,p,{replace:true})}/></View><View style={ui.fill}><Text style={[ui.note,{textAlign:'center'}]}>Jour {age}</Text></View><View style={ui.fill}><Action compact label={'Jour '+(age+1)+' ›'} mode="quiet" disabled={!hasNext} onPress={nextTo}/></View></View>
+    {!edit?<>{[['Mortalité',draft.deaths],['Ration (poulets consommés)',draft.consumed],['Aliment consommé en sacs',draft.sacks],['Chauffage',draft.fuel?.type?draft.fuel.type+' · '+draft.fuel.quantity+' × '+draft.fuel.price:draft.heating],['Observations',draft.observations]].map(([t,v])=><Tile key={t} title={t} detail={v||'Non saisi'}/>)}<Section>Produits vétérinaires</Section>{draft.products.map(x=><Tile key={x.id} title={x.name} detail={x.quantity+' · '+(x.price?cash(Number(x.price)):'Non valorisé')}/>)}</>:
+    <><View style={ui.pair}><View style={ui.fill}><Field label="Mortalité" value={draft.deaths} onChangeText={v=>update('deaths',v)} keyboardType="number-pad"/></View><View style={ui.fill}><Field label="Ration (poulets consommés)" value={draft.consumed} onChangeText={v=>update('consumed',v)} keyboardType="number-pad"/></View></View>
+     <Field label="Aliment consommé (sacs)" value={draft.sacks} onChangeText={v=>update('sacks',v)} keyboardType="decimal-pad"/>
+     <Tile title="Chauffage" detail={draft.fuel?.type} onPress={()=>setHeatingOpen(!heatingOpen)}/>
+     {heatingOpen&&<View style={ui.box}><Choice label="Type de chauffage" value={draft.fuel?.type} items={['Bois','Charbon','Gaz']} onChange={type=>update('fuel',{...latest.current.fuel,type})}/>
+      <Field label="Quantité" value={draft.fuel?.quantity??''} onChangeText={quantity=>update('fuel',{...latest.current.fuel,quantity})} keyboardType="decimal-pad"/>
+      <Field label="Prix unitaire" value={draft.fuel?.price??''} onChangeText={price=>update('fuel',{...latest.current.fuel,price})} keyboardType="number-pad"/>
+      <Action compact mode="quiet" label="Effacer le chauffage" onPress={()=>{const next={...latest.current,heating:'',fuel:null};latest.current=next;draw(next);fix(x=>m.saveDraft(x,entryDate,next));}}/>
+     </View>}
+     <View style={ui.box}><Text style={ui.tileTitle}>Produits vétérinaires</Text>
+      {draft.products.map((row,i)=><View key={row.id} style={{gap:5}}><View style={ui.pair}><View style={{flex:2}}><Choice label={'Produit '+(i+1)} value={row.name} items={vetChoices} onCreate={newCatalogItem('vetProducts')} createLabel="Créer un produit vétérinaire" onChange={v=>update('products',latest.current.products.map(x=>x.id===row.id?{...x,name:v}:x))}/></View>
+       <View style={ui.fill}><Field label="Quantité" value={row.quantity} onChangeText={v=>update('products',latest.current.products.map(x=>x.id===row.id?{...x,quantity:v}:x))} keyboardType="decimal-pad"/></View></View>
+       <Field label="Prix unitaire" value={row.price} onChangeText={v=>update('products',latest.current.products.map(x=>x.id===row.id?{...x,price:v}:x))} keyboardType="number-pad"/><Action compact mode="quiet" label="Retirer la ligne" onPress={()=>update('products',latest.current.products.filter(x=>x.id!==row.id))}/></View>)}
+      <Action mode="quiet" label="＋ Ajouter une ligne" onPress={()=>update('products',[...latest.current.products,{id:key(),name:'',quantity:'',price:''}])}/>
+     </View>
+     <Field label="Observations" value={draft.observations} onChangeText={v=>update('observations',v)} placeholder="Ajouter une note" multiline maxLength={500}/>
+     {Err}{!!notice&&<Text accessibilityLiveRegion="polite" style={ui.note}>{notice}</Text>}{hasNext&&<Action label={'Enregistrer et passer au jour '+(age+1)} onPress={()=>save(true)}/>}
+     <Action mode={hasNext?'outline':'primary'} label="Enregistrer" onPress={()=>save(false)}/>{!!notice&&<Action label="Fermer la saisie" mode="quiet" onPress={back}/> }
+    </>}
+   </>;
+ }
+ if(route.name==='expenses'){
+  const unpriced=journal.filter(x=>x.amount===null).length;
+  const feed=getRows('feed'),vet=getRows('vet');
+  return <><Intro kicker={K} title="Dépenses" caption="Un total commun, deux façons de le composer."/>
+   <Tile tint title={cash(m.totalCharges(b))} detail={'Charges confirmées'+(unpriced?' · '+unpriced+' ligne(s) à valoriser':'')}/>
+   <Section>À saisir</Section><Tile title="Chauffage et dépenses diverses" detail="Saisie manuelle" onPress={()=>nav('expense-manual')}/>
+   <Section>Calculées depuis les rapports</Section>
+   <Tile title="Aliment" detail={cash(feed.reduce((n,x)=>n+(x.amount??0),0))+' · '+n.format(feed.reduce((n,x)=>n+(x.quantity??0),0))+' sacs des rapports saisis'} onPress={()=>nav('expense-feed')}/>
+   <Tile title="Produits vétérinaires" detail={cash(vet.reduce((n,x)=>n+(x.amount??0),0))+' · '+vet.filter(x=>x.amount===null).length+' prix manquant(s)'} onPress={()=>nav('expense-vet')}/>
+   {edit&&<Action label="Ajouter une dépense" onPress={()=>nav('expense-add')}/>}
+   <Action label="Voir le journal des charges" mode="outline" onPress={()=>nav('expense-journal')}/>
+  </>;
+ }
+ if(route.name==='expense-pending'){
+   const missing=journal.filter(x=>x.amount===null);
+   return <><Intro kicker={K} title="Prix à compléter" caption="Ces dépenses ne sont pas encore comprises dans le résultat."/>
+    {missing.length?missing.map(x=><Tile key={x.id} title={x.label} detail={fr(x.date)+' · Prix manquant'} onPress={x.category==='vet'?()=>nav('expense-price',{rowId:x.id}):x.category==='feed'&&a.can(org,state.session,'band.manage')&&!b.archived?()=>nav('band-formula'):undefined}/>):<Text style={ui.muted}>Tous les prix sont renseignés.</Text>}
+   </>;
+ }
+ if(route.name==='expense-add'){
+   async function pick(){
+     try{
+      const result=await Picker.launchImageLibraryAsync({mediaTypes:['images'],quality:0.82});
+      if(result.canceled)return;
+      const uri=result.assets[0].uri;
+      const ext=result.assets[0].mimeType==='image/png'?'png':'jpg';
+      const dst=new File(Paths.document,'fram-justificatif-'+key()+'.'+ext);
+      new File(uri).copy(dst);setPhoto(dst.uri);
+     }catch{setError('Impossible de conserver ce justificatif sur le téléphone.');}
+   }
+   if(!edit)return <Intro title="Bande en lecture seule"/>;
+   return <><Intro kicker={K} title="Ajouter une dépense" caption="Chauffage ou charge absente des rapports."/>
+    <Text style={ui.fieldLabel}>Catégorie</Text><View style={ui.pair}>{[['heating','Chauffage'],['misc','Dépenses diverses']].map(([k,t])=><View key={k} style={ui.fill}><Action mode={k===category?'quiet':'outline'} label={t} onPress={()=>{choose(k);changeLabel('');}}/></View>)}</View>
+    <Field label="Date" value={inputDate} onChangeText={changeDate} placeholder="AAAA-MM-JJ" maxLength={10}/>{category==='misc'?<Choice label="Libellé" value={label} items={miscChoices} onCreate={newCatalogItem('miscLabels')} createLabel="Créer un libellé" onChange={changeLabel}/>:<Field label="Libellé" value={label} onChangeText={changeLabel} maxLength={120}/>}<Field label="Montant en FCFA" value={amount} onChangeText={changeAmount} keyboardType="number-pad" maxLength={13}/>
+    <Text style={ui.fieldLabel}>Justificatif facultatif</Text><Action label={photo?'Changer la photo':'＋ Ajouter une photo'} mode="outline" onPress={pick}/>
+    {photo&&<Image accessibilityLabel="Justificatif sélectionné" source={{uri:photo}} style={{width:80,height:64,borderRadius:6}}/>}
+    <Tile tint title="Pas de double saisie" detail="Pour l’aliment et les produits déjà déclarés, ouvrez les charges calculées."/>
+    {Err}<Action label="Enregistrer la dépense" onPress={()=>fix(x=>m.addExpense(x,{id:sourceId,category,date:inputDate,label,amount,attachment:photo}),back)}/>
+   </>;
+ }
+ if(route.name==='expense-price'){
+   const row=journal.find(x=>x.id===route.rowId&&x.category==='vet');
+   if(!row)return <Intro title="Produit indisponible"/>;
+   return <><Intro kicker={K} title="Prix à renseigner" caption="Complétez le rapport d’origine sans créer une deuxième dépense."/>
+    <Tile tint title={row.label} detail={fr(row.date)+' · Quantité : '+n.format(row.quantity)}/>{edit&&row.amount===null&&<Field label="Prix unitaire en FCFA" value={amount} onChangeText={changeAmount} keyboardType="number-pad" maxLength={13}/>}
+    {row.amount!==null&&<Tile title="Montant confirmé" detail={cash(row.amount)}/>}
+    {Err}{edit&&row.amount===null&&<Action label="Enregistrer le prix" onPress={()=>fix(x=>m.priceProduct(x,row.date,row.productId,amount,sourceId),back)}/>}
+   </>;
+ }
+ const kind=route.name==='expense-feed'?'feed':route.name==='expense-vet'?'vet':null;
+ const list=kind?getRows(kind):route.name==='expense-manual'?journal.filter(x=>x.category==='heating'||x.category==='misc'):journal;
+ const title=kind==='feed'?'Coût de l’aliment':kind==='vet'?'Produits vétérinaires':route.name==='expense-manual'?'Chauffage et dépenses diverses':'Journal des charges';
+ return <><Intro kicker={K} title={title} caption={kind==='feed'?'Les quantités viennent des rapports de la bande.':undefined}/>
+  {!kind&&route.name==='expense-journal'&&<Tile tint title="Montant de départ" detail={cash(b.costs)+' · Valeur initiale de la bande'}/>}
+  {kind==='feed'&&<Tile tint title={cash(list.reduce((sum,x)=>sum+(x.amount??0),0))} detail={n.format(list.filter(x=>x.amount!==null).reduce((sum,x)=>sum+x.quantity,0))+' sacs valorisés'}/>}
+  {kind==='feed'&&<Section>Détail par date</Section>}
+  {list.length?list.map(x=><View key={x.id} style={{gap:5}}><Tile title={x.label} detail={fr(x.date)+' · '+cash(x.amount)+(x.source==='report'?' · Rapport d’origine':' · Saisie manuelle')} onPress={x.category==='vet'?()=>nav('expense-price',{rowId:x.id}):x.source==='report'&&canReadReport?()=>reportTo(x.date):undefined}/>
+   {x.attachment&&<Image accessibilityLabel={'Justificatif : '+x.label} source={{uri:x.attachment}} style={{width:92,height:76,borderRadius:7}}/>}</View>):<Text style={ui.muted}>Aucune ligne enregistrée ici.</Text>}
+  {kind==='feed'&&<><Tile tint title="Corriger à la source" detail={'Quantités : rapport d’origine.\nFormule et prix : paramètres dédiés.'}/>{canReadReport&&<Action mode="outline" label="Ouvrir les rapports d’origine" onPress={()=>nav('report-period')}/>}</>}
+  {route.name==='expense-manual'&&edit&&<Action label="Ajouter une dépense" onPress={()=>nav('expense-add')}/>}
+ </>;
+}

@@ -1,0 +1,231 @@
+import React, {useState} from 'react';
+import {Alert,Image,Text,View} from 'react-native';
+import * as Clipboard from 'expo-clipboard';
+import * as Picker from 'expo-image-picker';
+import {File,Paths} from 'expo-file-system';
+import {Action,Tile,Intro,Section,Field,Toggle,ui,colors} from './chrome';
+const m=require('./model.cjs');
+const {effectiveAmount}=require('../bandSettings/model.cjs');
+const {totalCharges,journal}=require('../reports/model.cjs');
+const balance=b=>effectiveAmount(b,'sales')-totalCharges(b);
+const uid=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
+const today=()=>new Date().toISOString().slice(0,10);
+const fc=n=>new Intl.NumberFormat('fr-FR').format(n)+' FCFA';
+const date=v=>new Intl.DateTimeFormat('fr-FR',{dateStyle:'long',timeZone:'UTC'}).format(new Date(v+'T00:00:00Z'));
+const codeCaption=code=>code.slice(0,3)+' '+code.slice(3);
+const rightLabels={'farm.create':'Créer une ferme','farm.access':'Gérer l’accès à la ferme','farm.settings':'Modifier les paramètres de la ferme','band.create':'Créer une bande','band.manage':'Paramétrer ou archiver une bande','company.evolution':'Consulter l’évolution','company.invite':'Gérer les codes d’invitation','company.members':'Gérer les membres et les rôles','band.reports':'Consulter les rapports','band.reports.write':'Saisir les rapports','band.sales':'Consulter les ventes','band.sales.write':'Saisir les ventes','band.expenses':'Consulter les dépenses','band.expenses.write':'Saisir les dépenses et les prix','band.result':'Consulter le résultat','band.result.finance':'Modifier le capital et les retraits','band.result.export':'Exporter le résultat en PDF'};
+export default function AccessScreens({state,route,go,back,reset,commit}) {
+ const {name,orgId,farmId,bandId,requestId,memberId,roleId}=route;
+ const o=m.orgOf(state,orgId), member=m.memberOf(o,state.session);
+ const f=o?.farms.find(x=>x.id===farmId), farmOK=m.canFarm(o,state.session,f);
+ const b=f?.bands.find(x=>x.id===bandId), bandOK=m.canBand(o,state.session,f,b);
+ const allowed=right=>m.can(o,state.session,right);
+ const orgTarget=(target,params={})=>go({name:target,orgId,farmId,bandId,...params});
+ const [error,setError]=useState(''),[notice,setNotice]=useState('');
+ const [draft,change]=useState(()=>({name:name==='farm-settings'?f?.name??'':'',description:'',published:false,code:'',type:'Poulets de chair',arrivalDate:today(),received:'',feedLabels:f?.preferences.feedLabels??'',notes:f?.preferences.notes??'',vetProducts:(f?.preferences?.vetProducts??[]).join('\n'),miscLabels:(f?.preferences?.miscLabels??[]).join('\n'),text:'',rights:o?.roles.find(r=>r.id===roleId)?.rights??[],roleName:o?.roles.find(r=>r.id===roleId)?.label??''}));
+ const [found,setFound]=useState(null);
+ const set=(key,value)=>{setError('');change(previous=>({...previous,[key]:value}));};
+ const run=async(action,after)=>{setError('');setNotice('');try{if(action)await commit(action);if(after)after();}catch(e){setError(e?.message??'Impossible de terminer cette action.');}};
+ const companyPhoto=async()=>{
+  try{
+   const res=await Picker.launchImageLibraryAsync({mediaTypes:['images'],allowsEditing:true,aspect:[1,1],quality:0.8});
+   if(res.canceled)return;
+   const asset=res.assets[0],file=new File(Paths.document,'farem-profil-'+uid()+(asset.mimeType==='image/png'?'.png':'.jpg'));
+   new File(asset.uri).copy(file);
+   await run(s=>m.updateCompanyPhoto(s,orgId,file.uri));
+  }catch{setError('Impossible d’ajouter cette photo.');}
+ };
+ const avatar=uri=><Image accessibilityLabel="Photo de profil de l’entreprise" source={{uri}} style={{width:78,height:78,borderRadius:16}}/>;
+ const Err=error?<Text accessibilityRole="alert" style={ui.error}>{error}</Text>:null;
+ const Notice=notice?<Text style={ui.note} accessibilityLiveRegion="polite">{notice}</Text>:null;
+ const openWithSession=target=>state.session?go(target):go({name:'login',resume:target});
+ const protectedOrg=['company','company-evolution','company-invitations','farm-invitations','roles','role-edit','member-role','create-farm','join-farm','requests','farm','farm-access','farm-settings','create-band','archives','band'];
+ if(protectedOrg.includes(name)&&!member)return <Intro title="Espace indisponible" caption="Ce compte n’a pas accès à cette entreprise."/>;
+ if(['farm','farm-access','farm-settings','create-band','archives','band'].includes(name)&&!farmOK)return <Intro title="Ferme indisponible" caption="Ce compte n’a pas accès à cette ferme."/>;
+ if(name==='band'&&!bandOK)return <Intro title="Bande indisponible" caption="Ce compte n’a pas accès à cette bande."/>;
+ if(name==='home'||name==='directory'){
+   const my=m.companies(state);
+   return <>
+    <Intro title={name==='home'?'Entreprises':'Annuaire public'} caption={name==='home'?'Ouvrez votre espace ou découvrez les entreprises inscrites.':undefined} home/>
+    {name==='home'&&<><View style={ui.pair}><View style={{flex:1.42}}><Action label="＋ Créer une entreprise" onPress={()=>openWithSession({name:'create-company'})}/></View><View style={{flex:1}}><Action label="♧ Rejoindre" mode="outline" onPress={()=>openWithSession({name:'join'})}/></View></View>
+     <Text style={ui.muted}>Utilisez un code d’invitation pour rejoindre.</Text>
+     {!!state.session&&<><Section>Mes entreprises</Section>{my.length?my.map(x=><Tile key={x.id} title={x.name} icon={x.photo?undefined:'♙'} onPress={()=>go({name:'company',orgId:x.id})}>{x.photo&&avatar(x.photo)}<Text style={[ui.badge,ui.member]}>● Membre</Text></Tile>):<Text style={ui.muted}>Vous ne faites encore partie d’aucune entreprise.</Text>}</>}
+     <Section>Annuaire public</Section></>}
+     {m.directory(state).map(x=><Tile key={x.id} title={x.name} icon={x.photo?undefined:'♙'} onPress={()=>go({name:'public',orgId:x.id})}>{x.photo&&avatar(x.photo)}<View style={ui.row}><Text style={ui.badge}>{m.memberOf(m.orgOf(state,x.id),state.session)?'Membre':'Non membre'}</Text><Text style={ui.muted}>Fiche publique</Text></View></Tile>)}
+   </>;
+ }
+ if(name==='settings')return <>
+   <Intro title="Paramètres" caption="Gérez votre accès et vérifiez l’état de l’application."/>
+   <Tile title="Compte et accès" detail={state.session?'Session active':'Aucun compte connecté'} onPress={()=>go({name:'account'})}/>
+   <Section>Données et mise à jour</Section>
+   <Tile title="Stockage sur cet appareil" detail="La synchronisation en ligne n’est pas encore configurée."/>
+   <Tile title="Mise à jour de l’application" detail="Vérifiée au démarrage, sans bloquer l’ouverture."/>
+ </>;
+ if(name==='account')return <><Intro title="Compte"/><Action label="Se connecter" onPress={()=>go({name:'login'})}/></>;
+ if(name==='login')return <>
+   <Intro title="Se connecter" caption="La connexion en ligne doit encore être raccordée au projet Firebase."/>
+   <Action mode="bare" label="Continuer sans compte" onPress={back}/>
+ </>;
+ if(name==='public'){
+  const publicData=m.publicCard(o);
+  if(!publicData)return <Intro title="Fiche indisponible"/>;
+  const r=state.requests.find(x=>x.userId===state.session&&x.orgId===orgId);
+  return <><Intro kicker="Fiche publique" title={publicData.name} caption={publicData.description}/>{publicData.photo&&avatar(publicData.photo)}<Text style={ui.muted}>Sur FaremManager depuis {publicData.registered}</Text>
+   {member?<Action label="Ouvrir l’espace entreprise" onPress={()=>orgTarget('company')}/>:r?.status==='pending'?<Action label="Ouvrir ma demande" onPress={()=>orgTarget('conversation',{requestId:r.id})}/>:<Action label="Demander une invitation" onPress={()=>openWithSession({name:'request-access',orgId})}/>}
+  </>;
+ }
+ if(name==='request-access'){
+  if(!state.session||!m.publicCard(o))return <Intro title="Demande indisponible"/>;
+  return <><Intro title="Demander une invitation" kicker={o.name}/><Field label="Nom complet" value={draft.name} onChangeText={v=>set('name',v)} maxLength={70}/><Field label="Message au PDG" value={draft.text} onChangeText={v=>set('text',v)} multiline maxLength={500}/>{Err}<Action label="Envoyer la demande" onPress={()=>{const id=uid();run(s=>m.requestAccess(s,orgId,{id,name:draft.name,text:draft.text}),()=>orgTarget('conversation',{requestId:id}));}}/></>;
+ }
+ if(name==='conversation'){
+  const r=state.requests.find(x=>x.id===requestId), company=r&&m.orgOf(state,r.orgId);
+  const admin=company?.owner===state.session;
+  if(!r||!(r.userId===state.session||admin))return <Intro title="Conversation privée"/>;
+  return <><Intro kicker={company.name} title="Conversation privée" caption={r.status==='pending'?'Demande en attente':r.status==='accepted'?'Demande acceptée':'Demande refusée'}/>
+   {r.messages.map((x,i)=><Tile key={i} title={x.author===state.session?'Vous':x.author===r.userId?r.name:'Direction'} detail={x.text}/>)}
+   {r.status==='pending'&&<><Field label="Votre message" value={draft.text} onChangeText={v=>set('text',v)} multiline maxLength={500}/><Action label="Envoyer" onPress={()=>run(s=>m.addMessage(s,requestId,draft.text),()=>set('text',''))}/>{admin&&<><Section>Accepter avec un rôle</Section>{company.roles.map(role=><Tile key={role.id} title={role.label} onPress={()=>run(s=>m.decideAccess(s,company.id,r.id,role.id))}/>)}<Action label="Refuser l’accès" mode="danger" onPress={()=>run(s=>m.decideAccess(s,company.id,r.id,null))}/></>}</>}
+   {Err}
+  </>;
+ }
+ if(name==='create-company'){
+   if(!state.session)return <Intro title="Connexion requise"/>;
+   return <><Intro title="Créer une entreprise" caption="Un espace pour vos fermes et votre équipe."/>
+    <Field label="Nom de l’entreprise" placeholder="Ferme Horizon" value={draft.name} onChangeText={v=>set('name',v)} maxLength={70}/>
+    <View style={ui.cluster}><Toggle title="Activer une fiche publique" detail={'Ex. « Élevage de volailles à Mfou. »\nVos données internes restent privées.'} value={draft.published} onChange={v=>set('published',v)}/></View>
+    {draft.published&&<Field label="Description publique" value={draft.description} onChangeText={v=>set('description',v)} multiline maxLength={240}/>}
+    {Err}<View style={ui.cluster}><Action label="Créer l’entreprise" onPress={()=>{const id=uid();run(s=>m.createCompany(s,{...draft,id,registered:new Intl.DateTimeFormat('fr-FR',{month:'long',year:'numeric'}).format(new Date())}),()=>go({name:'company',orgId:id},{replace:true}));}}/></View>
+   </>;
+ }
+ if(name==='join'||name==='join-farm'){
+   const context=name==='join-farm'?orgId:null;
+   if(!state.session)return <Intro title="Connexion requise"/>;
+   return <><Intro title={context?'Rejoindre une ferme':'Rejoindre une entreprise'} caption="Saisissez le code reçu dans votre invitation."/>
+    <Field label="Code d’invitation" placeholder="Ex. 123456" value={draft.code} onChangeText={v=>{setFound(null);set('code',v.replace(/\D/g,'').slice(0,6));}} keyboardType="number-pad" maxLength={6}/>
+    <Text style={ui.muted}>Le code contient 6 chiffres.</Text>{Err}
+    {!found?<View style={ui.cluster}><Action label="Vérifier le code" onPress={()=>{try{setFound(m.lookupInvitation(state,draft.code,context));setError('');}catch(e){setError(e.message);}}}/></View>:<><Tile title={found.name} detail={[found.farmName,found.roleLabel].filter(Boolean).join(' · ')}/><Action label="Accepter l’invitation" onPress={()=>run(s=>m.acceptInvitation(s,draft.code,context),()=>go(found.farmId?{name:'farm',orgId:found.orgId,farmId:found.farmId}:{name:'company',orgId:found.orgId},{replace:true}))}/></>}
+    {!context&&<View style={ui.cluster}><Text style={ui.tileTitle}>Vous n’avez pas de code ?</Text><Action mode="bare" label="Consulter l’annuaire public →" onPress={()=>go({name:'directory'})}/></View>}
+   </>;
+ }
+ if(name==='company'){
+   const farms=o.farms.filter(x=>m.canFarm(o,state.session,x));
+   return <><Intro title={o.name} kicker="Entreprise"/>{o.photo&&avatar(o.photo)}
+    {o.owner===state.session&&<View style={ui.row}><Action compact mode="outline" label={o.photo?'Changer la photo de profil':'Ajouter une photo de profil'} onPress={companyPhoto}/>{o.photo&&<Action compact mode="quiet" label="Retirer la photo" onPress={()=>run(s=>m.updateCompanyPhoto(s,orgId,null))}/>}</View>}{Err}
+    {allowed('company.invite')&&<Tile title="Invitations" detail="Codes d’invitation par rôle" onPress={()=>orgTarget('company-invitations')}/>}
+    {allowed('company.evolution')&&<Tile title="Évolution" detail="Bandes, bénéfices et droits d’accès" tint onPress={()=>orgTarget('company-evolution')}/>}
+    <Section>Fermes accessibles</Section>
+    {farms.length?farms.map(x=>{const n=m.activeBands(x).filter(y=>m.canBand(o,state.session,x,y)).length;return <Tile key={x.id} title={x.name} detail={n+' bande'+(n===1?'':'s')+' en cours'} onPress={()=>orgTarget('farm',{farmId:x.id})}/>;}):<Text style={ui.muted}>Aucune ferme accessible.</Text>}
+    <View style={ui.cluster}>{allowed('farm.create')&&<Action label={o.farms.length?'＋ Créer une ferme':'Créer ma première ferme'} onPress={()=>orgTarget('create-farm')}/>}<Action label="Rejoindre une ferme" mode="outline" onPress={()=>orgTarget('join-farm')}/></View>
+   </>;
+ }
+ if(name==='company-evolution'){
+  if(!allowed('company.evolution'))return <Intro title="Évolution indisponible"/>;
+  const bands=o.farms.filter(x=>m.canFarm(o,state.session,x)).flatMap(x=>x.bands.filter(y=>m.canBand(o,state.session,x,y)).map(y=>({farm:x,band:y})));
+  return <><Intro title="Évolution" kicker={o.name} caption="Bandes, bénéfices et droits d’accès"/>
+   <Section>Bandes en cours</Section>{bands.filter(x=>!x.band.archived).map(({farm,band})=><Tile key={band.id} title={band.name} detail={farm.name+' · Résultat provisoire : '+fc(balance(band))} onPress={()=>orgTarget('band',{farmId:farm.id,bandId:band.id})}/>)}
+   <Section>Bandes terminées</Section><Tile title="Résultat cumulé des bandes terminées" detail={fc(bands.filter(x=>x.band.archived).reduce((n,x)=>n+balance(x.band),0))}/>{bands.filter(x=>x.band.archived).map(({farm,band})=><Tile key={band.id} title={band.name} detail={farm.name} onPress={()=>orgTarget('band',{farmId:farm.id,bandId:band.id})}/>)}
+   <Section>Droits d’accès</Section><Tile title="Votre rôle" detail={member.role==='owner'?'Propriétaire':o.roles.find(r=>r.id===member.role)?.label}/>
+  </>;
+ }
+ if(name==='farm-invitations'){
+  if(!allowed('company.invite')||!farmOK)return <Intro title="Invitations indisponibles"/>;
+  return <><Intro title="Invitations de ferme" kicker={o.name} caption={f.name}/>{o.roles.map(role=>{
+   const old=o.invitations.find(x=>x.active&&x.farmId===f.id&&x.scope==='farm'&&x.role===role.id);
+   const generate=()=>run(s=>{let value;do{value=String(Math.floor(100000+Math.random()*900000));}while(s.organisations.some(x=>x.invitations.some(i=>i.code===value)));return m.rotateCode(s,orgId,role.id,value,f.id);});
+   return <View key={role.id} style={ui.box}><Text style={ui.tileTitle}>{role.label}</Text><Text style={old?ui.code:ui.muted}>{old?codeCaption(old.code):'Aucun code actif'}</Text><View style={ui.row}>
+   {old&&<Action compact mode="quiet" label="Copier" onPress={async()=>{try{await Clipboard.setStringAsync(old.code);setNotice('Code copié.');}catch{setError('Impossible de copier le code.');}}}/>}
+   <Action compact mode="outline" label={old?'Régénérer':'Générer'} onPress={()=>old?Alert.alert('Régénérer le code ?', 'L’ancien code ne sera plus valable.',[{text:'Annuler',style:'cancel'},{text:'Régénérer',onPress:generate}]):generate()}/></View></View>;
+  })}{Err}{Notice}</>;
+ }
+ if(name==='company-invitations'){
+  if(!allowed('company.invite'))return <Intro title="Invitations indisponibles"/>;
+  const changeCode=role=>run(s=>{
+   let value;do{value=String(Math.floor(100000+Math.random()*900000));}while(s.organisations.some(x=>x.invitations.some(i=>i.code===value)));
+   return m.rotateCode(s,orgId,role,value);
+  });
+  return <><Intro title="Invitations" kicker={o.name} caption={'Un code par rôle de l’entreprise.\nCodes fictifs pour la démonstration.'}/>
+   {o.roles.map(role=>{
+    const old=o.invitations.find(x=>x.active&&x.role===role.id&&x.scope==='company');
+    return <View style={ui.box} key={role.id}><Text style={ui.tileTitle}>{role.label}</Text><Text style={old?ui.code:ui.muted}>{old?codeCaption(old.code):'Aucun code actif'}</Text>
+     <View style={ui.row}>{old&&<Action compact mode="quiet" label="Copier" onPress={async()=>{try{await Clipboard.setStringAsync(old.code);setNotice('Code copié.');}catch{setError('Impossible de copier le code.');}}}/>}
+      <Action compact label={old?'Régénérer':'Générer'} mode="outline" onPress={()=>old?Alert.alert('Régénérer le code ?','L’ancien code ne sera plus valable.',[{text:'Annuler',style:'cancel'},{text:'Régénérer',onPress:()=>changeCode(role.id)}]):changeCode(role.id)}/>
+     </View></View>;
+   })}
+   {allowed('company.members')&&<Tile title="Gérer les rôles" detail="Créer les rôles et définir leurs droits" onPress={()=>orgTarget('roles')}/>}
+   {o.owner===state.session&&state.requests.some(x=>x.orgId===orgId)&&<Tile title="Demandes d’accès" detail={state.requests.filter(x=>x.orgId===orgId&&x.status==='pending').length+' en attente'} onPress={()=>orgTarget('requests')}/>}
+   {allowed('company.members')&&<><Section>Membres de l’entreprise</Section><Text style={ui.muted}>Accès réservés aux administrateurs</Text>
+   {o.members.filter(x=>x.active&&x.id!==o.owner).map(x=><View style={ui.box} key={x.id}><Text style={ui.tileTitle}>{x.name}</Text><Text style={ui.muted}>{o.roles.find(r=>r.id===x.role)?.label}</Text><View style={ui.row}><Action compact mode="quiet" label="Changer le rôle" onPress={()=>orgTarget('member-role',{memberId:x.id})}/><Action compact mode="danger" label="Retirer l’accès" onPress={()=>Alert.alert('Retirer l’accès ?',x.name+' ne sera plus membre de cette entreprise.',[{text:'Annuler',style:'cancel'},{text:'Retirer',style:'destructive',onPress:()=>run(s=>m.manageMember(s,orgId,x.id,null))}])}/></View></View>)}</>}
+   {!!o.farms.filter(x=>m.canFarm(o,state.session,x)).length&&<><Section>Invitations des fermes</Section>{o.farms.filter(x=>m.canFarm(o,state.session,x)).map(x=><Tile key={x.id} title={x.name} detail="Codes d’invitation de la ferme" onPress={()=>orgTarget('farm-invitations',{farmId:x.id})}/>)}</>}
+   {Notice}{Err}
+  </>;
+ }
+ if(name==='requests'){
+  if(o.owner!==state.session)return <Intro title="Demandes indisponibles"/>;
+  return <><Intro title="Demandes d’accès" kicker={o.name}/>{state.requests.filter(x=>x.orgId===orgId).map(x=><Tile key={x.id} title={x.name} detail={x.status==='pending'?'En attente':x.status==='accepted'?'Acceptée':'Refusée'} onPress={()=>orgTarget('conversation',{requestId:x.id})}/>)}</>;
+ }
+ if(name==='roles'||name==='role-edit'||name==='member-role'){
+  if(!allowed('company.members'))return <Intro title="Rôles indisponibles"/>;
+  if(name==='roles')return <><Intro title="Gérer les rôles" kicker={o.name}/>{o.roles.map(x=><Tile key={x.id} title={x.label} detail={x.rights.length+' droits'} onPress={()=>orgTarget('role-edit',{roleId:x.id})}/>)}<Action label="Créer un rôle" onPress={()=>orgTarget('role-edit')}/></>;
+  if(name==='member-role'){
+   const target=m.memberOf(o,memberId);if(!target||target.id===o.owner)return <Intro title="Membre non modifiable"/>;
+   return <><Intro title="Changer le rôle" kicker={target.name}/>{o.roles.map(r=><Tile key={r.id} title={r.label} detail={r.id===target.role?'Rôle actuel':undefined} onPress={()=>run(s=>m.manageMember(s,orgId,target.id,r.id),back)}/>)}{Err}</>;
+  }
+  return <><Intro title={roleId?'Modifier le rôle':'Créer un rôle'} kicker={o.name}/><Field label="Nom du rôle" value={draft.roleName} onChangeText={v=>set('roleName',v)} maxLength={70}/><Section>Permissions</Section>
+   {m.all.filter(allowed).map(key=><Toggle key={key} title={rightLabels[key]} value={draft.rights.includes(key)} onChange={v=>set('rights',v?[...draft.rights,key]:draft.rights.filter(x=>x!==key))}/>)}
+   {Err}<Action label="Enregistrer le rôle" onPress={()=>run(s=>m.saveRole(s,orgId,{id:roleId??uid(),label:draft.roleName,rights:draft.rights}),back)}/></>;
+ }
+ if(name==='create-farm'||name==='farm-settings'){
+  const editing=name==='farm-settings',right=editing?'farm.settings':'farm.create';if(!allowed(right))return <Intro title="Action non autorisée"/>;
+  return <><Intro title={editing?'Paramètres de la ferme':'Créer une ferme'} kicker={o.name}/>
+   <Field label="Nom de la ferme" value={draft.name} onChangeText={v=>set('name',v)} maxLength={70}/>
+   {editing&&<><Field label="Types d’aliment" value={draft.feedLabels} onChangeText={v=>set('feedLabels',v)} maxLength={200}/><Field label="Produits vétérinaires" value={draft.vetProducts} onChangeText={v=>set('vetProducts',v)} placeholder="Un produit par ligne" multiline maxLength={3500}/><Field label="Libellés des dépenses diverses" value={draft.miscLabels} onChangeText={v=>set('miscLabels',v)} placeholder="Un libellé par ligne" multiline maxLength={3500}/><Field label="Préférences" value={draft.notes} onChangeText={v=>set('notes',v)} multiline maxLength={300}/></>}
+   {Err}<Action label={editing?'Enregistrer':'Créer la ferme'} onPress={()=>{const id=uid();run(s=>editing?m.updateFarm(s,orgId,farmId,draft):m.createFarm(s,orgId,{id,name:draft.name}),editing?back:()=>go({name:'farm',orgId,farmId:id},{replace:true}));}}/>
+  </>;
+ }
+ if(name==='farm'||name==='archives'){
+   const archived=name==='archives',list=f.bands.filter(x=>!!x.archived===archived&&m.canBand(o,state.session,f,x));
+   return <><Intro title={archived?'Archives':f.name} kicker={archived?f.name:o.name} caption={archived?'Bandes terminées en lecture seule.':'Choisissez la bande à consulter.'}/>
+    {!archived&&<Section>Bandes en cours</Section>}
+    {list.length?list.map(x=><Tile key={x.id} title={x.name} detail={archived?'Bande terminée':'Jour '+x.day+' · '+x.type} onPress={()=>orgTarget('band',{bandId:x.id})}/>):<Text style={ui.muted}>{archived?'Aucune bande archivée.':'Aucune bande en cours accessible.'}</Text>}
+    {!archived&&<><View style={ui.cluster}>{allowed('band.create')&&<Action label="＋ Nouvelle bande" onPress={()=>orgTarget('create-band')}/>}</View><View style={ui.cluster}>
+    <Tile title="Archives" detail="Consulter les bandes terminées" onPress={()=>orgTarget('archives')}/>
+    {allowed('farm.access')&&<Tile title="Accès à la ferme" detail="Personnes autorisées et retrait d’accès" onPress={()=>orgTarget('farm-access')}/>}
+    {allowed('farm.settings')&&<Tile title="Paramètres de la ferme" detail="Nom, listes de saisie et préférences" onPress={()=>orgTarget('farm-settings')}/>}</View></>}
+   </>;
+ }
+ if(name==='farm-access'){
+   if(!allowed('farm.access'))return <Intro title="Accès à la ferme indisponible"/>;
+   return <><Intro title="Accès à la ferme" kicker={f.name} caption="Retirer un accès ici ne retire pas la personne de l’entreprise."/>
+    {o.members.filter(x=>x.active&&m.canFarm(o,x.id,f)).map(x=><View style={ui.box} key={x.id}><Text style={ui.tileTitle}>{x.name}</Text>
+     <Text style={ui.muted}>{x.id===o.owner?'Propriétaire':o.roles.find(r=>r.id===x.role)?.label}</Text>{x.id!==o.owner&&<Action compact mode="danger" label="Retirer l’accès à cette ferme" onPress={()=>Alert.alert('Retirer l’accès ?',x.name+' garde ses autres accès.',[{text:'Annuler',style:'cancel'},{text:'Retirer',style:'destructive',onPress:()=>run(s=>m.revokeFarm(s,orgId,farmId,x.id))}])}/>}</View>)}{Err}
+   </>;
+ }
+ if(name==='create-band'){
+   if(!allowed('band.create'))return <Intro title="Action non autorisée"/>;
+   return <><Intro title="Nouvelle bande" kicker={f.name}/>
+    <Field label="Nom de la bande" value={draft.name} onChangeText={v=>set('name',v)} maxLength={70}/>
+    <Field label="Date d’arrivée (AAAA-MM-JJ)" value={draft.arrivalDate} onChangeText={v=>set('arrivalDate',v)} maxLength={10}/>
+    <Field label="Nombre de sujets reçus" value={draft.received} keyboardType="number-pad" onChangeText={v=>set('received',v.replace(/\D/g,''))} maxLength={9}/>
+    <Field label="Type de poussins" value={draft.type} onChangeText={v=>set('type',v)} maxLength={70}/>
+    {Err}<Action label="Créer la bande" onPress={()=>{const id=uid();run(s=>m.createBand(s,orgId,farmId,{...draft,id}),()=>go({name:'band',orgId,farmId,bandId:id},{replace:true}));}}/>
+   </>;
+ }
+ if(name==='band'){
+  const n=new Intl.NumberFormat('fr-FR'),result=balance(b),pendingPrice=journal(b).some(e=>e.amount===null);
+  const day=today(),canWrite=right=>!b.archived&&day>=b.arrivalDate&&allowed(right);
+  const activities=[['band.reports','Rapports','Saisir ou revoir une période','reports'],['band.sales','Ventes','Saisir ou consulter les ventes','sales'],['band.expenses','Dépenses','Chauffage, divers, produits vétérinaires, aliment','expenses'],['band.result','Résultat','Consulter le bilan de la bande','result'],['band.manage','Paramètres de la bande','Formule alimentaire et réglages','band-settings']];
+  return <><Text style={ui.kicker}>{o.name} / {f.name}</Text><View style={[ui.box,{backgroundColor:colors.soft,gap:4}]}><Text style={ui.title}>{b.name} <Text style={ui.muted}>({n.format(b.received)} sujets)</Text></Text><Text style={ui.muted}>Arrivée le {date(b.arrivalDate)}</Text>{b.archived&&<Text style={ui.badge}>Archivée · Lecture seule</Text>}</View>
+   {(canWrite('band.reports.write')||canWrite('band.sales.write'))&&<View style={ui.row}>
+   {canWrite('band.reports.write')&&<View style={{flex:1,minWidth:138}}><Action label="Rapport du jour" onPress={()=>orgTarget('report-day',{date:day})}/></View>}
+   {canWrite('band.sales.write')&&<View style={{flex:1,minWidth:138}}><Action mode="outline" label="Vente du jour" onPress={()=>orgTarget('sales-edit',{saleDate:day})}/></View>}
+   </View>}
+   <Section>Indicateurs actuels</Section>
+   {[ [['Quantité actuelle',n.format(b.live)+' sujets'],['Mortalité',n.format(b.deaths)+' sujets']], [['Aliment consommé',n.format(b.sacks)+' sacs'],['Poulets consommés',n.format(b.consumed)+' sujets']] ].map((pair,i)=><View key={i} style={ui.pair}>{pair.map(([key,value])=><View key={key} style={[ui.box,ui.metric]}><Text style={ui.muted}>{key}</Text><Text style={ui.metricVal}>{value}</Text></View>)}</View>)}
+   <View style={ui.box}>{[['Charges totales',fc(totalCharges(b))],['Ventes à ce jour',fc(effectiveAmount(b,'sales'))],[result>=0?'Bénéfice '+(b.archived&&!pendingPrice?'final':'provisoire'):'Perte '+(b.archived&&!pendingPrice?'finale':'provisoire'),(result>0?'+':'')+fc(result)]].map(([key,value],i)=><View key={key} style={[ui.moneyRow,i>0&&{borderTopWidth:1,borderTopColor:colors.line}]}><Text style={ui.muted}>{key}</Text><Text style={ui.metricVal}>{value}</Text></View>)}</View>
+   <Section>Activités de la bande</Section>
+   {activities.filter(([right])=>allowed(right)).map(([right,title,detail,target],i)=><Tile key={target} title={title} detail={detail} tint={i===0} onPress={()=>orgTarget(target)}/>)}
+   {allowed('band.manage')&&!b.archived&&<View style={ui.cluster}><Action label="Terminer et archiver la bande" mode="danger" onPress={()=>Alert.alert('Terminer et archiver la bande ?',b.name+' restera consultable en lecture seule.',[{text:'Annuler',style:'cancel'},{text:'Archiver',style:'destructive',onPress:()=>run(s=>m.archiveBand(s,orgId,farmId,bandId,new Date().toISOString()))}])}/></View>}{Err}
+  </>;
+ }
+ return <Intro title="Écran non disponible dans cette version locale" caption="Le parcours lié à cette activité n’est pas encore raccordé."/>;
+}

@@ -1,0 +1,19 @@
+.env
+.env.*
+!.env.example
+node_modules/
+.expo/
+dist/
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
+credentials.json
+*service-account*.json
+google-services.json
+GoogleService-Info.plist
+
+/FramManager-Icone.png
+/mobile/assets/frammanager-icon.png
+# Brouillon indépendant non intégré de la reprise Rapports.
+/mobile/features/reports/domain.cjs

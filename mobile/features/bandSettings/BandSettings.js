@@ -1,0 +1,110 @@
+import React,{useState} from 'react';
+import { Text, TextInput, View } from 'react-native';
+import {Action,Tile,Intro,Section,Field,ui,colors} from '../access/chrome';
+const m=require('./model.cjs'), access=require('../access/model.cjs');
+const n=new Intl.NumberFormat('fr-FR');
+const cash=x=>x==null?'Non valorisé':n.format(x)+' FCFA';
+const identity=()=>({id:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,9),createdAt:new Date().toISOString()});
+function Select({label,value,choices,onChange}) {
+ const [expanded,set]=useState(false);
+ return <View style={ui.field}><Text style={ui.fieldLabel}>{label}</Text>
+  <Tile title={choices.find(([key])=>key===value)?.[1]??'Sélectionner'} onPress={()=>set(!expanded)}/>
+  {expanded&&choices.map(([key,title])=><Tile key={key} title={title} detail={key===value?'Sélectionné':undefined} onPress={()=>{onChange(key);set(false);}}/>)}
+ </View>;
+}
+function MoneyRows({rows}) {
+ return <View style={ui.box}>{rows.map(([label,value],i)=><View key={label} style={[ui.moneyRow,i>0&&{borderTopWidth:1,borderTopColor:colors.line}]}><Text style={ui.muted}>{label}</Text><Text style={ui.metricVal}>{value}</Text></View>)}</View>;
+}
+const types=['Poulets de chair','Pondeuses','Poussins mixtes'];
+export default function BandSettings({state,route,go,back,commit}){
+ const o=access.orgOf(state,route.orgId),f=o?.farms.find(x=>x.id===route.farmId),b=f?.bands.find(x=>x.id===route.bandId);
+ const edit=!!(b&&!b.archived&&access.can(o,state.session,'band.manage')&&access.canBand(o,state.session,f,b));
+ const [error,setError]=useState(''),[preview,setPreview]=useState(null),[done,setDone]=useState(false);
+ const [rows,setRows]=useState(()=>b?.participants?.map(x=>({...x,subjects:String(x.subjects)}))??[]);
+ const [count,setCount]=useState(String(b?.received??'')),[type,setType]=useState(b?.type??types[0]);
+ const [formula,setFormula]=useState('grow'),[day,setDay]=useState('21');
+ const [target,setTarget]=useState('costs'),[direction,setDirection]=useState('add'),[amount,setAmount]=useState(''),[reason,setReason]=useState('');
+ if(!b||!access.can(o,state.session,'band.manage')||!access.canBand(o,state.session,f,b))return <Intro title="Paramètres indisponibles"/>;
+ const navigate=name=>go({...route,name});
+ const short=b.name+' / Paramètres';
+ const lbl=target==='costs'?'charges':'ventes';
+ const changeBand=async(transform,after)=>{
+   setError('');
+   try{await commit(s=>access.updateBand(s,route.orgId,route.farmId,route.bandId,transform));after?.();}
+   catch(e){setError(e.message);}
+ };
+ const attached=m.sumParts(rows);
+ const total=m.sumParts(b.participants??[]);
+ const err=error?<Text accessibilityRole="alert" style={ui.error}>{error}</Text>:null;
+ const headers=<View style={ui.moneyRow}><Text style={[ui.muted,{flex:1}]}>Participant</Text><Text style={[ui.muted,{width:73,textAlign:'right'}]}>Sujets</Text><Text style={[ui.muted,{width:65,textAlign:'right'}]}>Part</Text></View>;
+ if(route.name==='band-settings'){
+  return <><Intro title="Paramètres de la bande" kicker={f.name+' / '+b.name} caption="Répartition, élevage et corrections."/>
+   {b.archived&&<Text style={ui.note}>Bande archivée · lecture seule</Text>}
+   <View style={ui.box}><View style={ui.topRow}><Text style={ui.tileTitle}>Participants</Text>{edit&&<Action compact mode="quiet" label="Modifier" onPress={()=>navigate('band-participants')}/>}</View>
+    <Text style={ui.muted}>Ventes et charges toujours au prorata des sujets.</Text>{headers}
+    {(b.participants??[]).map(p=><View key={p.id} style={[ui.moneyRow,{borderTopWidth:1,borderTopColor:colors.line}]}><Text style={{flex:1,color:colors.ink}}>{p.name}</Text><Text style={{width:73,textAlign:'right',color:colors.navy,fontWeight:'800'}}>{n.format(p.subjects)}</Text><Text style={{width:65,textAlign:'right',color:colors.navy,fontWeight:'800'}}>{m.percentage(p.subjects,b.received)}</Text></View>)}
+    <Text style={ui.note}>{n.format(total)} / {n.format(b.received)} sujets attribués · {m.percentage(total,b.received)}</Text>
+    {total!==b.received&&<Text accessibilityRole="alert" style={ui.error}>La répartition ne correspond pas à l’effectif initial.</Text>}
+    <Text style={ui.muted}>Les PDF individuels et collectifs sont dans Résultat.</Text>
+   </View>
+   <Section>Autres réglages</Section>
+   <Tile title="Formule alimentaire" detail="Changer de formule à partir d’un âge précis" onPress={()=>navigate('band-formula')}/>
+   <Tile title="Effectif initial et type de poussins" detail="Corriger le nombre reçu ou le type" onPress={()=>navigate('band-initial')}/>
+   <Tile title="Ajustements financiers" detail={'Ajouter ou retrancher des ventes ou des charges\nMotif et historique conservés'} onPress={()=>navigate('band-adjustment')}/>
+  </>;
+ }
+ if(route.name==='band-participants'){
+  return <><Intro title="Modifier les participants" kicker={short} caption="Saisissez le nombre de sujets de chaque participant."/>
+   <View style={ui.box}>{headers}{rows.map((row,i)=><View key={row.id} style={{borderTopWidth:1,borderTopColor:colors.line}}><View style={ui.moneyRow}>
+    <TextInput accessibilityLabel={'Nom du participant '+(i+1)} placeholder="Nom du participant" maxLength={70} editable={edit} value={row.name} onChangeText={name=>setRows(old=>old.map(x=>x.id===row.id?{...x,name}:x))} style={{flex:1,color:colors.ink,paddingVertical:6}}/>
+    <TextInput accessibilityLabel={'Sujets du participant '+(i+1)} keyboardType="number-pad" maxLength={9} editable={edit} value={row.subjects} onChangeText={v=>setRows(old=>old.map(x=>x.id===row.id?{...x,subjects:v.replace(/\D/g,'')}:x))} style={[ui.input,{width:70,minHeight:40,textAlign:'right',paddingHorizontal:8}]}/>
+    <Text style={{width:55,textAlign:'right',fontWeight:'800',color:colors.navy}}>{m.percentage(Number(row.subjects),b.received)}</Text>
+   </View>{edit&&<View style={{alignSelf:'flex-start'}}><Action compact label="Supprimer" mode="danger" onPress={()=>setRows(old=>old.filter(x=>x.id!==row.id))}/></View>}</View>)}{edit&&<Action label="＋ Ajouter un participant" mode="quiet" onPress={()=>setRows(old=>[...old,{...identity(),name:'',subjects:''}])}/>}</View>
+   <Text style={ui.note}>{n.format(attached)} / {n.format(b.received)} sujets attribués. La part se calcule automatiquement ; aucun pourcentage à saisir.</Text>
+   {attached!==b.received&&<Text style={ui.error}>La répartition ne correspond pas à l’effectif initial.</Text>}{err}
+   {edit&&<Action label="Enregistrer la répartition" onPress={()=>changeBand(x=>m.changeParticipants(x,rows),back)}/>}
+  </>;
+ }
+ if(route.name==='band-initial'){
+  return <><Intro title="Effectif initial" kicker={short} caption="Corrigez les données enregistrées à l’arrivée."/>
+   {edit?<><Field label="Nombre de poussins reçus" value={count} onChangeText={setCount} keyboardType="number-pad" maxLength={9}/>
+   <Select label="Type de poussins" value={type} choices={[...new Set([...types,b.type])].map(t=>[t,t])} onChange={setType}/></>:<Tile title={n.format(b.received)+' poussins reçus'} detail={b.type}/>}
+   <Text style={ui.note}>Répartition actuelle : {n.format(total)} sujets attribués. Si vous changez l’effectif, vérifiez la répartition des participants.</Text>{err}
+   {edit&&<Action label="Enregistrer les corrections" onPress={()=>changeBand(x=>m.correctInitial(x,count,type),back)}/>}
+  </>;
+ }
+ if(route.name==='band-formula'){
+  const history=m.history(b), current=m.entryAt(history,b.day??1), choices=Object.values(m.formulas).map(x=>[x.id,x.name]);
+  if(preview&&!done)return <><Intro title="Vérifier l’impact" kicker={b.name+' / Formule alimentaire'} caption="Rien n’est modifié tant que vous ne confirmez pas."/>
+   <Tile tint title={'Nouvelle formule : '+m.formulas[preview.next.formulaId].name} detail={'Prise d’effet : jour '+preview.day+' · '+preview.date+'\nRapports concernés : '+(preview.reports.map(x=>x.day).join(', ')||'aucun')}/>
+   <Section>Coût des aliments concernés</Section><MoneyRows rows={[[ 'Avant',cash(preview.before)],['Après',cash(preview.after)],['Écart de charges',preview.delta==null?'Non valorisé':(preview.delta>0?'+':'')+cash(preview.delta)]]}/>
+   {preview.reports.map(x=><Tile key={x.date} title={'Jour '+x.day+' · '+x.date} detail={n.format(x.sacks)+' sacs · '+cash(x.before)+' → '+cash(x.after)}/>)}
+   <Text style={[ui.note,{backgroundColor:'#F8F0DF',color:'#6C481F'}]}>Ce changement remplace les anciens réglages à partir du jour {preview.day}, même ceux prévus plus tard. Les quantités et les jours antérieurs ne changent pas. Les anciens réglages restent dans l’historique.</Text>{err}
+   <Action label="Confirmer le changement" onPress={()=>changeBand(x=>m.confirmFormula(x,{id:preview.next.id,formulaId:preview.next.formulaId,day:preview.day,createdAt:preview.next.createdAt}),()=>setDone(true))}/>
+   <Action mode="outline" label="Revenir au formulaire" onPress={()=>{setPreview(null);setError('');}}/>
+  </>;
+  return <><Intro title="Formule alimentaire" kicker={short} caption="Choisissez la formule et le jour de prise d’effet."/>
+   <Tile tint title="Formule actuellement appliquée" detail={(m.formulas[current?.formulaId]?.name??'Aucune formule')+(current?' · Depuis le jour '+current.day:'')}/>
+   {done&&<Text style={ui.note}>Le changement a été enregistré.</Text>}
+   {edit&&<><Select label="Nouvelle formule" value={formula} choices={choices} onChange={setFormula}/>
+   <Field label="Appliquer à partir de l’âge (jours)" value={day} onChangeText={setDay} keyboardType="number-pad" maxLength={4}/>
+   <Tile tint title={'Prise d’effet au jour '+day} detail="La date et les rapports touchés seront détaillés dans l’aperçu."/>
+   {err}<Action label="Vérifier l’impact" onPress={()=>{try{setError('');const next=m.verifyFormula(b,{...identity(),day,formulaId:formula});setDone(false);setPreview(next);}catch(e){setError(e.message);}}}/></>}
+   <Section>Historique des formules</Section>{history.slice().reverse().map(x=><Tile key={x.id} title={m.formulas[x.formulaId]?.name??x.formulaId} detail={'Jour '+x.day+(x.createdAt?' · '+x.createdAt.slice(0,10):' · Réglage initial')}/>)}
+  </>;
+ }
+ const start=m.effectiveAmount(b,target);
+ const after=start+(direction==='subtract'?-1:1)*Number(amount.replace(/\s/g,''));
+ return <><Intro title="Ajustement financier" kicker={short} caption="Corrigez un montant sans modifier l’écriture d’origine."/>
+  {edit&&<><Select label="Type de montant" value={target} choices={ [['costs','Charges'],['sales','Ventes']] } onChange={setTarget}/>
+   <Text style={ui.fieldLabel}>Sens de la correction</Text><View style={ui.pair}>{[['add','＋ Ajouter'],['subtract','− Retrancher']].map(([key,title])=><View key={key} style={ui.fill}><Action label={title} mode={key===direction?'quiet':'outline'} onPress={()=>setDirection(key)}/></View>)}</View>
+   <Field label="Montant (FCFA)" value={amount} onChangeText={setAmount} keyboardType="number-pad" maxLength={14}/>
+   <Field label="Motif obligatoire" placeholder="Écart vérifié sur une dépense" value={reason} onChangeText={setReason} maxLength={300}/>
+   <Tile tint title={'Aperçu des '+lbl+' : '+cash(start)+' → '+(Number.isSafeInteger(after)?cash(after):'—')} detail="Le montant initial et le motif restent dans l’historique."/>
+   {err}<Action label="Enregistrer l’ajustement" onPress={()=>changeBand(x=>m.financial(x,{...identity(),target,direction,amount,reason}),()=>{setAmount('');setReason('');setDone(true);})}/>
+   {done&&<Text style={ui.note}>L’ajustement est enregistré.</Text>}</>}
+  <Section>Historique des ajustements</Section>
+  {!m.adjustments(b).length&&<Text style={ui.muted}>Aucun ajustement enregistré.</Text>}
+  {m.adjustments(b).slice().reverse().map(x=><Tile key={x.id} title={(x.target==='costs'?'Charges':'Ventes')+' · '+(x.amount>0?'+':'')+cash(x.amount)} detail={x.createdAt.slice(0,10)+' · '+x.reason+' · '+cash(x.before)+' → '+cash(x.after)}/>)}
+ </>;
+}

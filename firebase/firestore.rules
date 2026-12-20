@@ -1,0 +1,47 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function member(org) {
+      return signedIn() &&
+        exists(/databases/$(database)/documents/organisations/$(org)/members/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/organisations/$(org)/members/$(request.auth.uid)).data.active == true;
+    }
+    function farmAccess(org, farm) {
+      return member(org) &&
+        exists(/databases/$(database)/documents/organisations/$(org)/farms/$(farm)/access/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/organisations/$(org)/farms/$(farm)/access/$(request.auth.uid)).data.active == true;
+    }
+    function bandAccess(org, farm, band) {
+      return farmAccess(org, farm) &&
+        exists(/databases/$(database)/documents/organisations/$(org)/farms/$(farm)/bands/$(band)/access/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/organisations/$(org)/farms/$(farm)/bands/$(band)/access/$(request.auth.uid)).data.active == true;
+    }
+    // Projection publique, écrite uniquement par le service de confiance.
+    match /publicOrganisations/{org} {
+      allow get, list: if resource.data.published == true;
+    }
+    // Index privés pour lister les identifiants accessibles. Chaque lecture
+    // du document métier revérifie les droits, même si un index est ancien.
+    match /users/{uid}/myOrganisations/{org} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      match /myFarms/{farm} {
+        allow read: if signedIn() && request.auth.uid == uid && member(org);
+        match /myBands/{band} {
+          allow read: if signedIn() && request.auth.uid == uid && farmAccess(org, farm);
+        }
+      }
+    }
+    match /organisations/{org} {
+      allow get: if member(org);
+      match /farms/{farm} {
+        allow get: if farmAccess(org, farm);
+        match /bands/{band} {
+          allow get: if bandAccess(org, farm, band);
+        }
+      }
+    }
+    // Aucun accès client aux documents de droits et aucune écriture directe.
+    match /{document=**} { allow read, write: if false; }
+  }
+}

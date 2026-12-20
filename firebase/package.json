@@ -1,0 +1,6 @@
+{
+  "name": "frammanager-firestore-tests",
+  "private": true,
+  "scripts": {"test": "firebase emulators:exec --only firestore --project demo-frammanager \"node --test firestore.test.cjs\""},
+  "devDependencies": {"@firebase/rules-unit-testing": "6.0.0", "firebase": "^13.0.0", "firebase-tools": "16.0.1"}
+}

@@ -1,0 +1,123 @@
+'use strict';
+const settings=require('../bandSettings/model.cjs');
+const DAY=86400000;
+function stamp(d){const t=Date.parse(d+'T00:00:00Z');if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||!Number.isFinite(t)||new Date(t).toISOString().slice(0,10)!==d)throw new Error('Saisissez une date valide au format AAAA-MM-JJ.');return t;}
+const dateBy=t=>new Date(t).toISOString().slice(0,10);
+const addDays=(d,n)=>dateBy(stamp(d)+DAY*n);
+const bandDay=(b,d)=>(stamp(d)-stamp(b.arrivalDate))/DAY+1;
+function period(b,start,mode,value){
+ const ts=stamp(start);if(bandDay(b,start)<1)throw new Error('La période ne peut pas commencer avant l’arrivée de la bande.');
+ const count=mode==='end'?(stamp(value)-ts)/DAY+1:Number(value);
+ if(!Number.isSafeInteger(count)||count<1||count>3660)throw new Error('Vérifiez le nombre de jours ou la date de fin.');
+ return {start,end:addDays(start,count-1),count};
+}
+const scopeReportDay=(b,p,d)=>p&&d>=p.start&&d<=p.end?p:period(b,d,'days',1);
+function num(v,name,{fraction=false,required=false}={}){
+ const s=String(v??'').trim().replace(/[^\S\n\r]+/g,'').replace(',','.');
+ if(!s){if(required)throw new Error(name+' est obligatoire.');return null;}
+ const n=Number(s);
+ if(!(fraction?/^\d+(\.\d{1,3})?$/:/^\d+$/).test(s)||!Number.isFinite(n)||n>1e12)throw new Error(name+' : saisissez une valeur positive ou zéro.');
+ return n;
+}
+const records=b=>b.reports??{};
+const reportDrafts=b=>b.reportDrafts??{};
+const queue=b=>b.localOutbox??[];
+const assertActive=b=>{if(b.archived)throw new Error('Cette bande est en lecture seule.');};
+const draftShape=(b,d)=>{
+ if(reportDrafts(b)[d])return reportDrafts(b)[d];
+ const r=records(b)[d];
+ const str=x=>x==null?'':String(x);
+ return r?{deaths:str(r.deaths),consumed:str(r.consumed),sacks:str(r.sacks),ration:r.ration??'',heating:str(r.heating),fuel:r.fuel?{type:r.fuel.type,quantity:str(r.fuel.quantity),price:str(r.fuel.price)}:undefined,observations:r.observations??'',products:r.products.map(x=>({...x,quantity:str(x.quantity),price:str(x.price)}))}:{deaths:'',consumed:'',sacks:'',ration:'',heating:'',observations:'',products:[]};
+};
+function saveDraft(b,d,draft){
+ assertActive(b);if(bandDay(b,d)<1)throw new Error('Ce jour est antérieur à la bande.');
+ return {...b,reportDrafts:{...reportDrafts(b),[d]:draft}};
+}
+const entered=v=>String(v??'').trim()!=='';
+const fuelEntered=f=>!!f&&[f.type,f.quantity,f.price].some(entered);
+function readFuel(f){
+ if(!fuelEntered(f))return null;
+ if(!['Bois','Charbon','Gaz'].includes(f.type))throw new Error('Choisissez le type de chauffage.');
+ const quantity=num(f.quantity,'La quantité de chauffage',{required:true,fraction:true});
+ const price=num(f.price,'Le prix unitaire du chauffage',{required:true});
+ if(!Number.isSafeInteger(Math.round(quantity*price)))throw new Error('Le montant du chauffage est trop élevé.');
+ return {type:f.type,quantity,price};
+}
+const reportEntered=draft=>[draft.deaths,draft.consumed,draft.sacks,draft.heating,draft.ration,draft.observations].some(entered)||fuelEntered(draft.fuel)||(draft.products??[]).some(x=>[x.name,x.quantity,x.price].some(entered));
+function saveReportPeriod(b,p,drafts,makeId){
+ const checked=period(b,p.start,'end',p.end);
+ return Object.keys(drafts).sort().filter(d=>d>=checked.start&&d<=checked.end&&reportEntered(drafts[d])).reduce((next,d)=>{
+  try{return saveReport(next,d,drafts[d],makeId());}catch(e){throw new Error(d+' : '+e.message);}
+ },b);
+}
+function saveReport(b,d,draft,mutationId){
+ assertActive(b);if(bandDay(b,d)<1)throw new Error('Ce jour est antérieur à la bande.');
+ if(!mutationId)throw new Error('Identifiant de saisie absent.');
+ if(queue(b).some(x=>x.id===mutationId))return b;
+ const deaths=num(draft.deaths,'La mortalité'),consumed=num(draft.consumed,'Les poulets consommés');
+ const sacks=num(draft.sacks,'L’aliment consommé',{fraction:true});
+ const fuel=readFuel(draft.fuel),heating=fuel?Math.round(fuel.quantity*fuel.price):num(draft.heating,'Le chauffage');
+ const ration=String(draft.ration??'').trim(),observations=String(draft.observations??'').trim();
+ if(ration.length>160||observations.length>500)throw new Error('La ration ou les observations dépassent la longueur autorisée.');
+ const products=(draft.products??[]).filter(x=>String(x.name??'').trim()||String(x.quantity??'').trim()||String(x.price??'').trim()).map(x=>{
+  const name=String(x.name??'').trim();
+  if(!x.id||!name||name.length>90)throw new Error('Indiquez le nom du produit vétérinaire.');
+  const quantity=num(x.quantity,'La quantité du produit',{required:true,fraction:true});
+  if(quantity===0)throw new Error('La quantité du produit doit être supérieure à zéro.');
+  const price=num(x.price,'Le prix unitaire du produit');
+  if(price!==null&&!Number.isSafeInteger(Math.round(price*quantity)))throw new Error('Le montant du produit est trop élevé.');
+  return {id:x.id,name,quantity,price};
+ });
+ if(new Set(products.map(x=>x.id)).size!==products.length)throw new Error('Une ligne produit existe déjà.');
+ if([deaths,consumed,sacks,heating].every(x=>x===null)&&!ration&&!observations&&!products.length)throw new Error('Saisissez au moins une donnée. Un champ vide ne compte pas comme zéro.');
+ const previous=records(b)[d], rev=(previous?.rev??0)+1;
+ const stockChange=(deaths??0)+(consumed??0)-(previous?.deaths??0)-(previous?.consumed??0);
+ if(b.live-stockChange<0)throw new Error('Les sorties dépassent l’effectif en vie.');
+ const entry={date:d,deaths,consumed,sacks,ration,heating,fuel,observations,products,rev,serverRevision:previous?.serverRevision??null};
+ const {[d]:omitted,...drafts}=reportDrafts(b);
+ return {...b,live:b.live-stockChange,deaths:b.deaths+(deaths??0)-(previous?.deaths??0),consumed:b.consumed+(consumed??0)-(previous?.consumed??0),
+  sacks:Math.round((b.sacks+(sacks??0)-(previous?.sacks??0))*1000)/1000,reports:{...records(b),[d]:entry},reportDrafts:drafts,
+  localOutbox:[...queue(b),{id:mutationId,kind:'report',key:d,baseRevision:previous?.serverRevision??null,payload:entry}]};
+}
+function reportSummary(b,p){
+ const list=Object.keys(records(b)).filter(d=>d>=p.start&&d<=p.end);
+ const draft=Object.keys(reportDrafts(b)).filter(d=>d>=p.start&&d<=p.end).sort()[0];
+ const last=[p.start,...list].sort().at(-1);
+ const current=addDays(b.arrivalDate,Math.max(0,(b.day??1)-1));
+ const end=[p.end,[p.start,current,last].sort().at(-1)].sort()[0];
+ const available=Math.min(7,bandDay(b,end));
+ const days=Array.from({length:available},(_,i)=>addDays(end,i+1-available)).map(d=>({date:d,day:bandDay(b,d),deaths:records(b)[d]?.deaths??null,recorded:!!records(b)[d]}));
+ return {progress:list.length,draft,days};
+}
+function addExpense(b,input){
+ assertActive(b);
+ if(bandDay(b,input.date)<1)throw new Error('La date précède l’arrivée de la bande.');
+ if(!['heating','misc'].includes(input.category))throw new Error('Utilisez le rapport d’origine pour l’aliment ou un produit vétérinaire.');
+ const amount=num(input.amount,'Le montant',{required:true}),label=String(input.label??'').trim();
+ if(!input.id||!label||label.length>120)throw new Error('Indiquez un libellé.');
+ if((b.manualExpenses??[]).some(x=>x.id===input.id))return b;
+ const entry={id:input.id,date:input.date,category:input.category,label,amount,attachment:input.attachment??null};
+ return {...b,manualExpenses:[...(b.manualExpenses??[]),entry],localOutbox:[...queue(b),{id:input.id,kind:'expense',key:input.id,baseRevision:null,payload:entry}]};
+}
+function priceProduct(b,d,productId,raw,mutationId){
+ const r=records(b)[d], row=r?.products.find(x=>x.id===productId);
+ if(!r||!row)throw new Error('Produit du rapport introuvable.');
+ if(row.price!==null)throw new Error('Ce produit est déjà valorisé.');
+ num(raw,'Le prix unitaire',{required:true});
+ const draft=draftShape({...b,reportDrafts:{}},d);
+ const next=saveReport(b,d,{...draft,products:draft.products.map(x=>x.id===productId?{...x,price:raw}:x)},mutationId);
+ const unsaved=reportDrafts(b)[d];
+ if(!unsaved)return next;
+ return {...next,reportDrafts:{...reportDrafts(next),[d]:{...unsaved,products:unsaved.products.map(x=>x.id===productId&&!String(x.price??'').trim()?{...x,price:raw}:x)}}};
+}
+function journal(b){
+ const entries=[...(b.manualExpenses??[]).map(x=>({...x,source:'manual'}))];
+ for(const [d,r] of Object.entries(records(b))){
+  if(r.sacks!==null)entries.push({id:d+'/feed',date:d,source:'report',category:'feed',label:'Aliment',quantity:r.sacks,amount:settings.costAt(settings.history(b),bandDay(b,d),r.sacks)});
+  if(r.heating!==null)entries.push({id:d+'/heating',date:d,source:'report',category:'heating',label:r.fuel?'Chauffage · '+r.fuel.type:'Chauffage',quantity:r.fuel?.quantity,amount:r.heating});
+  for(const x of r.products)entries.push({id:d+'/'+x.id,productId:x.id,date:d,source:'report',category:'vet',label:x.name,quantity:x.quantity,amount:x.price===null?null:Math.round(x.price*x.quantity)});
+ }
+ return entries.sort((a,b)=>(b.date??'').localeCompare(a.date??''));
+}
+const totalCharges=b=>journal(b).reduce((sum,x)=>sum+(x.amount??0),settings.effectiveAmount(b,'costs'));
+module.exports={stamp,addDays,bandDay,period,scopeReportDay,records,reportDrafts,draftShape,saveDraft,saveReport,saveReportPeriod,reportEntered,reportSummary,addExpense,priceProduct,journal,totalCharges};
