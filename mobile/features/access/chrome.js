@@ -1,14 +1,17 @@
 import React from 'react';
 import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import {useSpotlight,spotlightStyle} from '../extensions/Spotlight';
 export const colors={navy:'#15364D',ink:'#172B3B',quiet:'#4A5D6A',base:'#F6F5F0',white:'#FFFFFF',line:'#E3E6E8',soft:'#E9F0F5',green:'#205B41',red:'#8F3C32'};
 export function Action({label,onPress,mode='primary',compact=false,disabled=false}) {
- return <Pressable accessibilityRole="button" accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={({pressed})=>[ui.button,ui[mode],compact&&ui.compact,(pressed||disabled)&&{opacity:0.7}]}>
+ const spotlight=useSpotlight(label);
+ return <Pressable accessibilityRole="button" accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={({pressed})=>[ui.button,ui[mode],compact&&ui.compact,spotlight&&spotlightStyle,(pressed||disabled)&&{opacity:0.7}]}>
   <Text style={[ui.actionText,mode==='primary'&&{color:'#FFF'},mode==='danger'&&{color:colors.red}]}>{label}</Text>
  </Pressable>;
 }
 export function Tile({title,detail,onPress,tint=false,icon,children}) {
+ const spotlight=useSpotlight(title);
  const content=<>{icon&&<View style={ui.icon}><Text style={ui.iconText}>{icon}</Text></View>}<View style={{flex:1,gap:4}}><Text style={ui.tileTitle}>{title}</Text>{detail&&<Text style={ui.muted}>{detail}</Text>}{children}</View>{onPress&&<Text style={ui.chevron} accessibilityElementsHidden>›</Text>}</>;
- const style=[ui.tile,tint&&{backgroundColor:colors.soft}];
+ const style=[ui.tile,tint&&{backgroundColor:colors.soft},spotlight&&spotlightStyle];
  return onPress?<Pressable accessibilityRole="button" onPress={onPress} style={({pressed})=>[style,pressed&&{opacity:0.75}]}>{content}</Pressable>:<View style={style}>{content}</View>;
 }
 export function Intro({kicker,title,caption,home=false}) {

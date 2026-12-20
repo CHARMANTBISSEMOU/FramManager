@@ -1,0 +1,7 @@
+# Guide et raccourcis extensibles
+
+Le module fournit une visite optionnelle sur les écrans principaux. Les contrôles indiqués par leur libellé sont mis en évidence via les composants UI communs. La visite n’appuie pas à la place de la personne ni ne crée de données. Elle conserve localement les écrans vus et l’option audio. Le moteur de lecture est [Expo Speech](https://docs.expo.dev/versions/latest/sdk/speech/) ; le texte reste utilisable même sans audio.
+
+Pour ajouter un module, déclarez un identifiant stable, des actions et/ou une aide par écran, puis enregistrez sa déclaration dans la composition du registre. Ne changez pas les écrans métier pour ajouter une commande. Chaque action reçoit un contexte résolu depuis la route et l’état courants ; elle retourne une destination autorisée ou rien. Une destination est contrôlée une nouvelle fois au moment d’ouvrir la page. Les écrans et services métier conservent leurs propres vérifications.
+
+Cette première couche accepte une commande écrite connue ou un raccourci choisi et demande d’ouvrir la destination proposée. Elle ne constitue pas encore un agent IA et n’écoute pas le microphone. Une future couche vocale ou IA devra uniquement proposer un identifiant d’action déclaré, sans accès direct à SQLite, aux clics ou aux routes arbitraires. Une action d’écriture doit être distincte, respecter les droits courants et présenter à l’utilisateur ce qui sera enregistré avant validation.
