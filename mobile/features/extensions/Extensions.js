@@ -2,6 +2,7 @@ import React,{useEffect,useState} from 'react';
 import {Text,View} from 'react-native';
 import * as Speech from 'expo-speech';
 import {Spotlight} from './Spotlight';
+import VoiceGuide from './VoiceGuide';
 import {Action,Field,Tile,ui} from '../access/chrome';
 const m=require('./registry.cjs'),a=require('../access/model.cjs');
 export default function Extensions({state,route,commit,go,children}){
@@ -27,6 +28,10 @@ export default function Extensions({state,route,commit,go,children}){
   if(mark)commit(s=>m.mark(s,route)).catch(e=>setNotice(e.message));
  }
  const markSeen=()=>{commit(s=>m.mark(s,route)).catch(e=>setNotice(e.message));};
+ function guideStep(command){
+  if(command==='skip'||step===tour.length-1)stop();
+  else setStep(i=>i+1);
+ }
  function navigate(){
   const target=preview?.id&&m.registry.destination(preview.id,state,route);
   if(!target){setNotice('Cette page n’est plus disponible pour ce compte.');setPreview(null);return;}
@@ -55,7 +60,8 @@ export default function Extensions({state,route,commit,go,children}){
    <Text style={ui.tileTitle}>Étape {step+1} sur {tour.length}</Text>
    <Tile tint title={'À repérer : '+current.target} detail={current.text}/>
    <Action compact mode="quiet" label={voice?'Couper la voix':'Écouter le guide'} onPress={()=>{setVoice(!voice);commit(s=>m.pref(s,{voice:!voice})).catch(e=>setNotice(e.message));}}/>
-   <View style={ui.row}><Action compact label={step===tour.length-1?'J’ai compris':'Suivant'} onPress={()=>step===tour.length-1?stop():setStep(i=>i+1)}/><Action compact mode="quiet" label="Passer" onPress={()=>stop()}/></View>
+   <VoiceGuide key={step} onStep={guideStep} stopNarration={()=>Speech.stop()}/>
+   <View style={ui.row}><Action compact label={step===tour.length-1?'J’ai compris':'Suivant'} onPress={()=>guideStep('next')}/><Action compact mode="quiet" label="Passer" onPress={()=>guideStep('skip')}/></View>
   </View>}
   {mode==='shortcuts'&&<View style={ui.box}>
    <Text style={ui.tileTitle}>Où souhaitez-vous aller ?</Text>

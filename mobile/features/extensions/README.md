@@ -5,3 +5,18 @@ Le module fournit une visite optionnelle sur les écrans principaux. Les contrô
 Pour ajouter un module, déclarez un identifiant stable, des actions et/ou une aide par écran, puis enregistrez sa déclaration dans la composition du registre. Ne changez pas les écrans métier pour ajouter une commande. Chaque action reçoit un contexte résolu depuis la route et l’état courants ; elle retourne une destination autorisée ou rien. Une destination est contrôlée une nouvelle fois au moment d’ouvrir la page. Les écrans et services métier conservent leurs propres vérifications.
 
 Cette première couche accepte une commande écrite connue ou un raccourci choisi et demande d’ouvrir la destination proposée. Elle ne constitue pas encore un agent IA et n’écoute pas le microphone. Une future couche vocale ou IA devra uniquement proposer un identifiant d’action déclaré, sans accès direct à SQLite, aux clics ou aux routes arbitraires. Une action d’écriture doit être distincte, respecter les droits courants et présenter à l’utilisateur ce qui sera enregistré avant validation.
+
+### Commandes du guide sur Android
+
+« Dire une commande » écoute une seule phrase, uniquement après un appui.
+Seuls « suivant », « étape suivante », « d’accord », « j’ai compris », « passer »
+et « passer le guide » sont compris ; ils n’affectent que le guide à l’écran.
+La reconnaissance exige Android 13 ou plus, une compilation incluant
+`ExpoSpeechRecognition` (pas Expo Go) et la reconnaissance française locale.
+Le module est épinglé : vérifier à chaque mise à niveau que le chemin
+`requiresOnDeviceRecognition` appelle exclusivement
+`SpeechRecognizer.createOnDeviceSpeechRecognizer` sur les versions autorisées.
+La reconnaissance ne se replie pas sur le réseau et aucun enregistrement audio
+n’est conservé. Sans permission ou service, les boutons restent utilisables.
+À vérifier sur appareil : prise de son en mode avion, refus de permission,
+changement d’écran pendant l’écoute, et commandes en français.
