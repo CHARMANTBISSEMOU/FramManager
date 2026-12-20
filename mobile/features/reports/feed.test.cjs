@@ -53,7 +53,7 @@ test('nouveau prix du catalogue ne réécrit pas les rapports ; revalorisation c
  assert.deepEqual(charges(s),[100,200,360]);
  assert.equal(stock(s,'later'),8000);
 });
-test('échec de stock atomique et correction à la baisse ; pas de coût fictif avant configuration',()=>{
+test('stock insuffisant non bloquant et correction à la baisse ; pas de coût fictif avant configuration',()=>{
  let s=fixture();
  s=save(s,d1,'1','missing');
  assert.deepEqual(charges(s),[null]);
@@ -61,8 +61,9 @@ test('échec de stock atomique et correction à la baisse ; pas de coût fictif 
  s=apply(s,formula('initial',1));
  assert.deepEqual(charges(s),[100]);
  assert.equal(stock(s),10000);
- assert.throws(()=>save(s,d2,'11','large'),/Stock insuffisant.*Aliment early/);
- assert.equal(r.records(band(s))[d2],undefined);
+ s=save(s,d2,'11','large');
+ assert.equal(r.records(band(s))[d2].sacks,11);
+ assert.equal(stock(s),10000);
  s=save(s,d2,'2','valid');
  s=save(s,d2,'0','clear');
  assert.equal(stock(s),10000);

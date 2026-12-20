@@ -134,7 +134,8 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
  }
  if(name==='company-modules'){
    if(!stock.isOwner(o,state.session))return <Intro title="Modules indisponibles"/>;
-   return <><Intro title="Modules" kicker={o.name} caption="Activez chaque module au niveau de l’entreprise. Chaque ferme garde son propre catalogue et son stock."/>
+   return <><Intro title="Modules" kicker={o.name} caption="Le Magasin des formules est indépendant. Le suivi des stocks de ferme est facultatif."/>
+    <Tile title="Magasins et formules alimentaires" detail="Recettes et prix du sac, sans stock obligatoire" onPress={()=>go({name:'feed-stores'})}/>
     {Object.entries(stock.kinds).map(([kind,title])=><Toggle key={kind} title={title} value={stock.enabled(o,kind)} detail="Les données sont conservées si vous désactivez ce module." onChange={v=>run(s=>stock.setModuleEnabled(s,orgId,kind,v))}/>)}
    {Err}</>;
  }

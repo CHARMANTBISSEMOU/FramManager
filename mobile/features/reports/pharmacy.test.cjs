@@ -49,17 +49,17 @@ test('une correction ajuste la différence, conserve le prix et peut retirer la 
  assert.equal(i.availableMilli(stock(s),'north-product'),5000);
  assert.equal(r.journal(band(s)).length,0);
 });
-test('un lot incomplet ne valide rien si le stock manque ; deux jours et un vide fonctionnent',()=>{
+test('un lot valide les deux journées même si le stock manque et ignore le jour vide',()=>{
  let s=fixture();
  s=draft(s,d,{products:[row(s,d,'2')]});
  s=draft(s,d2,{products:[row(s,d2,'4')]});
  s=draft(s,'2024-01-05',{products:[]});
  const scope={start:d,end:'2024-01-05'};
- assert.throws(()=>save(s,scope),/Produit Nord.*2024-01-04/);
- assert.equal(i.availableMilli(stock(s),'north-product'),5000);
- assert.equal(Object.keys(r.records(band(s))).length,0);
- assert.equal(Object.keys(r.reportDrafts(band(s))).length,3);
- s=save(draft(s,d2,{products:[row(s,d2,'3')]}),scope);
+ s=save(s,scope);
+ assert.equal(i.availableMilli(stock(s),'north-product'),3000);
+ assert.equal(r.records(band(s))[d2].products[0].quantity,4);
+ assert.equal(Object.keys(r.reportDrafts(band(s))).length,1);
+ s=save(draft(s,d2,{products:[row(s,d2,'3')]}),scope,2);
  assert.equal(Object.keys(r.records(band(s))).length,2);
  assert.equal(i.availableMilli(stock(s),'north-product'),0);
 });
@@ -68,8 +68,9 @@ test('gestionnaire de la bande peut enregistrer, sans gérer le stock ni croiser
  const org=a.orgOf(s,o);
  s={...s,session:'writer',organisations:[{...org,members:[...org.members,{id:'writer',active:true,role:'manager',farms:[f],bands:[b]}]}]};
  assert.equal(i.canEdit(s,o,f,'vet'),false);
- assert.throws(()=>save(draft(s,d,{products:[{id:'row',name:'Produit Sud',quantity:'1',catalogId:'south-product',unit:'flacon'}]})),/cette ferme/);
- s=save(draft(s,d,{products:[row(s,d,'1')]}));
+ s=save(draft(s,d,{products:[{id:'row',name:'Produit Sud',quantity:'1',catalogId:'south-product',unit:'flacon'}]}));
+ assert.equal(i.availableMilli(stock(s),'north-product'),5000);
+ s=save(draft(s,d,{products:[row(s,d,'1')]}),d,1);
  assert.equal(i.availableMilli(stock(s),'north-product'),4000);
  assert.throws(()=>save({...s,session:null}),/non autorisée/);
 });

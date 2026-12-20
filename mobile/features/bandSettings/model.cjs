@@ -1,5 +1,5 @@
 'use strict';
-const stock=require('../inventory/model.cjs');
+const stock=require('../inventory/model.cjs'),sharedFeed=require('../feed/model.cjs');
 const NUMBER=new Intl.NumberFormat('fr-FR',{maximumFractionDigits:2});
 const formulas={
  start:{id:'start',name:'Démarrage A',stages:[{from:1,to:14,price:15500},{from:15,to:null,price:15000}]},
@@ -80,6 +80,31 @@ function referenceAt(changes,day,date,items=[]){
  const price=stage.override??stock.priceAt(item,date)?.amount??null;
  return {itemId:stage.itemId??null,price,ruleId:rule.id};
 }
+function bandReference(state,b,day,date,items=[]){
+ const local=referenceAt(history(b),day,date,items);
+ const override=(b.feedOverrides??[]).filter(x=>day>=x.from&&day<=x.to).at(-1);
+ if(override)return override.price===null?(sharedFeed.reference(state,b,date)??local):{itemId:local?.itemId??null,price:override.price,source:'band'};
+ if(local?.price!=null&&entryAt(history(b),day)?.stages?.filter(x=>day>=x.from).at(-1)?.override!=null)return local;
+ return sharedFeed.reference(state,b,date)??local;
+}
+function previewOverride(state,b,input,items=[]){
+ assertEditable(b);
+ const from=whole(input.from,'Le premier âge');
+ const to=String(input.to??'').trim()?whole(input.to,'Le dernier âge'):3650;
+ if(from>to||to>3650)throw new Error('Vérifiez les âges de début et de fin.');
+ const price=input.useStore?null:whole(input.price,'Le prix par sac',{zero:true});
+ if(!input.id||(b.feedOverrides??[]).some(x=>x.id===input.id))throw new Error('Cette correction existe déjà.');
+ const next={...b,feedOverrides:[...(b.feedOverrides??[]),{id:input.id,from,to,price}]};
+ const reports={...next.reports},rows=[];
+ for(const r of Object.values(reports)){
+  const day=Math.round((Date.parse(r.date+'T00:00:00Z')-Date.parse(b.arrivalDate+'T00:00:00Z'))/86400000)+1;
+  if(day<from||day>to||r.sacks==null)continue;
+  const feedRate=bandReference(state,next,day,r.date,items);
+  rows.push({date:r.date,day,before:reportFeedCost(b,r,day),after:r.sacks===0?0:referenceCost(feedRate,r.sacks)});
+  reports[r.date]={...r,feedRate};
+ }
+ return {band:{...next,reports},rows};
+}
 function referenceCost(ref,sacks){
  const amount=ref?.price==null?null:Math.round(ref.price*sacks);
  return Number.isSafeInteger(amount)?amount:null;
@@ -124,4 +149,4 @@ function confirmFormula(b,input,items=[],expected){
  for(const row of preview.reports)reports[row.date]={...reports[row.date],feedRate:row.rate};
  return {...b,reports,feedChanges:[...history(b),preview.next]};
 }
-module.exports={formulas,sumParts,percentage,changeParticipants,correctInitial,effectiveAmount,financial,adjustments,history,referenceAt,referenceCost,reportFeedCost,activeTimeline,entryAt,dateAt,costAt,verifyFormula,confirmFormula};
+module.exports={formulas,sumParts,percentage,changeParticipants,correctInitial,effectiveAmount,financial,adjustments,history,bandReference,previewOverride,referenceAt,referenceCost,reportFeedCost,activeTimeline,entryAt,dateAt,costAt,verifyFormula,confirmFormula};

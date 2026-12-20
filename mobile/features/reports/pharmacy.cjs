@@ -29,8 +29,8 @@ function save(state,{orgId,farmId,bandId},scope,makeId){
   const drafts=m.reportDrafts(band);
   if(typeof scope==='string'){
    const draft=drafts[scope];
-   updated=draft&&(m.records(band)[scope]||m.reportEntered(draft))?m.saveReport(band,scope,draft,makeId(),feedItems):band;
-  }else updated=m.saveReportPeriod(band,scope,drafts,makeId,feedItems);
+   updated=draft&&(m.records(band)[scope]||m.reportEntered(draft))?m.saveReport(band,scope,draft,makeId(),feedItems,state):band;
+  }else updated=m.saveReportPeriod(band,scope,drafts,makeId,feedItems,state);
   return updated;
  },'band.reports.write');
  if(previous===updated)return state;

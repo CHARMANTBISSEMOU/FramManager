@@ -44,13 +44,13 @@ function readFuel(f){
  return {type:f.type,quantity,price};
 }
 const reportEntered=draft=>[draft.deaths,draft.consumed,draft.sacks,draft.heating,draft.ration,draft.observations].some(entered)||fuelEntered(draft.fuel)||(draft.products??[]).some(x=>[x.name,x.quantity,x.price].some(entered));
-function saveReportPeriod(b,p,drafts,makeId,feedItems){
+function saveReportPeriod(b,p,drafts,makeId,feedItems,state){
  const checked=period(b,p.start,'end',p.end);
  return Object.keys(drafts).sort().filter(d=>d>=checked.start&&d<=checked.end&&(records(b)[d]||reportEntered(drafts[d]))).reduce((next,d)=>{
-  try{return saveReport(next,d,drafts[d],makeId(),feedItems);}catch(e){throw new Error(d+' : '+e.message);}
+  try{return saveReport(next,d,drafts[d],makeId(),feedItems,state);}catch(e){throw new Error(d+' : '+e.message);}
  },b);
 }
-function saveReport(b,d,draft,mutationId,feedItems){
+function saveReport(b,d,draft,mutationId,feedItems,state){
  assertActive(b);if(bandDay(b,d)<1)throw new Error('Ce jour est antérieur à la bande.');
  if(!mutationId)throw new Error('Identifiant de saisie absent.');
  if(queue(b).some(x=>x.id===mutationId))return b;
@@ -74,7 +74,7 @@ function saveReport(b,d,draft,mutationId,feedItems){
  const stockChange=(deaths??0)+(consumed??0)-(previous?.deaths??0)-(previous?.consumed??0);
  if(b.live-stockChange<0)throw new Error('Les sorties dépassent l’effectif en vie.');
  const feedRate=previous&&(previous.sacks>0||previous.sacks===sacks)&&Object.hasOwn(previous,'feedRate')?previous.feedRate:
-  feedItems===undefined?undefined:(settings.referenceAt(settings.history(b),bandDay(b,d),d,feedItems)??{
+  feedItems===undefined?undefined:(settings.bandReference(state??{},b,bandDay(b,d),d,feedItems)??{
    itemId:null,price:settings.costAt(settings.history(b),bandDay(b,d),1)
   });
  const feedStockId=previous?.sacks>0?(previous.feedStockId??null):
@@ -100,7 +100,8 @@ function reportSummary(b,p){
 function addExpense(b,input){
  assertActive(b);
  if(bandDay(b,input.date)<1)throw new Error('La date précède l’arrivée de la bande.');
- if(!['heating','misc'].includes(input.category))throw new Error('Utilisez le rapport d’origine pour l’aliment ou un produit vétérinaire.');
+ if(!['heating','misc','feedManual'].includes(input.category))throw new Error('Utilisez le rapport d’origine pour l’aliment ou un produit vétérinaire.');
+ if(input.category==='feedManual'&&b.feedCostMode!=='manual')throw new Error('Choisissez d’abord les achats saisis dans Dépenses → Aliment.');
  const amount=num(input.amount,'Le montant',{required:true}),label=String(input.label??'').trim();
  if(!input.id||!label||label.length>120)throw new Error('Indiquez un libellé.');
  if((b.manualExpenses??[]).some(x=>x.id===input.id))return b;
@@ -119,9 +120,9 @@ function priceProduct(b,d,productId,raw,mutationId){
  return {...next,reportDrafts:{...reportDrafts(next),[d]:{...unsaved,products:unsaved.products.map(x=>x.id===productId&&!String(x.price??'').trim()?{...x,price:raw}:x)}}};
 }
 function journal(b){
- const entries=[...(b.manualExpenses??[]).map(x=>({...x,source:'manual'}))];
+ const entries=[...(b.manualExpenses??[]).filter(x=>x.category!=='feedManual'||b.feedCostMode==='manual').map(x=>({...x,category:x.category==='feedManual'?'feed':x.category,source:'manual'}))];
  for(const [d,r] of Object.entries(records(b))){
-  if(r.sacks!=null)entries.push({id:d+'/feed',date:d,source:'report',category:'feed',label:'Aliment',quantity:r.sacks,amount:settings.reportFeedCost(b,r,bandDay(b,d))});
+  if(r.sacks!=null&&b.feedCostMode!=='manual')entries.push({id:d+'/feed',date:d,source:'report',category:'feed',label:'Aliment',quantity:r.sacks,amount:settings.reportFeedCost(b,r,bandDay(b,d))});
   if(r.heating!==null)entries.push({id:d+'/heating',date:d,source:'report',category:'heating',label:r.fuel?'Chauffage · '+r.fuel.type:'Chauffage',quantity:r.fuel?.quantity,amount:r.heating});
   for(const x of r.products)entries.push({id:d+'/'+x.id,productId:x.id,date:d,source:'report',category:'vet',label:x.name,quantity:x.quantity,amount:x.price===null?null:Math.round(x.price*x.quantity)});
  }

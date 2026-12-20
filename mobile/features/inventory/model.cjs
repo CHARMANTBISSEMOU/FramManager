@@ -148,7 +148,7 @@ function setArchived(state,orgId,farmId,kind,itemId,archived){
 // Only the report transaction supplies validated entries. Changes are dated to consumption.
 function reconcileReports(data,bandId,entries,author,kind){
  const source=kind==='vet'?'vet-report':'feed-report';
- const additions=[], affected=new Set();
+ const additions=[];
  for(const report of entries){
   const wanted=new Map(),current=new Map();
   const lines=kind==='vet'?report.products:report.sacks>0&&report.feedStockId?[
@@ -156,9 +156,10 @@ function reconcileReports(data,bandId,entries,author,kind){
   ]:[];
   for(const row of lines){
    if(!row.catalogId)continue;
-   const item=itemOf(data,row.catalogId);
-   check((kind==='feed'||item.name===row.name)&&item.unit===row.unit,'Référence ou unité de pharmacie invalide.');
-   wanted.set(item.id,(wanted.get(item.id)??0)+quantityMilli(row.quantity));
+   const item=data.items.find(x=>x.id===row.catalogId);
+   if(!item||item.unit!==row.unit||(kind==='vet'&&item.name!==row.name))continue;
+   let qty;try{qty=quantityMilli(row.quantity);}catch{continue;}
+   wanted.set(item.id,(wanted.get(item.id)??0)+qty);
   }
   for(const move of data.movements){
    if(move.source===source&&move.bandId===bandId&&move.date===report.date)
@@ -167,27 +168,25 @@ function reconcileReports(data,bandId,entries,author,kind){
   for(const itemId of new Set([...wanted.keys(),...current.keys()])){
    const deltaMilli=(current.get(itemId)??0)-(wanted.get(itemId)??0);
    if(!deltaMilli)continue;
-   const item=itemOf(data,itemId);
-   check(!item.archived,'Réactivez « '+item.name+' » avant de modifier sa consommation.');
-   const when=movementDate(report.date);
+   const item=data.items.find(x=>x.id===itemId);
+   if(!item||item.archived)continue;
+   let when;try{when=movementDate(report.date);}catch{continue;}
    const id=JSON.stringify([source,bandId,when,report.rev,itemId]);
-   check(!data.movements.some(x=>x.id===id),'Ce mouvement de rapport existe déjà.');
-   affected.add(itemId);
+   if(data.movements.some(x=>x.id===id))continue;
    additions.push({id,itemId,date:when,deltaMilli,source,bandId,reportRevision:report.rev,
     reason:deltaMilli>0?'Correction du rapport de bande':'Consommation du rapport de bande',author,recordedAt:new Date().toISOString()});
   }
  }
- if(!additions.length)return data;
- const result={...data,movements:[...data.movements,...additions]};
- for(const id of affected){
+ const accepted=[];
+ additions.sort((a,b)=>(a.deltaMilli<0)-(b.deltaMilli<0)||a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
+ for(const row of additions){
   const daily=new Map();
-  for(const move of timeline(result,id))daily.set(move.date,(daily.get(move.date)??0)+move.deltaMilli);
+  for(const move of [...data.movements,...accepted,row])if(move.itemId===row.itemId)daily.set(move.date,(daily.get(move.date)??0)+move.deltaMilli);
   let total=0;
-  for(const [when,delta] of [...daily].sort(([x],[y])=>x.localeCompare(y))){
-   total+=delta;
-   check(Number.isSafeInteger(total)&&total>=0,'Stock insuffisant pour « '+itemOf(data,id).name+' » le '+when+'. Le brouillon est conservé.');
-  }
+  if([...daily].sort(([x],[y])=>x.localeCompare(y)).every(([,delta])=>{
+   total+=delta;return Number.isSafeInteger(total)&&total>=0;
+  }))accepted.push(row);
  }
- return result;
+ return accepted.length?{...data,movements:[...data.movements,...accepted]}:data;
 }
 module.exports={reconcileReports,kinds,units,enabled,isOwner,canRead,canEdit,list,setModuleEnabled,addItem,priceAt,setPrice,timeline,availableMilli,recordMovement,reverseMovement,setArchived};

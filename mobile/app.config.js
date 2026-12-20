@@ -5,10 +5,10 @@ if (projectId && !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(projectId))
 
 module.exports = {
   expo: {
-    name: 'FaremManager', slug: 'frammanager-v2', owner: 'charmantbissemou', version: '1.0.2',
+    name: 'FaremManager', slug: 'frammanager-v2', owner: 'charmantbissemou', version: '1.0.3', icon: './assets/faremmanager-approved.png',
     orientation: 'portrait',
     plugins: ['expo-sqlite', ['expo-image-picker', { microphonePermission: false }], 'expo-sharing'],
-    android: { package: 'com.charmantbissemou.frammanagerv2', versionCode: 3 },
+    android: { icon: './assets/faremmanager-approved.png', package: 'com.charmantbissemou.frammanagerv2', versionCode: 4 },
     ios: { bundleIdentifier: 'com.charmantbissemou.frammanagerv2' },
     ...(projectId && {
       runtimeVersion: { policy: 'fingerprint' },

@@ -9,6 +9,7 @@ import BandSettings from './features/bandSettings/BandSettings';
 import Reports from './features/reports/Reports';
 import Sales from './features/sales/Sales';
 import Inventory from './features/inventory/Inventory';
+import FeedStores from './features/feed/FeedStores';
 import {Action,ui,colors} from './features/access/chrome';
 
 const {createStartupUpdateRunner}=require('./startup-update');
@@ -64,7 +65,7 @@ function Parcours({updateReady}) {
   {updateReady&&<Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={ui.note}>Mise à jour téléchargée. Fermez complètement puis rouvrez FaremManager quand vous êtes prêt à l’appliquer.</Text>}
   {storageMessage&&<Text accessibilityRole="alert" style={ui.note}>{storageMessage}</Text>}
   <ScrollView key={idOf(route)} keyboardShouldPersistTaps="handled" contentContainerStyle={[ui.body,isHome&&ui.homeBody]}>
-   {route.name.startsWith('inventory-')?<Inventory key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:salesRoute?<Sales key={idOf(route)} ref={salesRef} state={state} route={route} go={go} back={back} commit={commit}/>:(route.name.startsWith('report')||route.name.startsWith('expense'))?<Reports key={idOf(route)+'/'+(route.date??route.rowId??'')} state={state} route={route} go={go} back={back} commit={commit}/>:['band-settings','band-participants','band-formula','band-initial','band-adjustment'].includes(route.name)?<BandSettings key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:<AccessScreens key={idOf(route)} state={state} route={route} go={go} back={back} reset={reset} commit={commit}/>}
+   {route.name.startsWith('feed-')?<FeedStores key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:route.name.startsWith('inventory-')?<Inventory key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:salesRoute?<Sales key={idOf(route)} ref={salesRef} state={state} route={route} go={go} back={back} commit={commit}/>:(route.name.startsWith('report')||route.name.startsWith('expense'))?<Reports key={idOf(route)+'/'+(route.date??route.rowId??'')} state={state} route={route} go={go} back={back} commit={commit}/>:['band-settings','band-participants','band-formula','band-initial','band-adjustment'].includes(route.name)?<BandSettings key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:<AccessScreens key={idOf(route)} state={state} route={route} go={go} back={back} reset={reset} commit={commit}/>}
   </ScrollView>
   {showTabs&&<View accessibilityRole="tablist" style={{flexDirection:'row',backgroundColor:colors.white,borderTopColor:colors.line,borderTopWidth:1}}>{tabs.map(([name,label,icon])=><Pressable key={name} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{selected:tab===name}} onPress={()=>onTab(name)} style={({pressed})=>({flex:1,alignItems:'center',justifyContent:'center',minHeight:54,paddingHorizontal:2,backgroundColor:pressed?colors.soft:colors.white})}><Text style={{fontSize:20,color:tab===name?colors.navy:colors.quiet}}>{icon}</Text><Text numberOfLines={1} style={{fontSize:11,color:tab===name?colors.navy:colors.quiet,fontWeight:tab===name?'800':'500'}}>{label}</Text></Pressable>)}</View>}
  </SafeAreaView>;
