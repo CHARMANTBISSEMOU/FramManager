@@ -9,10 +9,13 @@ function createLocalProfile(state, id, rawName) {
 }
 function openLocalProfile(state) {
  if(!state.localProfile?.id)throw new Error('Créez d’abord un espace local sur cet appareil.');
- if(state.session&&state.session!==state.localProfile.id)throw new Error('Fermez d’abord la session en cours.');
+ if(state.session&&state.session!==state.localProfile.id)throw new Error('Un autre profil est déjà actif.');
  return state.session===state.localProfile.id?state:{...state,session:state.localProfile.id};
 }
-function closeLocalProfile(state) {
- return state.session?{...state,session:null}:state;
+function restoreLocalProfile(state) {
+ const profile=state.localProfile;
+ if(state.session!=null||!profile||!/^local-[a-z0-9-]{8,64}$/.test(profile.id??'')||
+    typeof profile.name!=='string'||profile.name.trim().length<2)return state;
+ return openLocalProfile(state);
 }
-module.exports={createLocalProfile,openLocalProfile,closeLocalProfile};
+module.exports={createLocalProfile,openLocalProfile,restoreLocalProfile};

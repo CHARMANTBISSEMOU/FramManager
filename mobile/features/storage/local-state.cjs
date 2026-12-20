@@ -1,5 +1,6 @@
 'use strict';
 const {initialState}=require('../access/model.cjs');
+const {restoreLocalProfile}=require('../access/local-profile.cjs');
 const key='frammanager-v2-local-state-v1';
 const unavailable='Le stockage local est indisponible. Aucune donnée existante n’a été remplacée.';
 function createLocalState(storage){
@@ -11,7 +12,7 @@ function createLocalState(storage){
     if(raw!=null){
      const decoded=JSON.parse(raw);
      if(decoded?.schema!==1||!Array.isArray(decoded.organisations)||!Array.isArray(decoded.requests))throw new Error('Format local inconnu.');
-     current=decoded;
+     current=restoreLocalProfile(decoded);
     }
     ready=true;
     return current;

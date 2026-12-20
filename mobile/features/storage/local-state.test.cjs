@@ -82,3 +82,19 @@ test('une écriture échouée ne remplace pas la dernière version et les suivan
  await assert.rejects(broken.load(),/indisponible/);
  await assert.rejects(broken.commit(x=>x),/indisponible/);
 });
+test('un ancien espace fermé se rouvre à froid avec les mêmes entreprises, sans écriture destructrice',async()=>{
+ const seed=profile.createLocalProfile(a.initialState(),'local-recovery-test','Profil fictif');
+ const old=a.createCompany(seed,{id:'recover',name:'Entreprise conservée'});
+ const closed=JSON.stringify({...old,session:null});
+ let raw=closed;
+ const storage={getItem:async()=>raw,setItem:async(_k,v)=>{raw=v;}};
+ const reopened=createLocalState(storage),state=await reopened.load();
+ assert.equal(state.session,seed.localProfile.id);
+ assert.deepEqual(a.companies(state).map(x=>x.id),['recover']);
+ assert.equal(raw,closed);
+ const added=await reopened.commit(x=>a.createCompany(x,{id:'new',name:'Autre entreprise'}));
+ assert.equal(added.organisations.length,2);
+ const relaunch=await createLocalState(storage).load();
+ assert.equal(relaunch.session,seed.localProfile.id);
+ assert.equal(relaunch.organisations.length,2);
+});

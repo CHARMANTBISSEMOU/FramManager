@@ -49,7 +49,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
    const my=m.companies(state);
    return <>
     <Intro title={name==='home'?'Entreprises':'Annuaire public'} caption={name==='home'?'Ouvrez votre espace ou découvrez les entreprises inscrites.':undefined} home/>
-    {name==='home'&&<><View style={ui.pair}><View style={{flex:1.42}}><Action label="＋ Créer une entreprise" onPress={()=>openWithSession({name:'create-company'})}/></View><View style={{flex:1}}><Action label="♧ Rejoindre" mode="outline" onPress={()=>openWithSession({name:'join'})}/></View></View>
+    {name==='home'&&<>{!state.session&&<Action compact mode="quiet" label="Ouvrir mon espace local" onPress={()=>go({name:'login'})}/>}<View style={ui.pair}><View style={{flex:1.42}}><Action label="＋ Créer une entreprise" onPress={()=>openWithSession({name:'create-company'})}/></View><View style={{flex:1}}><Action label="♧ Rejoindre" mode="outline" onPress={()=>openWithSession({name:'join'})}/></View></View>
      <Text style={ui.muted}>Utilisez un code d’invitation pour rejoindre.</Text>
      {!!state.session&&<><Section>Mes entreprises</Section>{my.length?my.map(x=><Tile key={x.id} title={x.name} icon={x.photo?undefined:'♙'} onPress={()=>go({name:'company',orgId:x.id})}>{x.photo&&avatar(x.photo)}<Text style={[ui.badge,ui.member]}>● Membre</Text></Tile>):<Text style={ui.muted}>Vous ne faites encore partie d’aucune entreprise.</Text>}</>}
      <Section>Annuaire public</Section></>}
@@ -58,15 +58,13 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
  }
  if(name==='settings')return <>
    <Intro title="Paramètres" caption="Gérez votre accès et vérifiez l’état de l’application."/>
-   <Tile title="Compte et accès" detail={state.session?'Session active':'Aucun compte connecté'} onPress={()=>go({name:'account'})}/>
    <Section>Données et mise à jour</Section>
    <Tile title="Stockage sur cet appareil" detail="La synchronisation en ligne n’est pas encore configurée."/>
    <Tile title="Mise à jour de l’application" detail="Vérifiée au démarrage, sans bloquer l’ouverture."/>
  </>;
  if(name==='account')return <>
    <Intro title="Compte" caption="Votre espace sur cet appareil."/>
-   {state.session?<><Tile title={state.localProfile?.name??'Session locale'} detail="Non synchronisé en ligne"/><Action mode="outline" label="Fermer la session locale" onPress={()=>run(profiles.closeLocalProfile,reset)}/></>:<Action label="Ouvrir un espace local" onPress={()=>go({name:'login'})}/>}
-   <Tile title="Compte en ligne" detail="La connexion Firebase sera activée après la validation des fonctionnalités locales."/>
+   {state.session?<Tile title={state.localProfile?.name??'Espace local'} detail="Données conservées sur cet appareil"/>:<Action label="Ouvrir un espace local" onPress={()=>go({name:'login'})}/>}
    {Err}
  </>;
  if(name==='login'){
@@ -136,7 +134,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
    if(!stock.isOwner(o,state.session))return <Intro title="Modules indisponibles"/>;
    return <><Intro title="Modules" kicker={o.name} caption="Le Magasin des formules est indépendant. Le suivi des stocks de ferme est facultatif."/>
     <Tile title="Magasins et formules alimentaires" detail="Recettes et prix du sac, sans stock obligatoire" onPress={()=>go({name:'feed-stores'})}/>
-    {Object.entries(stock.kinds).map(([kind,title])=><Toggle key={kind} title={title} value={stock.enabled(o,kind)} detail="Les données sont conservées si vous désactivez ce module." onChange={v=>run(s=>stock.setModuleEnabled(s,orgId,kind,v))}/>)}
+    {Object.entries(stock.kinds).map(([kind,title])=><Toggle key={kind} title={kind==='feed'?'Suivre le stock d’aliments':title} value={stock.enabled(o,kind)} detail={kind==='feed'?'Ne change ni les tarifs associés aux bandes ni les données conservées.':'Les données sont conservées si vous désactivez ce module.'} onChange={v=>run(s=>stock.setModuleEnabled(s,orgId,kind,v))}/>)}
    {Err}</>;
  }
  if(name==='company-evolution'){
