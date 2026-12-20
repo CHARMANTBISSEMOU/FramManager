@@ -1,5 +1,5 @@
 'use strict';
-const a=require('../access/model.cjs');
+const a=require('../access/model.cjs'),recipes=require('./recipes.cjs');
 const stores=s=>s.feedStores??[];
 const need=(condition,message)=>{if(!condition)throw new Error(message);};
 const name=v=>{const x=String(v??'').trim();need(x.length>=2&&x.length<=90,'Indiquez un nom valide.');return x;};
@@ -80,6 +80,8 @@ function assign(s,orgId,farmId,bandId,input){
 }
 // A link grants only its price to the band, not access to the store or other companies.
 function reference(s,band,when){
+ const tariff=recipes.bandTariff(band,when);
+ if(tariff)return tariff;
  const x=(band.sharedFeed??[]).filter(x=>x.from<=when&&x.to>=when).at(-1);
  const store=stores(s).find(store=>store.id===x?.storeId);
  if(!store)return null;

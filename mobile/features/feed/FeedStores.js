@@ -2,6 +2,7 @@ import React,{useState} from 'react';
 import {Text,View} from 'react-native';
 import {Action,Field,Intro,Section,Tile,ui} from '../access/chrome';
 import {Choice} from '../PeriodFields';
+import RecipeScreens from './RecipeScreens';
 const m=require('./model.cjs'),a=require('../access/model.cjs');
 const key=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
 const now=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
@@ -26,10 +27,10 @@ export default function FeedStores({state,route,go,back,commit}){
  if(route.name==='feed-store-link'){
   const org=a.orgOf(state,route.orgId),farm=org?.farms.find(x=>x.id===route.farmId),band=farm?.bands.find(x=>x.id===route.bandId);
   if(!a.canBand(org,state.session,farm,band)||!a.can(org,state.session,'band.manage')||band.archived)return <Intro title="Modification non autorisée"/>;
-  const choice=collection.find(x=>x.name===storeName),selected=choice?.formulas.find(x=>x.name===formulaName);
-  return <><Intro title="Associer un Magasin" kicker={band.name} caption="Le tarif ne s’applique qu’à cette bande sur la période choisie."/>
+  const choice=collection.find(x=>x.name===storeName),selected=choice?.formulas.find(x=>x.name===formulaName&&!x.recipe);
+  return <><Intro title="Associer un Magasin" kicker={band.name} caption="Pour une nouvelle formule par âge, utilisez Mettre à jour les prix dans le Magasin."/>
     <Choice label="Magasin" value={storeName} items={collection.map(x=>x.name)} onChange={v=>{setStoreName(v);setFormulaName('');}} emptyLabel="Aucun magasin. Créez-le depuis la page Modules."/>
-    <Choice label="Formule ou tarif au sac" value={formulaName} items={choice?.formulas.map(x=>x.name)??[]} onChange={setFormulaName}/>
+    <Choice label="Formule ou tarif au sac" value={formulaName} items={choice?.formulas.filter(x=>!x.recipe).map(x=>x.name)??[]} onChange={setFormulaName}/>
     <Field label="Début (AAAA-MM-JJ)" value={when} onChangeText={setWhen} maxLength={10}/>
     <Field label="Fin (AAAA-MM-JJ)" value={until} onChangeText={setUntil} maxLength={10}/>
     <Text style={ui.muted}>Les anciens rapports gardent leurs prix. Pour les recalculer, ouvrez Modifier le prix par âge et choisissez Reprendre le prix du Magasin.</Text>
@@ -47,16 +48,19 @@ export default function FeedStores({state,route,go,back,commit}){
    {err}<Action label="Créer le magasin" disabled={busy} onPress={()=>{const id=key();save(s=>m.create(s,{id,name}),()=>go({name:'feed-store',subject:id},{replace:true}));}}/></>;
  if(!store)return <Intro title="Magasin indisponible"/>;
  if(route.name==='feed-store'){
-  return <><Intro title={store.name} caption="Un même magasin peut servir plusieurs entreprises. Les rattachements se font dans chaque bande."/>
-   <Section>Formules et prix du sac</Section>
-   <Action label="Nouvelle formule alimentaire" onPress={()=>nav('feed-formula',store.id)}/>
-   <Action mode="outline" label="Renseigner un prix au sac" onPress={()=>nav('feed-formula-price',store.id)}/>
-   {store.formulas.map(x=><Tile key={x.id} title={x.name} detail={cash(m.quote(store,x.id,now())?.amount)+' · '+x.versions.length+' version(s)'} onPress={()=>nav('feed-formula',store.id,x.id)}/>)}
-   <Section>Ingrédients et prix</Section>
-   <Action mode="outline" label="Ajouter un ingrédient" onPress={()=>nav('feed-ingredient',store.id)}/>
-   {store.ingredients.map(x=><Tile key={x.id} title={x.name} detail={(m.at(x.prices,now())?.amount??'Prix à compléter')+' / '+x.unit} onPress={()=>nav('feed-ingredient',store.id,x.id)}/>)}
+  return <><Intro title={store.name} caption="Formules alimentaires et tarifs pour les bandes sélectionnées, sans stock obligatoire."/>
+   <Section>Formules alimentaires</Section>
+   <Action label="Nouvelle formule alimentaire" onPress={()=>nav('feed-recipe-edit',store.id)}/>
+   <Action mode="outline" label="Modifier une formule" onPress={()=>nav('feed-recipe-list',store.id)}/>
+   <Section>Prix des aliments</Section>
+   <Action mode="outline" label="Mettre à jour les prix" onPress={()=>nav('feed-price-list',store.id)}/>
+   <Action mode="quiet" label="Historique des tarifs" onPress={()=>nav('feed-price-history',store.id)}/>
+   <Action mode="quiet" label="Renseigner le prix d’un aliment acheté" onPress={()=>nav('feed-formula-price',store.id)}/>
+   {store.formulas.filter(x=>x.versions?.at(-1)?.direct!=null&&!x.recipe).map(x=><Tile key={x.id} title={x.name} detail={cash(m.quote(store,x.id,now())?.amount)} onPress={()=>nav('feed-formula-price',store.id,x.id)}/>)}
   </>;
  }
+ if(route.name.startsWith('feed-recipe-')||route.name.startsWith('feed-price-'))
+  return <RecipeScreens state={state} route={route} store={store} save={save} go={go} back={back} err={err} busy={busy}/>;
  if(route.name==='feed-ingredient')
   return <><Intro title={existingIngredient?'Modifier l’ingrédient':'Nouvel ingrédient'} kicker={store.name}/>
    <Field label="Nom" value={name} onChangeText={setName}/>

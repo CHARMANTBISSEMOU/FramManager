@@ -122,7 +122,7 @@ function priceProduct(b,d,productId,raw,mutationId){
 function journal(b){
  const entries=[...(b.manualExpenses??[]).filter(x=>x.category!=='feedManual'||b.feedCostMode==='manual').map(x=>({...x,category:x.category==='feedManual'?'feed':x.category,source:'manual'}))];
  for(const [d,r] of Object.entries(records(b))){
-  if(r.sacks!=null&&b.feedCostMode!=='manual')entries.push({id:d+'/feed',date:d,source:'report',category:'feed',label:'Aliment',quantity:r.sacks,amount:settings.reportFeedCost(b,r,bandDay(b,d))});
+  if(r.sacks!=null&&b.feedCostMode!=='manual')entries.push({id:d+'/feed',date:d,source:'report',category:'feed',label:'Aliment',quantity:r.sacks,amount:settings.reportFeedCost(b,r,bandDay(b,d)),feedRate:r.feedRate??null});
   if(r.heating!==null)entries.push({id:d+'/heating',date:d,source:'report',category:'heating',label:r.fuel?'Chauffage · '+r.fuel.type:'Chauffage',quantity:r.fuel?.quantity,amount:r.heating});
   for(const x of r.products)entries.push({id:d+'/'+x.id,productId:x.id,date:d,source:'report',category:'vet',label:x.name,quantity:x.quantity,amount:x.price===null?null:Math.round(x.price*x.quantity)});
  }
