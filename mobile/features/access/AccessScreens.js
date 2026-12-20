@@ -81,7 +81,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
   const publicData=m.publicCard(o);
   if(!publicData)return <Intro title="Fiche indisponible"/>;
   const r=state.requests.find(x=>x.userId===state.session&&x.orgId===orgId);
-  return <><Intro kicker="Fiche publique" title={publicData.name} caption={publicData.description}/>{publicData.photo&&avatar(publicData.photo)}<Text style={ui.muted}>Sur FaremManager depuis {publicData.registered}</Text>
+  return <><Intro kicker="Fiche publique" title={publicData.name} caption={publicData.description}/>{publicData.photo&&avatar(publicData.photo)}<Text style={ui.muted}>Sur FramManager depuis {publicData.registered}</Text>
    {member?<Action label="Ouvrir l’espace entreprise" onPress={()=>orgTarget('company')}/>:r?.status==='pending'?<Action label="Ouvrir ma demande" onPress={()=>orgTarget('conversation',{requestId:r.id})}/>:<Action label="Demander une invitation" onPress={()=>openWithSession({name:'request-access',orgId})}/>}
   </>;
  }

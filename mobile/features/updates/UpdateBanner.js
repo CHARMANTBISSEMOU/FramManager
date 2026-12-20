@@ -14,7 +14,7 @@ export default function UpdateBanner({routeName,waitForSave}){
   waitForSave:()=>wait.current(),
   reload:()=>Updates.reloadAsync(),
   onBusy:flag=>{setBusy(flag);if(flag)setError('');},
-  onError:()=>setError('Redémarrage impossible. Réessayez ou fermez puis rouvrez FaremManager.'),
+  onError:()=>setError('Redémarrage impossible. Réessayez ou fermez puis rouvrez FramManager.'),
  });
  function press(){
   if(busy||confirming.current)return;

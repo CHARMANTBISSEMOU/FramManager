@@ -78,7 +78,7 @@ function Parcours({updateReady}) {
  return <SafeAreaView style={ui.screen}>
   <StatusBar style="dark"/>
   <View style={[ui.top,isHome&&ui.topHome]}>
-    {isHome?<View style={ui.topRow}><View style={ui.logo} accessibilityLabel="FaremManager"><Text style={ui.logoText}>FM</Text></View>
+    {isHome?<View style={ui.topRow}><View style={ui.logo} accessibilityLabel="FramManager"><Text style={ui.logoText}>FM</Text></View>
       {wheel}
     </View>:<View style={ui.topRow}><Pressable accessibilityRole="button" accessibilityLabel="Retour" hitSlop={8} onPress={()=>salesForm&&salesRef.current?salesRef.current.requestBack():back()} style={({pressed})=>({width:44,height:44,borderRadius:22,backgroundColor:pressed?colors.soft:colors.base,alignItems:"center",justifyContent:"center"})}><Text style={{fontSize:30,lineHeight:32,color:colors.navy}}>‹</Text></Pressable>{salesForm&&<Action compact label="Enregistrer" onPress={()=>salesRef.current?.save()}/>} {route.name==='result-preview'&&<><Text accessibilityRole="header" style={ui.tileTitle}>Aperçu PDF</Text><View style={{width:62}}/></>}{wheel}</View>}
   </View>

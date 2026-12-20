@@ -49,7 +49,7 @@ test('le bilan sépare le titre du nom de la bande et identifie la personne qui 
  assert.equal(d.exportedBy,'Camille Export');
  assert.equal(d.areas.at(-1).tone,'gain');
  const print=require('./pdf.cjs').documentHtml(d);
- assert.match(print,/<img alt="" src="data:image\/jpeg;base64,[^"]+">FaremManager/);
+ assert.match(print,/<img alt="" src="data:image\/jpeg;base64,[^"]+">FramManager/);
  assert.match(print,/<h1>Janvier<\/h1>/);
  assert.match(print,/Responsable de la vérification :<\/strong> Camille Export/);
  assert.match(print,/D’après les rapports, ventes et dépenses enregistrés/);

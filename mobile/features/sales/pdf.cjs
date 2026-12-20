@@ -13,7 +13,7 @@ const toDate=s=>{
 const tone=n=>n>0?'gain':n<0?'loss':'neutral';
 const row=(label,value,em=false,valueTone)=>({label,value,em,tone:valueTone});
 const exportName=raw=>String(raw??'').trim().replace(/\s+/g,' ').replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,'').trim().slice(0,90);
-const sourceText='D’après les rapports, ventes et dépenses enregistrés pour cette bande dans FaremManager.';
+const sourceText='D’après les rapports, ventes et dépenses enregistrés pour cette bande dans FramManager.';
 
 function safeFilePart(raw,fallback,maxBytes){
  const clean=String(raw??'').normalize('NFC').replace(/[<>:"/\\|?*\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g,' ')
