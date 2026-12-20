@@ -5,6 +5,7 @@ import * as Picker from 'expo-image-picker';
 import {File,Paths} from 'expo-file-system';
 import {Action,Tile,Intro,Section,Field,Toggle,ui,colors} from './chrome';
 const m=require('./model.cjs');
+const profiles=require('./local-profile.cjs');
 const {effectiveAmount}=require('../bandSettings/model.cjs');
 const {totalCharges,journal}=require('../reports/model.cjs');
 const balance=b=>effectiveAmount(b,'sales')-totalCharges(b);
@@ -61,11 +62,22 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
    <Tile title="Stockage sur cet appareil" detail="La synchronisation en ligne n’est pas encore configurée."/>
    <Tile title="Mise à jour de l’application" detail="Vérifiée au démarrage, sans bloquer l’ouverture."/>
  </>;
- if(name==='account')return <><Intro title="Compte"/><Action label="Se connecter" onPress={()=>go({name:'login'})}/></>;
- if(name==='login')return <>
-   <Intro title="Se connecter" caption="La connexion en ligne doit encore être raccordée au projet Firebase."/>
-   <Action mode="bare" label="Continuer sans compte" onPress={back}/>
+ if(name==='account')return <>
+   <Intro title="Compte" caption="Votre espace sur cet appareil."/>
+   {state.session?<><Tile title={state.localProfile?.name??'Session locale'} detail="Non synchronisé en ligne"/><Action mode="outline" label="Fermer la session locale" onPress={()=>run(profiles.closeLocalProfile,reset)}/></>:<Action label="Ouvrir un espace local" onPress={()=>go({name:'login'})}/>}
+   <Tile title="Compte en ligne" detail="La connexion Firebase sera activée après la validation des fonctionnalités locales."/>
+   {Err}
  </>;
+ if(name==='login'){
+   const next=()=>route.resume?go(route.resume,{replace:true}):reset();
+   return <>
+    <Intro title={state.localProfile?'Ouvrir mon espace local':'Créer mon espace local'} caption="Utilisable sans Internet. Ce n’est pas un compte en ligne."/>
+    {state.localProfile?<Tile title={state.localProfile.name} detail="Profil de cet appareil"/>:<Field label="Votre nom" value={draft.name} onChangeText={v=>set('name',v)} maxLength={70}/>}
+    {Err}
+    <Action label={state.localProfile?'Ouvrir cet espace':'Créer et continuer'} onPress={()=>run(state.localProfile?profiles.openLocalProfile:s=>profiles.createLocalProfile(s,'local-'+uid(),draft.name),next)}/>
+    <Action mode="bare" label="Continuer sans compte" onPress={back}/>
+   </>;
+ }
  if(name==='public'){
   const publicData=m.publicCard(o);
   if(!publicData)return <Intro title="Fiche indisponible"/>;

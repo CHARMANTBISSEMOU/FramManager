@@ -37,7 +37,7 @@ function addFarmCatalogItem(s,id,fid,catalog,value){
 function createCompany(s,input) {
  check(s.session,'Connectez-vous pour continuer.');check(!orgOf(s,input.id),'Entreprise déjà créée.');
  const name=label(input.name);
- const o={id:input.id,name,owner:s.session,published:!!input.published,registered:input.registered,description:input.published?label(input.description,240):'',roles:baseRoles(),invitations:[],farms:[],members:[{id:s.session,name:'Propriétaire',role:'owner',active:true,farms:[],bands:[]}]};
+ const o={id:input.id,name,owner:s.session,published:!!input.published,registered:input.registered,description:input.published?label(input.description,240):'',roles:baseRoles(),invitations:[],farms:[],members:[{id:s.session,name:s.localProfile?.id===s.session?s.localProfile.name:'Propriétaire',role:'owner',active:true,farms:[],bands:[]}]};
  return {...s,organisations:[...s.organisations,o]};
 }
 function createFarm(s,id,input) {
