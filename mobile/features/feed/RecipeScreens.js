@@ -1,6 +1,7 @@
 import React,{useState} from 'react';
 import {Text,View} from 'react-native';
 import {Action,Field,Intro,Section,Tile,Toggle,ui} from '../access/chrome';
+import TariffGrid from './TariffGrid';
 const r=require('./recipes.cjs');
 const uid=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
 const format=new Intl.NumberFormat('fr-FR',{maximumFractionDigits:3});
@@ -41,7 +42,7 @@ export default function RecipeScreens({state,route,store,save,go,back,err,busy})
  if(route.name==='feed-price-history'){
   const tariff=store.tariffs?.find(x=>x.id===route.itemId);
   if(!tariff)return <><Intro kicker={store.name} title="Historique des tarifs"/>
-   {store.tariffs?.slice().reverse().map(t=><Tile key={t.id} title={'Tarif '+t.code+' · '+t.formulaName} detail={t.effectiveDate+' · '+t.targets.length+' bande(s)'} onPress={()=>nav('feed-price-history',t.id)}/>)}
+   {!!store.tariffs?.length&&<TariffGrid tariffs={store.tariffs} onOpen={id=>nav('feed-price-history',id)}/>}
    {!store.tariffs?.length&&<Text style={ui.muted}>Aucun tarif enregistré.</Text>}
   </>;
   return <><Intro kicker={store.name} title={'Tarif '+tariff.code+' · '+tariff.formulaName} caption={'Date d’effet : '+tariff.effectiveDate}/>
