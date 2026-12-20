@@ -1,5 +1,5 @@
 'use strict';
-const a=require('../access/model.cjs'),inv=require('../inventory/model.cjs'),m=require('./model.cjs');
+const a=require('../access/model.cjs'),inv=require('../inventory/model.cjs'),m=require('./model.cjs'),vet=require('../inventory/conditionnement.cjs');
 const normal=s=>String(s??'').trim().replace(/\s+/g,' ').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('fr');
 function choices(state,{orgId,farmId,bandId}){
  const org=a.orgOf(state,orgId),farm=org?.farms.find(f=>f.id===farmId),band=farm?.bands.find(b=>b.id===bandId);
@@ -15,9 +15,11 @@ function choices(state,{orgId,farmId,bandId}){
 function select(row,choice,day){
  if(choice.item&&row.catalogId===choice.item.id)return row;
  if(!choice.item&&!row.catalogId&&row.name===choice.name)return row;
- const {catalogId,unit,...fields}=row;
- const item=choice.item,amount=item?inv.priceAt(item,day)?.amount:null;
- return {...fields,name:choice.name,price:amount==null?'':String(amount),...(item?{catalogId:item.id,unit:item.unit}:{})};
+ const {catalogId,unit,priceBasis,...fields}=row;
+ const item=choice.item,quote=item?inv.applicableVetPrice(item,day):null;
+ const basis=quote?.packaging?{amount:quote.amount,capacity:quote.packaging.capacity}:null;
+ return {...fields,name:choice.name,price:quote?vet.rateText(quote.amount,quote.packaging):'',
+  ...(basis?{priceBasis:basis}:{}),...(item?{catalogId:item.id,unit:item.unit}:{})};
 }
 function save(state,{orgId,farmId,bandId},scope,makeId){
  const initialOrg=a.orgOf(state,orgId);

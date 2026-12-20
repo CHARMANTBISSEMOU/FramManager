@@ -1,6 +1,6 @@
 'use strict';
 const a=require('../access/model.cjs'), inv=require('../inventory/model.cjs');
-const destinations=[{kind:'feed',label:'Magasin',icon:'▦'},{kind:'vet',label:'Pharmacie',icon:'✚'}];
+const destinations=[{kind:'feed',label:'Magasin'},{kind:'vet',label:'Pharmacie'}];
 const root={name:'home'};
 const screens=new Set(['home','directory','settings','company','company-evolution','company-modules','farm','band',
  'reports','sales','sales-summary','expenses','expense-feed','expense-vet','result','archives','band-settings',

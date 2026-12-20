@@ -1,5 +1,5 @@
 'use strict';
-const settings=require('../bandSettings/model.cjs');
+const settings=require('../bandSettings/model.cjs'),vet=require('../inventory/conditionnement.cjs');
 const DAY=86400000;
 function stamp(d){const t=Date.parse(d+'T00:00:00Z');if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||!Number.isFinite(t)||new Date(t).toISOString().slice(0,10)!==d)throw new Error('Saisissez une date valide au format AAAA-MM-JJ.');return t;}
 const dateBy=t=>new Date(t).toISOString().slice(0,10);
@@ -12,11 +12,11 @@ function period(b,start,mode,value){
  return {start,end:addDays(start,count-1),count};
 }
 const scopeReportDay=(b,p,d)=>p&&d>=p.start&&d<=p.end?p:period(b,d,'days',1);
-function num(v,name,{fraction=false,required=false}={}){
+function num(v,name,{fraction=false,required=false,rate=false}={}){
  const s=String(v??'').trim().replace(/[^\S\n\r]+/g,'').replace(',','.');
  if(!s){if(required)throw new Error(name+' est obligatoire.');return null;}
  const n=Number(s);
- if(!(fraction?/^\d+(\.\d{1,3})?$/:/^\d+$/).test(s)||!Number.isFinite(n)||n>1e12)throw new Error(name+' : saisissez une valeur positive ou zéro.');
+ if(!(rate?/^\d+(\.\d{1,12})?$/:fraction?/^\d+(\.\d{1,3})?$/:/^\d+$/).test(s)||!Number.isFinite(n)||n>(rate?1e15:1e12))throw new Error(name+' : saisissez une valeur positive ou zéro.');
  return n;
 }
 const records=b=>b.reports??{};
@@ -27,7 +27,7 @@ const draftShape=(b,d)=>{
  if(reportDrafts(b)[d])return reportDrafts(b)[d];
  const r=records(b)[d];
  const str=x=>x==null?'':String(x);
- return r?{deaths:str(r.deaths),consumed:str(r.consumed),sacks:str(r.sacks),ration:r.ration??'',heating:str(r.heating),fuel:r.fuel?{type:r.fuel.type,quantity:str(r.fuel.quantity),price:str(r.fuel.price)}:undefined,observations:r.observations??'',products:r.products.map(x=>({...x,quantity:str(x.quantity),price:str(x.price)}))}:{deaths:'',consumed:'',sacks:'',ration:'',heating:'',observations:'',products:[]};
+ return r?{deaths:str(r.deaths),consumed:str(r.consumed),sacks:str(r.sacks),ration:r.ration??'',heating:str(r.heating),fuel:r.fuel?{type:r.fuel.type,quantity:str(r.fuel.quantity),price:str(r.fuel.price)}:undefined,observations:r.observations??'',products:r.products.map(x=>({...x,quantity:str(x.quantity),price:x.price==null?'':vet.rateText(x.price)}))}:{deaths:'',consumed:'',sacks:'',ration:'',heating:'',observations:'',products:[]};
 };
 function saveDraft(b,d,draft){
  assertActive(b);if(bandDay(b,d)<1)throw new Error('Ce jour est antérieur à la bande.');
@@ -50,6 +50,11 @@ function saveReportPeriod(b,p,drafts,makeId,feedItems,state){
   try{return saveReport(next,d,drafts[d],makeId(),feedItems,state);}catch(e){throw new Error(d+' : '+e.message);}
  },b);
 }
+function vetAmount(product){
+ if(product.price===null)return null;
+ const basis=product.priceBasis;
+ return Math.round(basis?product.quantity*basis.amount/basis.capacity:product.quantity*product.price);
+}
 function saveReport(b,d,draft,mutationId,feedItems,state){
  assertActive(b);if(bandDay(b,d)<1)throw new Error('Ce jour est antérieur à la bande.');
  if(!mutationId)throw new Error('Identifiant de saisie absent.');
@@ -64,9 +69,13 @@ function saveReport(b,d,draft,mutationId,feedItems,state){
   if(!x.id||!name||name.length>90)throw new Error('Indiquez le nom du produit vétérinaire.');
   const quantity=num(x.quantity,'La quantité du produit',{required:true,fraction:true});
   if(quantity===0)throw new Error('La quantité du produit doit être supérieure à zéro.');
-  const price=num(x.price,'Le prix unitaire du produit');
-  if(price!==null&&!Number.isSafeInteger(Math.round(price*quantity)))throw new Error('Le montant du produit est trop élevé.');
-  return {id:x.id,name,quantity,price,...(x.catalogId?{catalogId:x.catalogId,unit:x.unit}:{})};
+  const price=num(x.price,'Le prix unitaire du produit',{rate:true}), basis=x.priceBasis;
+  const priceBasis=price!==null&&basis&&Number.isSafeInteger(basis.amount)&&basis.amount>=0&&basis.amount<=1e12
+   &&Number.isFinite(basis.capacity)&&basis.capacity>=0.001&&basis.capacity<=1e9
+   &&price===Number((basis.amount/basis.capacity).toFixed(12))?basis:null;
+  const product={id:x.id,name,quantity,price,...(priceBasis?{priceBasis}:{}),...(x.catalogId?{catalogId:x.catalogId,unit:x.unit}:{})};
+  if(price!==null&&!Number.isSafeInteger(vetAmount(product)))throw new Error('Le montant du produit est trop élevé.');
+  return product;
  });
  if(new Set(products.map(x=>x.id)).size!==products.length)throw new Error('Une ligne produit existe déjà.');
  if(!records(b)[d]&&[deaths,consumed,sacks,heating].every(x=>x===null)&&!ration&&!observations&&!products.length)throw new Error('Saisissez au moins une donnée. Un champ vide ne compte pas comme zéro.');
@@ -112,7 +121,7 @@ function priceProduct(b,d,productId,raw,mutationId){
  const r=records(b)[d], row=r?.products.find(x=>x.id===productId);
  if(!r||!row)throw new Error('Produit du rapport introuvable.');
  if(row.price!==null)throw new Error('Ce produit est déjà valorisé.');
- num(raw,'Le prix unitaire',{required:true});
+ num(raw,'Le prix unitaire',{required:true,rate:true});
  const draft=draftShape({...b,reportDrafts:{}},d);
  const next=saveReport(b,d,{...draft,products:draft.products.map(x=>x.id===productId?{...x,price:raw}:x)},mutationId);
  const unsaved=reportDrafts(b)[d];
@@ -124,7 +133,7 @@ function journal(b){
  for(const [d,r] of Object.entries(records(b))){
   if(r.sacks!=null&&b.feedCostMode!=='manual')entries.push({id:d+'/feed',date:d,source:'report',category:'feed',label:'Aliment',quantity:r.sacks,amount:settings.reportFeedCost(b,r,bandDay(b,d)),feedRate:r.feedRate??null});
   if(r.heating!==null)entries.push({id:d+'/heating',date:d,source:'report',category:'heating',label:r.fuel?'Chauffage · '+r.fuel.type:'Chauffage',quantity:r.fuel?.quantity,amount:r.heating});
-  for(const x of r.products)entries.push({id:d+'/'+x.id,productId:x.id,date:d,source:'report',category:'vet',label:x.name,quantity:x.quantity,amount:x.price===null?null:Math.round(x.price*x.quantity)});
+  for(const x of r.products)entries.push({id:d+'/'+x.id,productId:x.id,date:d,source:'report',category:'vet',label:x.name,quantity:x.quantity,unit:x.unit,amount:vetAmount(x)});
  }
  return entries.sort((a,b)=>(b.date??'').localeCompare(a.date??''));
 }

@@ -13,6 +13,7 @@ import Sales from './features/sales/Sales';
 import Inventory from './features/inventory/Inventory';
 import FeedStores from './features/feed/FeedStores';
 import ModuleHub from './features/navigation/ModuleHub';
+import ModuleIcon from './features/navigation/ModuleIcon';
 import Extensions from './features/extensions/Extensions';
 import {Action,ui,colors} from './features/access/chrome';
 
@@ -88,7 +89,7 @@ function Parcours({updateReady}) {
    {route.name==='module-hub'?<ModuleHub state={state} route={route} go={go}/>:route.name.startsWith('feed-')?<FeedStores key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:route.name.startsWith('inventory-')?<Inventory key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:salesRoute?<Sales key={idOf(route)} ref={salesRef} state={state} route={route} go={go} back={back} commit={commit}/>:(route.name.startsWith('report')||route.name.startsWith('expense'))?<Reports key={idOf(route)+'/'+(route.date??route.rowId??'')} state={state} route={route} go={go} back={back} commit={commit}/>:['band-settings','band-participants','band-formula','band-initial','band-adjustment'].includes(route.name)?<BandSettings key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:<AccessScreens key={idOf(route)} state={state} route={route} go={go} back={back} reset={reset} commit={commit}/>}
    </Extensions>
   </ScrollView>
-  {showTabs&&<View accessibilityRole="tablist" style={{flexDirection:'row',backgroundColor:colors.white,borderTopColor:colors.line,borderTopWidth:1}}>{tabs.map(entry=><Pressable key={entry.kind} accessibilityRole="tab" accessibilityLabel={entry.label} accessibilityState={{selected:tab===entry.kind}} onPress={()=>onTab(entry)} style={({pressed})=>({flex:1,alignItems:'center',justifyContent:'center',minHeight:54,paddingHorizontal:2,backgroundColor:pressed?colors.soft:colors.white})}><Text style={{fontSize:20,color:tab===entry.kind?colors.navy:colors.quiet}} >{entry.icon}</Text><Text numberOfLines={2} style={{fontSize:11,color:tab===entry.kind?colors.navy:colors.quiet,fontWeight:tab===entry.kind?'800':'500'}}>{entry.label}</Text></Pressable>)}</View>}
+  {showTabs&&<View accessibilityRole="tablist" style={{flexDirection:'row',backgroundColor:colors.white,borderTopColor:colors.line,borderTopWidth:1}}>{tabs.map(entry=><Pressable key={entry.kind} accessibilityRole="tab" accessibilityLabel={entry.label} accessibilityState={{selected:tab===entry.kind}} onPress={()=>onTab(entry)} style={({pressed})=>({flex:1,alignItems:'center',justifyContent:'center',minHeight:54,paddingHorizontal:2,backgroundColor:pressed?colors.soft:colors.white})}>{entry.kind==='home'?<Text style={{fontSize:20,color:tab===entry.kind?colors.navy:colors.quiet}}>{entry.icon}</Text>:<ModuleIcon kind={entry.kind} color={tab===entry.kind?colors.navy:colors.quiet}/>}<Text numberOfLines={2} style={{fontSize:11,color:tab===entry.kind?colors.navy:colors.quiet,fontWeight:tab===entry.kind?'800':'500'}}>{entry.label}</Text></Pressable>)}</View>}
  </SafeAreaView>;
 }
 export default function App() {

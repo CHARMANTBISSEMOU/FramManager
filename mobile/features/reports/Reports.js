@@ -4,6 +4,8 @@ import * as Picker from 'expo-image-picker';
 import {File,Paths} from 'expo-file-system';
 import {Action,Tile,Intro,Section,Field,ui,colors} from '../access/chrome';
 import {Choice,PeriodFields} from '../PeriodFields';
+import VetProductFields from '../inventory/VetProductFields';
+const vet=require('../inventory/conditionnement.cjs');
 const m=require('./model.cjs'), a=require('../access/model.cjs'), pharmacy=require('./pharmacy.cjs'), stock=require('../inventory/model.cjs'), settings=require('../bandSettings/model.cjs');
 const n=new Intl.NumberFormat('fr-FR');
 const cash=x=>x==null?'Non valorisé':n.format(x)+' FCFA';
@@ -25,7 +27,7 @@ export default function Reports({state,route,go,back,commit}){
  const [start,setStart]=useState(prior?.start??''),[end,setEnd]=useState(prior?.end??'');
  const [heatingOpen,setHeatingOpen]=useState(false);
  const [addingVet,setAddingVet]=useState(null);
- const [vetName,setVetName]=useState(''),[vetUnit,setVetUnit]=useState(''),[vetBusy,setVetBusy]=useState(false);
+ const [vetForm,setVetForm]=useState(vet.blankForm),[vetBusy,setVetBusy]=useState(false),vetSaving=useRef(false);
  const vetChoices=pharmacy.choices(state,route),miscChoices=farm?.preferences?.miscLabels??[];
  const entryDate=route.date??prior?.start;
  const [draft,draw]=useState(()=>b&&entryDate?m.draftShape(b,entryDate):{products:[]});
@@ -42,14 +44,18 @@ export default function Reports({state,route,go,back,commit}){
  const vetEnabled=stock.enabled(org,'vet'),canAddVet=vetEnabled&&stock.canEdit(state,route.orgId,route.farmId,'vet');
  const vetPatch=(id,fn)=>update('products',latest.current.products.map(row=>row.id===id?fn(row):row));
  async function addVet(){
-  if(vetBusy||!addingVet)return;
-  setError('');setVetBusy(true);
-  const id=key(),name=vetName.trim().replace(/\s+/g,' '),unit=vetUnit;
+  if(vetSaving.current||!addingVet)return;
+  vetSaving.current=true;setError('');setVetBusy(true);
+  const id=key();let item;
   const target=addingVet;
   try{
-   await commit(s=>stock.addItem(s,route.orgId,route.farmId,'vet',{id,name,unit}));
-   vetPatch(target,row=>pharmacy.select(row,{name,item:{id,name,unit}},entryDate));setAddingVet(null);
-  }catch(e){setError(e.message);}finally{setVetBusy(false);}
+   await commit(s=>{
+    const next=stock.createVetProduct(s,route.orgId,route.farmId,{...vetForm,id,effectiveDate:entryDate,boughtOn:today});
+    item=stock.list(next,route.orgId,route.farmId,'vet').items.find(x=>x.id===id);
+    return next;
+   });
+   vetPatch(target,row=>pharmacy.select(row,{name:item.name,item},entryDate));setAddingVet(null);
+  }catch(e){setError(e.message);}finally{vetSaving.current=false;setVetBusy(false);}
  }
  const K=b.name+' / '+(right==='band.expenses'?'Dépenses':'Rapports');
  const summary=m.reportSummary(b,prior);
@@ -132,15 +138,14 @@ export default function Reports({state,route,go,back,commit}){
         onChange={name=>vetPatch(row.id,x=>pharmacy.select(x,vetChoices.find(v=>v.name===name)??{name},d))}/>
        {row.catalogId?<Text style={ui.muted}>{vetEnabled?'Catalogue de cette ferme · '+row.unit:'Catalogue désactivé · aucun mouvement de stock'}</Text>:
         <Field label="Nom du produit (saisie ponctuelle)" value={row.name} maxLength={90} onChangeText={name=>vetPatch(row.id,x=>({...x,name}))}/>}
-       {canAddVet&&addingVet!==row.id&&<Action compact mode="quiet" label="Créer dans la pharmacie" onPress={()=>{setAddingVet(row.id);setVetName(row.name);setVetUnit('');}}/>}
+       {canAddVet&&addingVet!==row.id&&<Action compact mode="quiet" label="Créer dans la pharmacie" onPress={()=>{setAddingVet(row.id);setVetForm({...vet.blankForm,name:row.name});}}/>}
        {canAddVet&&addingVet===row.id&&<View style={ui.box}>
-        <Field label="Nom du produit" value={vetName} onChangeText={setVetName} maxLength={90}/>
-        <Choice label="Unité" value={vetUnit} items={stock.units.vet} onChange={setVetUnit}/>
-        <Action compact label="Créer et utiliser" disabled={vetBusy||!vetUnit||vetName.trim().length<2} onPress={addVet}/>
+        <VetProductFields value={vetForm} onChange={setVetForm}/>
+        <Action compact label="Créer et utiliser" disabled={vetBusy} onPress={addVet}/>
         <Action compact mode="quiet" label="Annuler" disabled={vetBusy} onPress={()=>setAddingVet(null)}/>
        </View>}
        <Field label={row.unit?'Quantité ('+row.unit+')':'Quantité'} value={row.quantity} onChangeText={quantity=>vetPatch(row.id,x=>({...x,quantity}))} keyboardType="decimal-pad"/>
-       <Field label="Prix unitaire (FCFA)" value={row.price} placeholder="Prix à compléter" onChangeText={price=>vetPatch(row.id,x=>({...x,price}))} keyboardType="number-pad"/>
+       <Field label={row.unit?'Prix par '+row.unit+' (FCFA)':'Prix unitaire (FCFA)'} value={row.price} placeholder="Prix à compléter" onChangeText={price=>vetPatch(row.id,x=>({...x,price,priceBasis:undefined}))} keyboardType="decimal-pad"/>
        <Action compact mode="quiet" label="Retirer la ligne" onPress={()=>{if(addingVet===row.id)setAddingVet(null);update('products',latest.current.products.filter(x=>x.id!==row.id));}}/>
       </View>)}
       <Action mode="quiet" label="＋ Ajouter une ligne" onPress={()=>update('products',[...latest.current.products,{id:key(),name:'',quantity:'',price:''}])}/>
@@ -195,7 +200,7 @@ export default function Reports({state,route,go,back,commit}){
    const row=journal.find(x=>x.id===route.rowId&&x.category==='vet');
    if(!row)return <Intro title="Produit indisponible"/>;
    return <><Intro kicker={K} title="Prix à renseigner" caption="Complétez le rapport d’origine sans créer une deuxième dépense."/>
-    <Tile tint title={row.label} detail={fr(row.date)+' · Quantité : '+n.format(row.quantity)}/>{edit&&row.amount===null&&<Field label="Prix unitaire en FCFA" value={amount} onChangeText={changeAmount} keyboardType="number-pad" maxLength={13}/>}
+    <Tile tint title={row.label} detail={fr(row.date)+' · Quantité : '+n.format(row.quantity)}/>{edit&&row.amount===null&&<Field label={row.unit?'Prix en FCFA par '+row.unit:'Prix unitaire en FCFA'} value={amount} onChangeText={changeAmount} keyboardType="decimal-pad" maxLength={29}/>}
     {row.amount!==null&&<Tile title="Montant confirmé" detail={cash(row.amount)}/>}
     {Err}{edit&&row.amount===null&&<Action label="Enregistrer le prix" onPress={()=>fix(x=>m.priceProduct(x,row.date,row.productId,amount,sourceId),back)}/>}
    </>;

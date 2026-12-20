@@ -81,3 +81,57 @@ test('le rapport manuel reste possible module désactivé, prix vide différent 
  assert.equal(r.journal(band(s))[0].amount,null);
  assert.equal(i.availableMilli(stock(s),'north-product'),5000);
 });
+
+const boxed={id:'boxed',name:'Produit boîte',type:'boîte',measure:'g',capacity:'1000',count:'5',amount:'4500',boughtOn:d,effectiveDate:d};
+const packageRow=(s,date,quantity,id='boxed')=>p.select({id:'pack-row',quantity},p.choices(s,ids).find(c=>c.item?.id===id),date);
+test('cinq boîtes de 1 000 g, prix d’une seule boîte : stock en grammes et coût dans le bilan de la bande',()=>{
+ let s=i.createVetProduct(fixture(),o,f,boxed);
+ assert.equal(i.availableMilli(stock(s),'boxed'),5000000);
+ assert.deepEqual(stock(s).movements.at(-1).purchase,{count:5,packaging:{type:'boîte',measure:'g',capacity:1000},amount:4500});
+ const v=packageRow(s,d,'125');
+ assert.equal(v.unit,'g');assert.equal(v.price,'4.5');
+ s=save(draft(s,d,{products:[v]}));
+ assert.equal(i.availableMilli(stock(s),'boxed'),4875000);
+ assert.equal(r.journal(band(s))[0].amount,563);
+ assert.equal(r.totalCharges(band(s)),563);
+});
+test('la contenance d’un flacon et le prix fractionnaire donnent le coût exact en millilitres',()=>{
+ let s=i.createVetProduct(fixture(),o,f,{...boxed,id:'liquid',type:'flacon',measure:'ml',capacity:'3',count:'2',amount:'1'});
+ const v=packageRow(s,d,'1,5','liquid');
+ assert.equal(v.unit,'ml');assert.equal(v.price,'0.333333333333');
+ s=save(draft(s,d,{products:[v]}));
+ assert.equal(r.journal(band(s))[0].amount,1);
+ assert.equal(i.availableMilli(stock(s),'liquid'),4500);
+ const reopened=JSON.parse(JSON.stringify(s));
+ assert.deepEqual(r.draftShape(band(reopened),d).products[0].priceBasis,{amount:1,capacity:3});
+});
+test('modifier le nom et la contenance conserve le stock et l’ancien tarif ; les usages suivants reprennent la nouvelle contenance',()=>{
+ let s=i.createVetProduct(fixture(),o,f,boxed);
+ s=save(draft(s,d,{products:[packageRow(s,d,'100')]}));
+ s=i.editVetProduct(s,o,f,'boxed',{...boxed,id:'correction',name:'Produit corrigé',capacity:'500',effectiveDate:d2});
+ assert.equal(i.availableMilli(stock(s),'boxed'),4900000);
+ assert.equal(r.journal(band(s))[0].amount,450);
+ assert.equal(packageRow(s,d,'100').price,'4.5');
+ const next=packageRow(s,d2,'100');
+ assert.equal(next.name,'Produit corrigé');assert.equal(next.price,'9');
+ s=save(draft(s,d2,{products:[next]}),d2,1);
+ assert.deepEqual(r.journal(band(s)).map(x=>x.amount),[900,450]);
+ s=save(draft(s,d,{products:[{...r.draftShape(band(s),d).products[0],quantity:'50'}]}),d,2);
+ assert.equal(i.availableMilli(stock(s),'boxed'),4850000);
+ assert.throws(()=>i.editVetProduct(s,o,f,'boxed',{...boxed,id:'bad',measure:'ml'}),/déjà utilisée/);
+});
+test('achat et prix facultatifs ; archives et anciens produits ne sont pas réinterprétés',()=>{
+ const s0=fixture();
+ let s=i.createVetProduct(s0,o,f,{...boxed,count:'',amount:''});
+ const v=packageRow(s,d,'3');
+ assert.equal(v.price,'');
+ s=save(draft(s,d,{products:[v]}));
+ assert.equal(r.journal(band(s))[0].amount,null);
+ assert.equal(i.availableMilli(stock(s),'boxed'),0);
+ s=i.editVetProduct(s,o,f,'north-product',{name:'Nom changé',keepLegacy:true,effectiveDate:d});
+ assert.equal(i.applicableVetPrice(stock(s).items[0],d).amount,800);
+ assert.equal(i.availableMilli(stock(s),'north-product'),5000);
+ assert.throws(()=>i.createVetProduct(s0,o,f,{...boxed,capacity:'0'}),/Contenance/);
+ assert.throws(()=>i.createVetProduct(s0,o,f,{...boxed,count:'1,5'}),/nombre entier/);
+ assert.throws(()=>i.createVetProduct({...s0,session:'unknown'},o,f,boxed),/droit/);
+});

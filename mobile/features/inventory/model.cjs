@@ -1,5 +1,5 @@
 'use strict';
-const a=require('../access/model.cjs');
+const a=require('../access/model.cjs'), vet=require('./conditionnement.cjs');
 const kinds=Object.freeze({feed:'Magasin',vet:'Pharmacie'});
 const units=Object.freeze({feed:['sac'],vet:['flacon','boîte','sachet','dose','ml','g','unité']});
 const blank=()=>({items:[],movements:[]});
@@ -80,6 +80,55 @@ function addItem(state,orgId,farmId,kind,input){
   return {...data,items:[...data.items,{id,name,unit,archived:false,prices:[]}]};
  });
 }
+// Product, dated package price and optional initial stock are committed together.
+function createVetProduct(state,orgId,farmId,input){
+ const {packaging,count,milli}=vet.purchase(input);
+ const id=identifier(input.id),name=clean(input.name,2,90,'Indiquez le nom du produit.');
+ const amount=String(input.amount??'').trim()===''?null:fcfa(input.amount);
+ check(amount===null||Number.isSafeInteger(amount*count),'Le montant total de l’achat est trop élevé.');
+ const effectiveDate=amount===null?null:date(input.effectiveDate);
+ const boughtOn=count?movementDate(input.boughtOn):null;
+ return change(state,orgId,farmId,'vet',data=>{
+  check(!data.items.some(x=>x.id===id||nameKey(x.name)===nameKey(name)),'Ce produit existe déjà dans cette ferme. Vérifiez aussi les archives.');
+  const recordedAt=new Date().toISOString(),author=state.session;
+  const prices=amount===null?[]:[{id,effectiveDate,amount,packaging,author,recordedAt}];
+  const movements=count?[...data.movements,{id,itemId:id,date:boughtOn,deltaMilli:milli,reason:'Achat initial',
+   purchase:{count,packaging,amount},author,recordedAt}]:data.movements;
+  return {...data,items:[...data.items,{id,name,unit:packaging.measure,packaging,archived:false,prices}],movements};
+ });
+}
+function editVetProduct(state,orgId,farmId,itemId,input){
+ const name=clean(input.name,2,90,'Indiquez le nom du produit.');
+ const packaging=input.keepLegacy?null:vet.pack(input);
+ return change(state,orgId,farmId,'vet',data=>{
+  const item=itemOf(data,itemId);
+  check(!item.archived,'Réactivez ce produit avant de le modifier.');
+  check(!data.items.some(x=>x.id!==itemId&&nameKey(x.name)===nameKey(name)),'Ce nom existe déjà dans cette ferme.');
+  if(input.keepLegacy)check(!item.packaging,'Indiquez la contenance du produit.');
+  const unit=packaging?.measure??item.unit;
+  if(unit!==item.unit){
+   const farm=moduleContext(state,orgId,farmId,'vet').farm;
+   const used=farm.bands.some(b=>[...Object.values(b.reports??{}),...Object.values(b.reportDrafts??{})]
+    .some(r=>r.products?.some(x=>x.catalogId===itemId)));
+   check(!used&&!timeline(data,itemId).length,'L’unité de ce produit est déjà utilisée dans le stock ou les rapports. Créez un autre produit pour changer d’unité.');
+  }
+  const effectiveDate=date(input.effectiveDate);
+  const prior=priceAt(item,effectiveDate);
+  const changed=JSON.stringify(item.packaging??null)!==JSON.stringify(packaging);
+  // Only carry forward a package price when the purchase unit remains the same kind.
+  const prices=changed&&packaging&&prior?.packaging?.type===packaging.type&&prior.packaging.measure===packaging.measure
+   ? [...item.prices,{id:identifier(input.id),effectiveDate,amount:prior.amount,packaging,author:state.session,recordedAt:new Date().toISOString()}]
+   : item.prices;
+  return {...data,items:data.items.map(x=>x.id===itemId?{...x,name,unit,...(unit!==item.unit?{legacyUnit:item.legacyUnit??item.unit}:{}),...(packaging?{packaging}:{}),prices}:x)};
+ });
+}
+function applicableVetPrice(item,day){
+ const price=priceAt(item,day);
+ if(!price)return null;
+ if(price.packaging)return price.packaging.measure===item.unit?price:null;
+ // Legacy prices are for the original usage unit, never re-interpret as a package.
+ return item.unit===(price.unit??item.legacyUnit??item.unit)?price:null;
+}
 function itemOf(data,id){const item=data.items.find(i=>i.id===id);check(item,'Article introuvable dans cette ferme.');return item;}
 function priceAt(item,day){
  const when=date(day);
@@ -91,7 +140,7 @@ function setPrice(state,orgId,farmId,kind,itemId,input){
   const item=itemOf(data,itemId);check(!item.archived,'Réactivez cet article avant de changer son prix.');
   const prior=item.prices.find(x=>x.id===id);
   if(prior){check(prior.effectiveDate===effectiveDate&&prior.amount===amount,'Cette saisie a déjà été utilisée.');return data;}
-  const entry={id,effectiveDate,amount,author:state.session,recordedAt:new Date().toISOString()};
+  const entry={id,effectiveDate,amount,...(kind==='vet'?(item.packaging?{packaging:item.packaging}:{unit:item.unit}):{}),author:state.session,recordedAt:new Date().toISOString()};
   return {...data,items:data.items.map(x=>x.id===item.id?{...x,prices:[...x.prices,entry]}:x)};
  });
 }
@@ -157,7 +206,7 @@ function reconcileReports(data,bandId,entries,author,kind){
   for(const row of lines){
    if(!row.catalogId)continue;
    const item=data.items.find(x=>x.id===row.catalogId);
-   if(!item||item.unit!==row.unit||(kind==='vet'&&item.name!==row.name))continue;
+   if(!item||item.unit!==row.unit)continue;
    let qty;try{qty=quantityMilli(row.quantity);}catch{continue;}
    wanted.set(item.id,(wanted.get(item.id)??0)+qty);
   }
@@ -189,4 +238,4 @@ function reconcileReports(data,bandId,entries,author,kind){
  }
  return accepted.length?{...data,movements:[...data.movements,...accepted]}:data;
 }
-module.exports={reconcileReports,kinds,units,enabled,isOwner,canRead,canEdit,list,setModuleEnabled,addItem,priceAt,setPrice,timeline,availableMilli,recordMovement,reverseMovement,setArchived};
+module.exports={reconcileReports,kinds,units,enabled,isOwner,canRead,canEdit,list,setModuleEnabled,addItem,createVetProduct,editVetProduct,applicableVetPrice,priceAt,setPrice,timeline,availableMilli,recordMovement,reverseMovement,setArchived};
