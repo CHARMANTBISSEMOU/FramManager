@@ -1,5 +1,6 @@
 import React,{useRef,useState} from 'react';
-import {Image,Pressable,Text,View} from 'react-native';
+import {Image,Pressable,View} from 'react-native';
+import {Text} from '../layout/AppText';
 import * as Picker from 'expo-image-picker';
 import {File,Paths} from 'expo-file-system';
 import {Action,Tile,Intro,Section,Field,ui,colors} from '../access/chrome';
@@ -53,7 +54,8 @@ export default function Reports({state,route,go,back,commit}){
   const target=addingVet;
   try{
    await commit(s=>{
-    const next=stock.createVetProduct(s,route.orgId,route.farmId,{...vetForm,id,effectiveDate:entryDate,boughtOn:today});
+    const hasPurchase=stock.initialVetDetails(vetForm).receipt!==null;
+    const next=stock.createVetProduct(s,route.orgId,route.farmId,{...vetForm,id,effectiveDate:hasPurchase?today:entryDate,boughtOn:today});
     item=stock.list(next,route.orgId,route.farmId,'vet').items.find(x=>x.id===id);
     return next;
    });
@@ -144,6 +146,7 @@ export default function Reports({state,route,go,back,commit}){
        {canAddVet&&addingVet!==row.id&&<Action compact mode="quiet" label="Créer dans la pharmacie" onPress={()=>{setAddingVet(row.id);setVetForm({...vet.blankForm,name:row.name});}}/>}
        {canAddVet&&addingVet===row.id&&<View style={ui.box}>
         <VetProductFields value={vetForm} onChange={setVetForm}/>
+        {entryDate<today&&<Text style={ui.muted}>Un achat saisi ici est daté d’aujourd’hui. Pour ce rapport antérieur, renseignez le prix historique de la consommation si nécessaire.</Text>}
         <Action compact label="Créer et utiliser" disabled={vetBusy} onPress={addVet}/>
         <Action compact mode="quiet" label="Annuler" disabled={vetBusy} onPress={()=>setAddingVet(null)}/>
        </View>}

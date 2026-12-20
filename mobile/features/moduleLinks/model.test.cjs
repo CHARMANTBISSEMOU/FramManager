@@ -1,0 +1,60 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const m=require('./model.cjs'), a=require('../access/model.cjs');
+const {createLocalState}=require('../storage/local-state.cjs');
+const at='2026-12-20T10:00:00Z';
+const as=(s,session)=>({...s,session});
+function sample(){
+ let s=a.createCompany(as(a.initialState(),'alice'),{id:'src',name:'Source'});
+ s=a.createFarm(s,'src',{id:'a',name:'Ferme A'});
+ s=a.createCompany(as(s,'bob'),{id:'dst',name:'Destination',published:true,description:'Entreprise publique'});
+ s=a.createFarm(s,'dst',{id:'b',name:'Ferme B'});
+ s=a.createFarm(s,'dst',{id:'c',name:'Ferme C'});
+ s={...s,organisations:s.organisations.map(o=>({...o,stockModules:{vet:true},members:[...o.members,...(o.id==='dst'?[{id:'alice',active:true,role:'manager',farms:['b'],bands:[]}]:[])]}))};
+ return {...as(s,'alice'),feedStores:[{id:'store',owner:'alice'},{id:'second',owner:'alice'}]};
+}
+const feed={id:'r1',kind:'feed',source:{storeId:'store'},target:{orgId:'dst',farmId:'b'},at};
+test('alerte privée, décisions ciblées et plusieurs liaisons sans écrasement',()=>{
+ const s=sample(), pending=m.request(s,feed);
+ assert.equal(m.inbox(pending).length,0);
+ assert.equal(m.inbox(as(pending,'else')).length,0);
+ assert.equal(m.inbox(as(pending,'bob')).length,1);
+ assert.throws(()=>m.decide(pending,'r1','accepted',at),/PDG/);
+ const next=m.decide(as(pending,'bob'),'r1','accepted',at);
+ assert.equal(m.inbox(next).length,0);
+ assert.equal(m.approved(next,feed.target).length,1);
+ assert.equal(m.approved(next,{orgId:'dst'}).length,0);
+ assert.equal(m.approved(next,{orgId:'dst',farmId:'c'}).length,0);
+ const double=m.request(as(next,'alice'),{...feed,id:'r2',source:{storeId:'second'}});
+ const both=m.decide(as(double,'bob'),'r2','accepted',at);
+ assert.equal(m.approved(both,feed.target).length,2);
+ assert.equal(both.feedStores,s.feedStores);
+ assert.equal(both.organisations,s.organisations);
+ assert.throws(()=>m.request(as(both,'alice'),{...feed,id:'r3'}),/déjà/);
+});
+test('refus, annulation et protection des pharmacies source et destination',()=>{
+ const s=sample(), v={...feed,kind:'vet',source:{orgId:'src',farmId:'a'}};
+ assert.throws(()=>m.request(as(s,'bob'),v),/Pharmacie/);
+ assert.throws(()=>m.request(s,{...v,target:{orgId:'dst',farmId:'c'}}),/Destination/);
+ const pending=m.request(s,v);
+ assert.throws(()=>m.cancel(as(pending,'bob'),'r1',at),/émetteur/);
+ const refused=m.decide(as(pending,'bob'),'r1','refused',at);
+ assert.equal(m.approved(refused,v.target,'vet').length,0);
+ const retry=m.request(as(refused,'alice'),{...v,id:'r2'});
+ const cancelled=m.cancel(retry,'r2',at);
+ assert.equal(m.outbox(cancelled).at(-1).status,'cancelled');
+ assert.throws(()=>m.decide(as(cancelled,'bob'),'r2','accepted',at),/Demande/);
+ const allowed=m.decide(as(pending,'bob'),'r1','accepted',at);
+ assert.equal(m.approved(allowed,v.target,'vet').length,1);
+ assert.equal(m.approved(as(allowed,'alice'),v.target,'vet').length,0);
+});
+test('une demande et sa décision survivent au rechargement local',async()=>{
+ let raw=JSON.stringify(sample());
+ const storage={getItem:async()=>raw,setItem:async(_,value)=>{raw=value;}};
+ const first=createLocalState(storage); await first.load();
+ await first.commit(s=>m.request(as(s,'alice'),feed));
+ await first.commit(s=>m.decide(as(s,'bob'),'r1','accepted',at));
+ const loaded=await createLocalState(storage).load();
+ assert.equal(m.approved(as(loaded,'bob'),feed.target).length,1);
+});

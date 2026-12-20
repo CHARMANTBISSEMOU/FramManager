@@ -1,5 +1,6 @@
 import React,{useRef,useState} from 'react';
-import {Alert,Text,View} from 'react-native';
+import {Alert,View} from 'react-native';
+import {Text} from '../layout/AppText';
 import * as Updates from 'expo-updates';
 import {Action,colors,ui} from '../access/chrome';
 const {createRestart,needsConfirmation}=require('./restart.cjs');

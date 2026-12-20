@@ -1,0 +1,8 @@
+# Prévision alimentaire hors comptabilité
+Routes : `feed-forecast`, `feed-forecast-batch` et `feed-forecast-band`. L’entrée transmet `storeId`; `orgId` et `farmId` sont des filtres facultatifs pour les références. Le Magasin appartient à la session et les références sont les bandes archivées dont la session peut lire les rapports. Aucun appel à `commit` et aucune écriture de stock ou de charges.
+
+Pour la fabrication, chaque ingrédient est ramené à 50 kg avec les proportions de la recette du stade sélectionné. Les achats/inventaires lisibles au jour choisi sont rapprochés par identifiant ou, faute de lien, par nom unique normalisé. Conversion du kilogramme ou du conditionnement de recette pour sacs/unités ; une quantité de volume reste non renseignée faute de conversion sûre. Le montant du dernier tarif applicable de cette formule est utilisé si son conditionnement correspond. Une valeur inconnue n’est pas zéro.
+
+Pour une prévision de bande, l’utilisateur choisit exactement trois ou quatre bandes terminées comparables. Pour chaque âge, on divise la consommation de chaque bande par son effectif initial, on prend la moyenne des bandes, puis on applique le nouvel effectif. La période s’arrête au dernier jour continu renseigné dans toutes les bandes : les absences ne sont jamais imputées à zéro, les vrais zéros sont conservés. Le stade est celui de la formule choisie à l’âge calculé.
+
+Le PDF reprend le calcul affiché et ses sources. Les tests métier s’exécutent avec `node --test mobile/features/feedForecast/model.test.cjs`. Ils ne remplacent pas la vérification du partage PDF sur un appareil Android.

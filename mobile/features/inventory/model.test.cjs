@@ -85,3 +85,57 @@ test('désactivation réversible, accès limité à la ferme et lecture seule r�
  s=enable(JSON.parse(JSON.stringify(s)));
  assert.equal(m.availableMilli(list(s),'item'),1000);
 });
+test('achat en kg ou contenants : conversion, prix réciproques et incohérences détectées',()=>{
+ const direct=m.purchaseDetails('g',{quantity:'1,5',measure:'kg',total:'2250'});
+ assert.equal(direct.milli,1500000);assert.equal(direct.rate,1500);
+ const packed=m.purchaseDetails('g',{quantity:'1,5',measure:'kg',count:'3',capacity:'500',capacityUnit:'g',unitPrice:'750'});
+ assert.equal(packed.milli,1500000);assert.equal(packed.amountTotal,2250);
+ assert.throws(()=>m.purchaseDetails('g',{quantity:'2',measure:'kg',count:'3',capacity:'500',capacityUnit:'g',total:'2250'}),/quantité directe/);
+ assert.throws(()=>m.purchaseDetails('ml',{quantity:'1',measure:'kg',total:'1'}),/incompatible/);
+ assert.throws(()=>m.purchaseDetails('ml',{quantity:'200',measure:'ml',unitPrice:'0,5',total:'101'}),/prix unitaire/);
+ assert.equal(m.purchaseDetails('ml',{quantity:'200',measure:'ml',unitPrice:'0,5'}).amountTotal,100);
+});
+test('achats, comptages zéro et photo sont isolés et ne remplacent jamais le prix historique',()=>{
+ let s=enable(fixture(),'vet');
+ s=m.createVetProduct(s,oid,ahead,{id:'vet',name:'Article V',type:'flacon',measure:'ml',capacity:'250',amount:'500',effectiveDate:'2024-01-02'});
+ const args={id:'buy',date:'2024-01-03',quantity:'100',measure:'ml',total:'1000'};
+ s=m.vetPurchase(s,oid,ahead,'vet',args);
+ assert.equal(m.vetPurchase(s,oid,ahead,'vet',args),s);
+ assert.equal(m.applicableVetPrice(list(s,ahead,'vet').items[0],'2024-01-03').amount,500);
+ const count={id:'count-zero',date:'2024-01-04',quantity:'0',reason:'Inventaire physique'};
+ s=m.vetCount(s,oid,ahead,'vet',count);
+ assert.equal(m.availableMilli(list(s,ahead,'vet'),'vet'),0);
+ assert.equal(m.vetCount(s,oid,ahead,'vet',count),s);
+ assert.equal(list(s,ahead,'vet').movements[1].countedMilli,0);
+ assert.throws(()=>m.vetPurchase({...s,session:'visiteur'},oid,ahead,'vet',args),/droit/);
+ assert.throws(()=>m.vetPhoto(s,oid,ahead,'vet','https://example.org/x.jpg'),/locale/);
+ s=m.vetPhoto(s,oid,ahead,'vet','file:///sandbox/farem-produit-a-b.jpg');
+ assert.ok(list(s,ahead,'vet').items[0].photo);
+ assert.equal(list(m.vetPhoto(s,oid,ahead,'vet',null),ahead,'vet').items[0].photo,null);
+});
+test('création catalogue en vrac sans achat, achat initial kg et comparaison des deux saisies',()=>{
+ let s=enable(fixture(),'vet');
+ s=m.createVetProduct(s,oid,ahead,{id:'bulk',name:'Vrac A',purchaseMode:'bulk',measure:'kg'});
+ let item=list(s,ahead,'vet').items[0];
+ assert.equal(item.unit,'g');assert.equal(item.packaging,undefined);assert.equal(item.prices.length,0);assert.equal(list(s,ahead,'vet').movements.length,0);
+ s=m.createVetProduct(s,oid,ahead,{id:'buy-bulk',name:'Vrac B',purchaseMode:'bulk',measure:'kg',quantity:'1,5',total:'2250',effectiveDate:'2024-01-03',boughtOn:'2024-01-03'});
+ item=list(s,ahead,'vet').items[1];assert.equal(item.prices[0].amount,1.5);
+ assert.equal(m.availableMilli(list(s,ahead,'vet'),item.id),1500000);
+ const packed={id:'packed',name:'Lots',type:'boîte',purchaseMode:'package',measure:'kg',count:'2',capacity:'0,5',unitPrice:'750',effectiveDate:'2024-01-03',boughtOn:'2024-01-03'};
+ assert.throws(()=>m.createVetProduct(s,oid,ahead,{...packed,quantity:'1,5'}),/quantité directe/);
+ s=m.createVetProduct(s,oid,ahead,{...packed,quantity:'1'});
+ const last=list(s,ahead,'vet').items.at(-1);assert.equal(last.packaging.capacity,500);
+ assert.equal(last.prices[0].amount,750);assert.equal(list(s,ahead,'vet').movements.at(-1).receipt.amountTotal,1500);
+ const noPrice=m.initialVetDetails({purchaseMode:'bulk',measure:'ml',quantity:'50'});
+ assert.equal(noPrice.receipt.amountTotal,null);assert.equal(noPrice.price,null);
+});
+test('le prix du dernier achat pour devis ignore les achats futurs, sans tarif ou rectifiés et conserve le bon conditionnement',()=>{
+ let s=enable(fixture(),'vet');
+ s=m.createVetProduct(s,oid,ahead,{id:'ref',name:'Référence',type:'flacon',measure:'ml',capacity:'250',count:'2',amount:'1000',effectiveDate:'2024-01-02',boughtOn:'2024-01-02'});
+ const quote=(state,dt)=>{const d=list(state,ahead,'vet');return m.latestVetPurchasePrice(d,d.items[0],dt);};
+ assert.equal(quote(s,'2024-01-01'),null);assert.equal(quote(s,'2024-01-02').packaging.capacity,250);
+ s=m.vetPurchase(s,oid,ahead,'ref',{id:'later',date:'2024-01-03',count:'3',capacity:'100',capacityUnit:'ml',total:'1800'});
+ assert.equal(quote(s,'2024-01-03').amount,600);assert.equal(quote(s,'2024-01-03').packaging.capacity,100);
+ s=m.reverseMovement(s,oid,ahead,'vet','later',{id:'reversed',date:'2024-01-04',reason:'Achat annulé'});
+ assert.equal(quote(s,'2024-01-03').amount,600);assert.equal(quote(s,'2024-01-04').amount,1000);
+});

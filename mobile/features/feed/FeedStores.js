@@ -1,5 +1,6 @@
 import React,{useState} from 'react';
-import {Text,View} from 'react-native';
+import { View } from 'react-native';
+import { Text } from '../layout/AppText';
 import {Action,Field,Intro,Section,Tile,ui} from '../access/chrome';
 import {Choice} from '../PeriodFields';
 import RecipeScreens from './RecipeScreens';
@@ -29,6 +30,7 @@ export default function FeedStores({state,route,go,back,commit}){
   if(!a.canBand(org,state.session,farm,band)||!a.can(org,state.session,'band.manage')||band.archived)return <Intro title="Modification non autorisée"/>;
   const choice=collection.find(x=>x.name===storeName),selected=choice?.formulas.find(x=>x.name===formulaName&&!x.recipe);
   return <><Intro title="Associer un Magasin" kicker={band.name} caption="Pour une nouvelle formule par âge, utilisez Mettre à jour les prix dans le Magasin."/>
+    <Tile title="Tarifs des magasins liés" detail="Choisir un tarif approuvé pour cette bande" onPress={()=>go({...route,name:'module-links-available',kind:'feed'})}/>
     <Choice label="Magasin" value={storeName} items={collection.map(x=>x.name)} onChange={v=>{setStoreName(v);setFormulaName('');}} emptyLabel="Aucun magasin. Créez-le depuis la page Modules."/>
     <Choice label="Formule ou tarif au sac" value={formulaName} items={choice?.formulas.filter(x=>!x.recipe).map(x=>x.name)??[]} onChange={setFormulaName}/>
     <Field label="Début (AAAA-MM-JJ)" value={when} onChangeText={setWhen} maxLength={10}/>
@@ -49,6 +51,12 @@ export default function FeedStores({state,route,go,back,commit}){
  if(!store)return <Intro title="Magasin indisponible"/>;
  if(route.name==='feed-store'){
   return <><Intro title={store.name} caption="Formules alimentaires et tarifs pour les bandes sélectionnées, sans stock obligatoire."/>
+   <Tile title="Lier le magasin" detail="À une ferme ou une entreprise" onPress={()=>go({name:'module-link-create',kind:'feed',storeId:store.id})}/>
+   <Section>Achats et stocks</Section>
+   <Tile title="Nouvel achat" detail="Quantités, prix total ou prix unitaire" onPress={()=>go({name:'store-ops-buy',storeId:store.id})}/>
+   <Tile title="Faire un inventaire" detail="Compter le stock existant sans créer un achat" onPress={()=>go({name:'store-ops-count',storeId:store.id})}/>
+   <Tile title="Historique des stocks" detail="Achats et inventaires" onPress={()=>go({name:'store-ops-history',storeId:store.id})}/>
+   <Tile title="Estimer les besoins" detail="Composer des sacs ou préparer une bande" onPress={()=>go({name:'feed-forecast-home',storeId:store.id})}/>
    <Section>Formules alimentaires</Section>
    <Action label="Nouvelle formule alimentaire" onPress={()=>nav('feed-recipe-edit',store.id)}/>
    <Action mode="outline" label="Modifier une formule" onPress={()=>nav('feed-recipe-list',store.id)}/>

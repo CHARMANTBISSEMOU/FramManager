@@ -1,5 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {AppState,Platform,Text,View} from 'react-native';
+import { AppState, Platform, View } from 'react-native';
+import { Text } from '../layout/AppText';
 import {requireOptionalNativeModule} from 'expo';
 import {Action,ui} from '../access/chrome';
 

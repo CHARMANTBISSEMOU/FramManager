@@ -1,5 +1,6 @@
 import React,{useState} from 'react';
-import {Text,View} from 'react-native';
+import { View } from 'react-native';
+import { Text } from '../layout/AppText';
 import {Action,Field,Tile,ui} from '../access/chrome';
 const a=require('./assistant.cjs');
 const messages={

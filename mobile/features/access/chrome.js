@@ -1,5 +1,6 @@
 import React from 'react';
-import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Switch, View } from 'react-native';
+import { Text, TextInput } from '../layout/AppText';
 import {useSpotlight,spotlightStyle} from '../extensions/Spotlight';
 export const colors={navy:'#15364D',ink:'#172B3B',quiet:'#4A5D6A',base:'#F6F5F0',white:'#FFFFFF',line:'#E3E6E8',soft:'#E9F0F5',green:'#205B41',red:'#8F3C32'};
 export function Action({label,onPress,mode='primary',compact=false,disabled=false}) {

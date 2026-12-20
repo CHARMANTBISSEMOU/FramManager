@@ -1,5 +1,6 @@
 import React,{useState} from 'react';
-import {Pressable,Text,View} from 'react-native';
+import { Pressable, View } from 'react-native';
+import { Text } from './layout/AppText';
 import {Action,Field,Tile,ui,colors} from './access/chrome';
 const m=require('./reports/model.cjs');
 const fr=(d,options={dateStyle:'long'})=>new Intl.DateTimeFormat('fr-FR',{...options,timeZone:'UTC'}).format(new Date(m.stamp(d)));

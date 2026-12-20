@@ -1,5 +1,6 @@
 import React, {useState} from 'react';
-import {Alert,Image,Text,View} from 'react-native';
+import { Alert, Image, Pressable, View } from 'react-native';
+import { Text } from '../layout/AppText';
 import * as Clipboard from 'expo-clipboard';
 import * as Picker from 'expo-image-picker';
 import {File,Paths} from 'expo-file-system';
@@ -7,6 +8,7 @@ import {Action,Tile,Intro,Section,Field,Toggle,ui,colors} from './chrome';
 const m=require('./model.cjs');
 const stock=require('../inventory/model.cjs');
 const profiles=require('./local-profile.cjs');
+const textSize=require('../layout/text-size.cjs');
 const {effectiveAmount}=require('../bandSettings/model.cjs');
 const {totalCharges,journal}=require('../reports/model.cjs');
 const balance=b=>effectiveAmount(b,'sales')-totalCharges(b);
@@ -58,6 +60,19 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
  }
  if(name==='settings')return <>
    <Intro title="Paramètres" caption="Gérez votre accès et vérifiez l’état de l’application."/>
+   <Section>Affichage</Section>
+   <Text style={ui.muted}>Choisissez la taille du texte. Le réglage d’accessibilité du téléphone continue de s’appliquer.</Text>
+   <View accessibilityRole="radiogroup" style={ui.box}>
+    {textSize.levels.map(option=>{
+     const active=option.id===textSize.levelOf(state).id;
+     return <Pressable key={option.id} accessibilityRole="radio" accessibilityLabel={option.label}
+      accessibilityState={{checked:active}} onPress={()=>run(s=>textSize.selectLevel(s,option.id))}
+      style={({pressed})=>[ui.row,{minHeight:44,paddingHorizontal:8,backgroundColor:active||pressed?colors.soft:colors.white,borderRadius:8}]}>
+      <Text accessibilityElementsHidden importantForAccessibility="no" style={ui.tileTitle}>{active?'◉':'○'}</Text><Text style={ui.tileTitle}>{option.label}</Text>
+     </Pressable>;
+    })}
+   </View>
+   {Err}
    <Section>Données et mise à jour</Section>
    <Tile title="Stockage sur cet appareil" detail="La synchronisation en ligne n’est pas encore configurée."/>
    <Tile title="Mise à jour de l’application" detail="Vérifiée au démarrage, sans bloquer l’ouverture."/>
@@ -123,8 +138,10 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
    return <><Intro title={o.name} kicker="Entreprise"/>{o.photo&&avatar(o.photo)}
     {o.owner===state.session&&<View style={ui.row}><Action compact mode="outline" label={o.photo?'Changer la photo de profil':'Ajouter une photo de profil'} onPress={companyPhoto}/>{o.photo&&<Action compact mode="quiet" label="Retirer la photo" onPress={()=>run(s=>m.updateCompanyPhoto(s,orgId,null))}/>}</View>}{Err}
     {allowed('company.invite')&&<Tile title="Invitations" detail="Codes d’invitation par rôle" onPress={()=>orgTarget('company-invitations')}/>}
+    <Tile title="Chat de l’entreprise" detail="Messages et documents" onPress={()=>orgTarget('company-chat')}/>
     {allowed('company.evolution')&&<Tile title="Évolution" detail="Bandes, bénéfices et droits d’accès" tint onPress={()=>orgTarget('company-evolution')}/>}
     {stock.isOwner(o,state.session)&&<Tile title="Modules" detail="Activer le Magasin ou la Pharmacie" onPress={()=>orgTarget('company-modules')}/>}
+    {o.owner===state.session&&<Tile title="Demandes de liaison" detail="Magasins et pharmacies" onPress={()=>go({name:'module-links'})}/>}
     <Section>Fermes accessibles</Section>
     {farms.length?farms.map(x=>{const n=m.activeBands(x).filter(y=>m.canBand(o,state.session,x,y)).length;return <Tile key={x.id} title={x.name} detail={n+' bande'+(n===1?'':'s')+' en cours'} onPress={()=>orgTarget('farm',{farmId:x.id})}/>;}):<Text style={ui.muted}>Aucune ferme accessible.</Text>}
     <View style={ui.cluster}>{allowed('farm.create')&&<Action label={o.farms.length?'＋ Créer une ferme':'Créer ma première ferme'} onPress={()=>orgTarget('create-farm')}/>}<Action label="Rejoindre une ferme" mode="outline" onPress={()=>orgTarget('join-farm')}/></View>
@@ -133,7 +150,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
  if(name==='company-modules'){
    if(!stock.isOwner(o,state.session))return <Intro title="Modules indisponibles"/>;
    return <><Intro title="Modules" kicker={o.name} caption="Le Magasin des formules est indépendant. Le suivi des stocks de ferme est facultatif."/>
-    <Tile title="Magasins et formules alimentaires" detail="Recettes et prix du sac, sans stock obligatoire" onPress={()=>go({name:'feed-stores'})}/>
+    <Tile title="Ouvrir le Magasin" detail="Les formules se gèrent dans le Magasin" onPress={()=>go({name:'module-hub',kind:'feed'})}/>
     {Object.entries(stock.kinds).map(([kind,title])=><Toggle key={kind} title={kind==='feed'?'Suivre le stock d’aliments':title} value={stock.enabled(o,kind)} detail={kind==='feed'?'Ne change ni les tarifs associés aux bandes ni les données conservées.':'Les données sont conservées si vous désactivez ce module.'} onChange={v=>run(s=>stock.setModuleEnabled(s,orgId,kind,v))}/>)}
    {Err}</>;
  }
@@ -207,7 +224,9 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
     {!archived&&<Section>Bandes en cours</Section>}
     {list.length?list.map(x=><Tile key={x.id} title={x.name} detail={archived?'Bande terminée':'Jour '+x.day+' · '+x.type} onPress={()=>orgTarget('band',{bandId:x.id})}/>):<Text style={ui.muted}>{archived?'Aucune bande archivée.':'Aucune bande en cours accessible.'}</Text>}
     {!archived&&<><View style={ui.cluster}>{allowed('band.create')&&<Action label="＋ Nouvelle bande" onPress={()=>orgTarget('create-band')}/>}</View><View style={ui.cluster}>
-    {Object.entries(stock.kinds).filter(([kind])=>stock.canRead(state,orgId,farmId,kind)).map(([kind,title])=><Tile key={kind} title={title} detail="Catalogue, prix et mouvements de cette ferme" onPress={()=>orgTarget('inventory-list',{kind})}/>)}
+    <Tile title="Ouvrir le Magasin" detail="Formules et achats dans le module séparé" onPress={()=>go({name:'module-hub',kind:'feed'})}/>
+    {stock.canRead(state,orgId,farmId,'vet')&&<Tile title="Ouvrir la Pharmacie" detail="Raccourci vers le module séparé" onPress={()=>orgTarget('module-hub',{kind:'vet'})}/>}
+    <Tile title="Modules liés" detail="Consulter les liaisons approuvées pour cette ferme" onPress={()=>orgTarget('module-links-available')}/>
     <Tile title="Archives" detail="Consulter les bandes terminées" onPress={()=>orgTarget('archives')}/>
     {allowed('farm.access')&&<Tile title="Accès à la ferme" detail="Personnes autorisées et retrait d’accès" onPress={()=>orgTarget('farm-access')}/>}
     {allowed('farm.settings')&&<Tile title="Paramètres de la ferme" detail="Nom, listes de saisie et préférences" onPress={()=>orgTarget('farm-settings')}/>}</View></>}

@@ -1,6 +1,9 @@
 import React,{useRef,useState} from 'react';
-import {Alert,Text,View} from 'react-native';
+import {Alert,Image,View} from 'react-native';
+import {Text} from '../layout/AppText';
 import {Action,Tile,Intro,Field,Section,ui} from '../access/chrome';
+import * as Picker from 'expo-image-picker';
+import { File,Paths } from 'expo-file-system';
 import VetProductFields,{measureName,priceFormat} from './VetProductFields';
 const vet=require('./conditionnement.cjs');
 const stock=require('./model.cjs');
@@ -16,6 +19,7 @@ export default function Inventory({state,route,go,back,commit}){
  const [search,setSearch]=useState(''),[archived,toggleArchived]=useState(false);
  const [article,setArticle]=useState(''),[date,setDate]=useState(day);
  const [quantity,setQuantity]=useState(''),[amount,setAmount]=useState(''),[reason,setReason]=useState('');
+ const [purchase,setPurchase]=useState({quantity:'',measure:'',count:'',capacity:'',capacityUnit:'',total:'',unitPrice:''});
  const [error,showError]=useState(''),[busy,setBusy]=useState(false);
  const actionId=useRef(makeId()),pending=useRef(false);
  const data=stock.canRead(state,orgId,farmId,kind)?stock.list(state,orgId,farmId,kind):null;
@@ -49,6 +53,10 @@ export default function Inventory({state,route,go,back,commit}){
   const selected=data.items.filter(i=>i.archived===archived&&i.name.toLocaleLowerCase('fr').includes(search.trim().toLocaleLowerCase('fr')));
   return <><Intro title={moduleTitle} kicker={farm.name} caption={kind==='feed'?'Aliments, prix et stock de cette ferme.':'Produits vétérinaires, prix et stock de cette ferme.'}/>
    {canWrite&&!archived&&<Action label={'Ajouter un '+noun} onPress={()=>goTo('inventory-add')}/>}
+   {kind==='vet'&&!archived&&<>
+    {canWrite&&<Tile title="Lier la pharmacie" detail="Demander l’accord du PDG de l’entreprise destinataire" onPress={()=>goTo('module-link-create')}/>}
+    <Tile title="Prévision pour une bande" detail="Besoins, stock disponible et devis PDF" onPress={()=>goTo('vet-forecast-home')}/>
+   </>}
    <Field label="Rechercher" value={search} onChangeText={setSearch} placeholder={'Nom de l’'+(kind==='feed'?'aliment':'article')}/>
    <View style={ui.row}><Action compact mode={archived?'outline':'primary'} label="En service" onPress={()=>toggleArchived(false)}/><Action compact mode={archived?'primary':'outline'} label="Archivés" onPress={()=>toggleArchived(true)}/></View>
    {selected.length?selected.map(i=><Tile key={i.id} title={i.name} detail={n.format(stock.availableMilli(data,i.id)/1000)+' '+i.unit+' en stock · '+priceLabel(i)} onPress={()=>goTo('inventory-item',{itemId:i.id})}/>):<Text style={ui.muted}>{search?'Aucun résultat.':archived?'Aucun article archivé.':'Aucun article enregistré dans cette ferme.'}</Text>}
@@ -72,16 +80,38 @@ export default function Inventory({state,route,go,back,commit}){
  if(name==='inventory-item'){
   const movements=stock.timeline(data,current.id).slice().reverse();
   const prices=current.prices.slice().reverse();
+  const choosePhoto=async()=>{
+   if(pending.current)return;
+   pending.current=true;setBusy(true);showError('');
+   try {
+    const result=await Picker.launchImageLibraryAsync({mediaTypes:['images'],quality:0.78});
+    if(result.canceled)return;
+    const asset=result.assets[0],src=new File(asset.uri), ext=asset.mimeType==='image/png'?'png':asset.mimeType==='image/webp'?'webp':'jpg';
+    const dst=new File(Paths.document,'farem-produit-'+makeId()+'.'+ext);
+    src.copy(dst);
+    try {await commit(s=>stock.vetPhoto(s,orgId,farmId,current.id,dst.uri));}
+    catch(e){dst.delete();throw e;}
+   } catch(e){showError(e.message);} finally {pending.current=false;setBusy(false);}
+  };
   const changeStatus=()=>save(s=>stock.setArchived(s,orgId,farmId,kind,current.id,!current.archived));
   return <><Intro title={current.name} kicker={caption} caption={current.archived?'Article archivé · historique conservé':undefined}/>
+   {current.photo&&<Image source={{uri:current.photo}} accessibilityLabel={'Photo de '+current.name} style={{width:'100%',height:180,borderRadius:14}} resizeMode="contain"/>}
    <Tile tint title={n.format(stock.availableMilli(data,current.id)/1000)+' '+current.unit+' en stock'} detail={[packageLabel(current.packaging),priceLabel(current)].filter(Boolean).join(' · ')}/>
    {canWrite&&!current.archived&&<><View style={ui.row}><Action compact label="Entrée de stock" onPress={()=>goTo('inventory-move',{subject:'in'})}/><Action compact mode="outline" label="Sortie de stock" onPress={()=>goTo('inventory-move',{subject:'out'})}/></View>
-    {kind==='vet'&&<Action mode="outline" label="Modifier le produit" onPress={()=>goTo('inventory-edit')}/>}
+    {kind==='vet'&&<>
+     {vet.measures.includes(current.unit)&&<Action mode="outline" label="Enregistrer un achat" onPress={()=>goTo('inventory-purchase')}/>}
+     <Action mode="outline" label="Compter le stock" onPress={()=>goTo('inventory-count')}/>
+     <Action mode="outline" label="Modifier le produit" onPress={()=>goTo('inventory-edit')}/>
+     <Action mode="outline" label={current.photo?'Remplacer la photo':'Ajouter une photo (facultatif)'} disabled={busy} onPress={choosePhoto}/>
+     {current.photo&&<Action mode="quiet" label="Retirer la photo" disabled={busy} onPress={()=>save(s=>stock.vetPhoto(s,orgId,farmId,current.id,null))}/>}
+    </>}
     <Action mode="outline" label="Mettre à jour le prix" onPress={()=>goTo('inventory-price')}/></>}
    <Section>Historique des mouvements</Section>
    {movements.length?movements.map(m=><View key={m.id} style={ui.box}>
-    <Text style={ui.tileTitle}>{m.deltaMilli>0?'+':'−'}{n.format(Math.abs(m.deltaMilli)/1000)} {current.unit}</Text>
+    <Text style={ui.tileTitle}>{m.deltaMilli>0?'+':m.deltaMilli<0?'−':''}{n.format(Math.abs(m.deltaMilli)/1000)} {current.unit}</Text>
     <Text style={ui.muted}>{m.date+' · '+(m.reverses?'Correction : ':'')+m.reason}</Text>
+    {m.countedMilli!=null&&<Text style={ui.muted}>Comptage physique : {n.format(m.countedMilli/1000)} {current.unit}</Text>}
+    {m.receipt&&<Text style={ui.muted}>{m.receipt.count!=null?m.receipt.count+' × '+m.receipt.capacity+' '+m.receipt.measure+' · ':''}{m.receipt.amountTotal==null?'Prix non renseigné':money(m.receipt.amountTotal)+' · '+money(m.receipt.rate)+' / '+m.receipt.rateUnit}</Text>}
     {m.purchase&&<Text style={ui.muted}>{m.purchase.count+' × '+packageLabel(m.purchase.packaging)+(m.purchase.amount==null?'':' · '+money(m.purchase.amount)+' par contenant')}</Text>}
     {canWrite&&!current.archived&&!m.reverses&&!m.source&&!movements.some(x=>x.reverses===m.id)&&<View style={{alignSelf:'flex-start'}}><Action compact label="Rectifier" mode="quiet" onPress={()=>goTo('inventory-reverse',{subject:m.id})}/></View>}
    </View>):<Text style={ui.muted}>Aucun mouvement enregistré.</Text>}
@@ -91,6 +121,32 @@ export default function Inventory({state,route,go,back,commit}){
   </>;
  }
  if(!canWrite||current.archived)return <Intro title="Modification non autorisée"/>;
+ if(name==='inventory-purchase'&&kind==='vet'){
+  if(!vet.measures.includes(current.unit))return <Intro title="Configurez d’abord le conditionnement en g ou ml"/>;
+  const form={...purchase,measure:purchase.measure||current.unit,capacityUnit:purchase.capacityUnit||current.unit};
+  const update=k=>v=>{setPurchase(x=>({...x,[k]:v}));showError('');};
+  const field=(k,label,keyboardType='decimal-pad')=><Field label={label} value={form[k]} onChangeText={update(k)} keyboardType={keyboardType}/>;
+  const units=k=><View style={ui.row}>{(current.unit==='g'?['g','kg']:['ml']).map(u=><Action key={u} compact label={u} mode={form[k]===u?'primary':'outline'} onPress={()=>update(k)(u)}/>)}</View>;
+  let summary=null,conflict=null;
+  try{summary=stock.purchaseDetails(current.unit,form);}catch(e){if(e.message.includes('ne correspond'))conflict=e.message;}
+  const containerMode=!!(form.count||form.capacity);
+  return <><Intro title="Enregistrer un achat" kicker={caption} caption={current.name}/>
+   <Section>Quantité directe</Section>{field('quantity','Quantité achetée')}{units('measure')}
+   <Section>Ou par contenants</Section>{field('count','Nombre de contenants','number-pad')}{field('capacity','Contenance par contenant')}{units('capacityUnit')}
+   {conflict&&!error&&<Text style={ui.error} accessibilityRole="alert">{conflict}</Text>}
+   <Section>Prix</Section>
+   {field('total','Prix total (FCFA)','number-pad')}{field('unitPrice','Prix unitaire (FCFA / '+(containerMode?'contenant':form.measure)+')')}
+   {summary&&<Tile tint title={n.format(summary.milli/1000)+' '+current.unit+' à ajouter'} detail={money(summary.amountTotal)+' au total · '+money(summary.rate)+' / '+summary.rateUnit}/>}
+   <Field label="Date d’achat (AAAA-MM-JJ)" value={date} onChangeText={setDate} maxLength={10}/>
+   {err}<Action label="Enregistrer l’achat" disabled={busy} onPress={()=>save(s=>stock.vetPurchase(s,orgId,farmId,current.id,{...form,id:actionId.current,date}),back)}/>
+  </>;
+ }
+ if(name==='inventory-count'&&kind==='vet')return <><Intro title="Compter le stock" kicker={caption} caption={current.name}/>
+  <Tile title={n.format(stock.availableMilli(data,current.id)/1000)+' '+current.unit+' dans le registre'} detail="Le comptage ajoute un ajustement au journal sans effacer les mouvements."/>
+  <Field label={'Quantité réellement trouvée ('+current.unit+')'} value={quantity} onChangeText={setQuantity} keyboardType="decimal-pad"/>
+  <Field label="Motif du comptage" value={reason} onChangeText={setReason} maxLength={140}/>
+  {err}<Action label="Valider le comptage" disabled={busy} onPress={()=>save(s=>stock.vetCount(s,orgId,farmId,current.id,{id:actionId.current,date:today,quantity,reason}),back)}/>
+ </>;
  if(name==='inventory-edit'&&kind==='vet')return <><Intro title="Modifier le produit" kicker={caption}
   caption="Une nouvelle contenance peut changer le prix par g ou ml dès aujourd’hui. Le stock et les rapports enregistrés ne sont pas modifiés."/>
   <VetProductFields value={vetForm} onChange={setVetForm} editing legacy={legacy} toggleLegacy={current.packaging?undefined:()=>setLegacy(!legacy)}/>

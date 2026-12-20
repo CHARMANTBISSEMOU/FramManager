@@ -2,7 +2,7 @@
 
 const packages = ['boîte', 'flacon', 'sachet', 'unité'];
 const measures = ['g', 'ml'];
-const blankForm = {name:'', type:'boîte', measure:'g', capacity:'', count:'', amount:''};
+const blankForm = {name:'', type:'boîte', measure:'g', capacity:'', count:'', amount:'', purchaseMode:'bulk',quantity:'',total:'',unitPrice:''};
 const decimal = (value, label) => {
  const s = String(value ?? '').trim().replace(',', '.');
  const n = Number(s);

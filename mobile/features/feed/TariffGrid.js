@@ -1,5 +1,6 @@
 import React,{useState} from 'react';
-import {Pressable,Text,useWindowDimensions,View} from 'react-native';
+import { Pressable, useWindowDimensions, View } from 'react-native';
+import { Text } from '../layout/AppText';
 import {colors,ui} from '../access/chrome';
 const {grid,GAP,tariffDate}=require('./tariff-grid.cjs');
 export default function TariffGrid({tariffs,onOpen}){

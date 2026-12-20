@@ -1,5 +1,6 @@
 import React,{useEffect,useState} from 'react';
-import {Text,View} from 'react-native';
+import { View } from 'react-native';
+import { Text } from '../layout/AppText';
 import * as Speech from 'expo-speech';
 import {Spotlight} from './Spotlight';
 import VoiceGuide from './VoiceGuide';

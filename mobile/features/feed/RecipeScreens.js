@@ -1,5 +1,6 @@
 import React,{useState} from 'react';
-import {Text,View} from 'react-native';
+import { View } from 'react-native';
+import { Text } from '../layout/AppText';
 import {Action,Field,Intro,Section,Tile,Toggle,ui} from '../access/chrome';
 import TariffGrid from './TariffGrid';
 const r=require('./recipes.cjs');

@@ -1,5 +1,6 @@
 import React,{forwardRef,useImperativeHandle,useRef,useState} from 'react';
-import {Alert,Image,Platform,Text,TextInput,View} from 'react-native';
+import { Alert, Image, Platform, View } from 'react-native';
+import { Text, TextInput } from '../layout/AppText';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import {StorageAccessFramework,EncodingType} from 'expo-file-system/legacy';
@@ -230,6 +231,11 @@ const Sales=forwardRef(function Sales({state,route,go,back,commit},ref){
     if(busyExport.current)return;
     busyExport.current=true;setExporting(true);setError('');setMessage('');
     try{
+       if(action==='chat'){
+        const file=await Print.printToFileAsync({html:pdf.documentHtml(doc),width:595,height:842});
+        nav('company-chat-pdf',{pdfUri:file.uri,pdfName:doc.fileName,sourceKind:route.kind});
+        return;
+       }
        const saf=Platform.OS==='android'?StorageAccessFramework:null;
        const outcome=await pdf.exportDocument(doc,action,{
         print:options=>Print.printToFileAsync(options),
@@ -251,7 +257,8 @@ const Sales=forwardRef(function Sales({state,route,go,back,commit},ref){
     finally{busyExport.current=false;setExporting(false);}
    };
    return <>{!namedProfile&&<Field label="Nom de la personne responsable de l’export" value={exportName} onChangeText={setExportName} maxLength={90}/>}
-    <Preview doc={doc}/><Tile title="Nom du fichier" detail={doc.fileName}/><View style={ui.cluster}><Action label={exporting?'Préparation du PDF…':'Télécharger le PDF'} disabled={exporting||!doc.exportedBy} onPress={()=>exportPdf('save')}/><Action mode="outline" label="Envoyer vers…" disabled={exporting||!doc.exportedBy} onPress={()=>exportPdf('share')}/></View>
+    <Preview doc={doc}/><Tile title="Nom du fichier" detail={doc.fileName}/><View style={ui.cluster}><Action label={exporting?'Préparation du PDF…':'Télécharger le PDF'} disabled={exporting||!doc.exportedBy} onPress={()=>exportPdf('save')}/><Action mode="outline" label="Envoyer vers…" disabled={exporting||!doc.exportedBy} onPress={()=>exportPdf('share')}/>
+    <Action mode="outline" label="Envoyer dans le chat de l’entreprise" disabled={exporting||!doc.exportedBy} onPress={()=>exportPdf('chat')}/></View>
     {message&&<Text style={ui.note} accessibilityLiveRegion="polite">{message}</Text>}{err}<Text style={[ui.muted,{textAlign:'center'}]}>Les montants sont exprimés en francs CFA.</Text></>;
  }
  return <Intro title="Activité indisponible"/>;

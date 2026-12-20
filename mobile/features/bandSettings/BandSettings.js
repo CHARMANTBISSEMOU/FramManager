@@ -1,5 +1,6 @@
 import React,{useState} from 'react';
-import { Text, TextInput, View } from 'react-native';
+import { View } from 'react-native';
+import { Text, TextInput } from '../layout/AppText';
 import {Action,Tile,Intro,Section,Field,ui,colors} from '../access/chrome';
 const m=require('./model.cjs'), access=require('../access/model.cjs'), stock=require('../inventory/model.cjs');
 const feedItems=(org,farm)=>stock.enabled(org,'feed')?farm?.inventory?.feed?.items??[]:[];
