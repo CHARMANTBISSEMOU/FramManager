@@ -11,6 +11,39 @@ const toDate=s=>{
  return Number.isNaN(+d)?'—':new Intl.DateTimeFormat('fr-FR',{dateStyle:'long',timeZone:'UTC'}).format(d);
 };
 const row=(label,value,em=false)=>({label,value,em});
+function safeFilePart(raw,fallback,maxBytes){
+ const clean=String(raw??'').normalize('NFC').replace(/[<>:"/\\|?*\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g,' ')
+  .replace(/\s+/g,' ').replace(/^[. ]+|[. ]+$/g,'');
+ let part='',bytes=0;
+ for(const c of clean){
+  const n=c.codePointAt(0),size=n<=0x7f?1:n<=0x7ff?2:n<=0xffff?3:4;
+  if(bytes+size>maxBytes)break;
+  part+=c;bytes+=size;
+ }
+ return part.replace(/[. ]+$/g,'')||fallback;
+}
+function fileNameFor(band,kind,person){
+ const name=safeFilePart(band.name,'Bande',95);
+ const motif=kind==='band'?'Bilan de la bande':kind==='part'?'Bilan participant - '+safeFilePart(person?.name,'Participant',75):'Bilan des participants';
+ const date=/^(\d{4})-(0[1-9]|1[0-2])-\d{2}$/.exec(band.arrivalDate??'');
+ const month=date?' - '+date[2]+'.'+date[1].slice(2):'';
+ return name+' - '+motif+month+'.pdf';
+}
+async function exportDocument(doc,action,{print,shareNamed,canShare,pickFolder,createFile,writeBase64}){
+ const options={html:documentHtml(doc),width:595,height:842};
+ if(action==='save'&&pickFolder){
+  const folder=await pickFolder();
+  if(!folder.granted)return 'cancelled';
+  const file=await print({...options,base64:true});
+  const target=await createFile(folder.directoryUri,doc.fileName.slice(0,-4),'application/pdf');
+  await writeBase64(target,file.base64);
+  return 'saved';
+ }
+ if(!await canShare())throw new Error('Partage indisponible sur cet appareil.');
+ const file=await print(options);
+ await shareNamed(file.uri,doc.fileName);
+ return 'shared';
+}
 function buildDocument(band,kind,personId,{orgName,farmName,issuedDate}){
  const source=pdfSource(band,kind,personId), r=getResult(band);
  const dates=[...Object.keys(band.reports??{}),...Object.keys(band.salesRecords??{}),...(band.manualExpenses??[]).map(x=>x.date)].sort();
@@ -39,7 +72,7 @@ function buildDocument(band,kind,personId,{orgName,farmName,issuedDate}){
    areas.push({title:r.resultat<0?'Perte répartie':'Bénéfice réparti',summary:cash(r.resultat),detail:'Solde restant total : '+cash(source.participants.reduce((sum,p)=>sum+p.soldeRestant,0))});
  }
  return {title,kicker:orgName+' / '+farmName,period:'Du '+toDate(band.arrivalDate)+' au '+toDate(asOf),label:kind==='band'?'Toute la bande':kind==='part'?'Un participant':'Tous les participants',
-  status:source.mode,areas,notice,footer:'Établi le '+toDate(issuedDate),fileName:'FaremManager-'+band.id.replace(/[^a-zA-Z0-9-]/g,'-')+'-'+kind+'.pdf'};
+  status:source.mode,areas,notice,footer:'Établi le '+toDate(issuedDate),fileName:fileNameFor(band,kind,source.participants?.[0])};
 }
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function documentHtml(d){
@@ -51,4 +84,4 @@ function documentHtml(d){
  '</style></head><body><header><div class="kicker">'+t(d.kicker)+'</div><h1>'+t(d.title)+'</h1><p>'+t(d.period)+'</p><div class="status">'+t(d.status)+'</div></header>'+sections+
  (d.notice.length?'<aside>'+d.notice.map(x=>'<p>'+t(x)+'</p>').join('')+'</aside>':'')+'<footer>'+t(d.footer)+' · Les montants sont exprimés en francs CFA.</footer></body></html>';
 }
-module.exports={buildDocument,documentHtml};
+module.exports={buildDocument,documentHtml,exportDocument};

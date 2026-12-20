@@ -215,28 +215,27 @@ const Sales=forwardRef(function Sales({state,route,go,back,commit},ref){
     if(busyExport.current)return;
     busyExport.current=true;setExporting(true);setError('');setMessage('');
     try{
-      const html=pdf.documentHtml(doc);
-      if(action==='share'){
-        if(!await Sharing.isAvailableAsync())throw new Error('Partage indisponible sur cet appareil.');
-        const file=await Print.printToFileAsync({html,width:595,height:842});
-        const named=new PdfFile(Paths.cache,doc.fileName);const source=new PdfFile(file.uri);
-        if(named.exists)named.delete();source.copy(named);
-        await Sharing.shareAsync(named.uri,{mimeType:'application/pdf',UTI:'com.adobe.pdf',dialogTitle:'Envoyer le PDF vers…'});
-      } else if(Platform.OS==='android'&&StorageAccessFramework?.requestDirectoryPermissionsAsync){
-        const folder=await StorageAccessFramework.requestDirectoryPermissionsAsync();
-        if(!folder.granted){setMessage('Aucun fichier enregistré.');return;}
-        const file=await Print.printToFileAsync({html,base64:true,width:595,height:842});
-        const target=await StorageAccessFramework.createFileAsync(folder.directoryUri,doc.fileName.replace(/\.pdf$/,''),'application/pdf');
-        await StorageAccessFramework.writeAsStringAsync(target,file.base64,{encoding:EncodingType.Base64});
-        setMessage('PDF enregistré dans le dossier choisi.');
-      } else if(await Sharing.isAvailableAsync()){
-        const file=await Print.printToFileAsync({html,width:595,height:842});
-        await Sharing.shareAsync(file.uri,{mimeType:'application/pdf',UTI:'com.adobe.pdf'});
-      } else {setError('Enregistrement de PDF indisponible sur cet appareil.');}
+       const saf=Platform.OS==='android'?StorageAccessFramework:null;
+       const outcome=await pdf.exportDocument(doc,action,{
+        print:options=>Print.printToFileAsync(options),
+        canShare:()=>Sharing.isAvailableAsync(),
+        shareNamed:async(uri,name)=>{
+         const named=new PdfFile(Paths.cache,name);
+         const source=new PdfFile(uri);
+         if(named.exists)named.delete();
+         source.copy(named);
+         await Sharing.shareAsync(named.uri,{mimeType:'application/pdf',UTI:'com.adobe.pdf',dialogTitle:'Envoyer le PDF vers…'});
+        },
+        pickFolder:saf?.requestDirectoryPermissionsAsync?()=>saf.requestDirectoryPermissionsAsync():null,
+        createFile:(...args)=>saf.createFileAsync(...args),
+        writeBase64:(uri,base64)=>saf.writeAsStringAsync(uri,base64,{encoding:EncodingType.Base64}),
+       });
+       if(outcome==='saved')setMessage('PDF enregistré dans le dossier choisi.');
+       if(outcome==='cancelled')setMessage('Aucun fichier enregistré.');
     }catch{setError('Le PDF n’a pas pu être enregistré. Réessayez depuis l’aperçu.');}
     finally{busyExport.current=false;setExporting(false);}
    };
-   return <><Preview doc={doc}/><View style={ui.cluster}><Action label={exporting?'Préparation du PDF…':'Télécharger le PDF'} disabled={exporting} onPress={()=>exportPdf('save')}/><Action mode="outline" label="Envoyer vers…" disabled={exporting} onPress={()=>exportPdf('share')}/></View>
+   return <><Preview doc={doc}/><Tile title="Nom du fichier" detail={doc.fileName}/><View style={ui.cluster}><Action label={exporting?'Préparation du PDF…':'Télécharger le PDF'} disabled={exporting} onPress={()=>exportPdf('save')}/><Action mode="outline" label="Envoyer vers…" disabled={exporting} onPress={()=>exportPdf('share')}/></View>
     {message&&<Text style={ui.note} accessibilityLiveRegion="polite">{message}</Text>}{err}<Text style={[ui.muted,{textAlign:'center'}]}>Les montants sont exprimés en francs CFA.</Text></>;
  }
  return <Intro title="Activité indisponible"/>;
