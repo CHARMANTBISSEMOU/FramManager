@@ -3,6 +3,7 @@ import { BackHandler, Pressable, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import ScrollView from './features/layout/FocusedScrollView';
+import UpdateBanner from './features/updates/UpdateBanner';
 import * as Updates from 'expo-updates';
 import Storage from 'expo-sqlite/kv-store';
 import AccessScreens from './features/access/AccessScreens';
@@ -24,7 +25,7 @@ const tabScreens=new Set(['home','directory','account','login','settings','compa
 const idOf=(route)=>[route.name,route.orgId,route.farmId,route.bandId,route.requestId,route.memberId,route.roleId,route.saleDate,route.person,route.kind,route.itemId,route.subject,route.price].join('/');
 function useLocalState() {
  const [state,setState]=useState(initialState),[storageMessage,setStorageMessage]=useState(null);
- const local=useRef(null);
+ const local=useRef(null),pendingSave=useRef(null);
  if(!local.current)local.current=createLocalState(Storage);
  useEffect(()=>{
    let alive=true;
@@ -32,13 +33,18 @@ function useLocalState() {
    return ()=>{alive=false;};
  },[]);
  function commit(update){
-  return local.current.commit(update).then(next=>{setState(next);return next;});
+  const task=local.current.commit(update).then(next=>{setState(next);return next;});
+  pendingSave.current=task;
+  const clear=()=>{if(pendingSave.current===task)pendingSave.current=null;};
+  task.then(clear,clear);
+  return task;
  }
- return {state,commit,storageMessage};
+ const waitForSave=async()=>{while(pendingSave.current)await pendingSave.current;};
+ return {state,commit,storageMessage,waitForSave};
 }
 function Parcours({updateReady}) {
  const [stack,setStack]=useState([home]);
- const {state,commit,storageMessage}=useLocalState();
+ const {state,commit,storageMessage,waitForSave}=useLocalState();
  const route=stack.at(-1),salesRef=useRef(null);
  const salesRoute=route.name.startsWith('sales')||route.name.startsWith('result');
  const salesForm=route.name==='sales-edit';
@@ -64,7 +70,7 @@ function Parcours({updateReady}) {
       <Action compact label={state.session?'Compte':'Ouvrir mon espace'} mode="outline" onPress={()=>go({name:state.session?'account':'login'})}/>
     </View>:<View style={ui.topRow}><Pressable accessibilityRole="button" accessibilityLabel="Retour" hitSlop={8} onPress={()=>salesForm&&salesRef.current?salesRef.current.requestBack():back()} style={({pressed})=>({width:44,height:44,borderRadius:22,backgroundColor:pressed?colors.soft:colors.base,alignItems:"center",justifyContent:"center"})}><Text style={{fontSize:30,lineHeight:32,color:colors.navy}}>‹</Text></Pressable>{salesForm&&<Action compact label="Enregistrer" onPress={()=>salesRef.current?.save()}/>} {route.name==='result-preview'&&<><Text accessibilityRole="header" style={ui.tileTitle}>Aperçu PDF</Text><View style={{width:62}}/></>}</View>}
   </View>
-  {updateReady&&<Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={ui.note}>Mise à jour téléchargée. Fermez complètement puis rouvrez FaremManager quand vous êtes prêt à l’appliquer.</Text>}
+  {updateReady&&<UpdateBanner routeName={route.name} waitForSave={waitForSave}/>}
   {storageMessage&&<Text accessibilityRole="alert" style={ui.note}>{storageMessage}</Text>}
   <ScrollView key={idOf(route)} keyboardShouldPersistTaps="handled" contentContainerStyle={[ui.body,isHome&&ui.homeBody]}>
    <Extensions key={'extensions/'+idOf(route)} state={state} route={route} commit={commit} go={go}>
