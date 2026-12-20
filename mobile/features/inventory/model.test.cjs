@@ -1,0 +1,87 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const a=require('../access/model.cjs'),m=require('./model.cjs');
+const oid='org-fixture',ahead='farm-a',behind='farm-b';
+function fixture(){
+ let s={...a.initialState(),session:'test-owner'};
+ s=a.createCompany(s,{id:oid,name:'Organisation fictive'});
+ s=a.createFarm(s,oid,{id:ahead,name:'Ferme fictive A'});
+ s=a.createFarm(s,oid,{id:behind,name:'Ferme fictive B'});
+ return s;
+}
+const enable=(s,kind='feed')=>m.setModuleEnabled(s,oid,kind,true);
+const add=(s,farm=ahead,kind='feed',id='item')=>m.addItem(s,oid,farm,kind,{id,name:'Article fictif',unit:kind==='feed'?'sac':'flacon'});
+const list=(s,farm=ahead,kind='feed')=>m.list(s,oid,farm,kind);
+const move=(s,id,direction,quantity,date='2024-01-02')=>m.recordMovement(s,oid,ahead,'feed','item',{id,direction,date,quantity,reason:'Test mouvement'});
+test('deux modules indépendants et catalogue isolé par ferme',()=>{
+ let s=fixture();
+ assert.equal(m.canRead(s,oid,ahead,'feed'),false);
+ s=enable(s);s=add(s);s=add(s,behind);
+ assert.equal(m.canRead(s,oid,ahead,'vet'),false);
+ s=enable(s,'vet');s=add(s,ahead,'vet');
+ s=move(s,'in','in','6');
+ assert.equal(m.availableMilli(list(s),'item'),6000);
+ assert.equal(m.availableMilli(list(s,behind),'item'),0);
+ assert.equal(m.availableMilli(list(s,ahead,'vet'),'item'),0);
+ assert.throws(()=>m.addItem(s,oid,ahead,'feed',{id:'duplicate',name:'ARTICLE FICTIF',unit:'sac'}),/existe déjà/);
+});
+test('prix datés indépendants, un zéro est un vrai prix et non un prix absent',()=>{
+ let s=add(add(enable(fixture())),behind);
+ const set=(state,farm,id,date,amount)=>m.setPrice(state,oid,farm,'feed','item',{id,effectiveDate:date,amount});
+ s=set(s,ahead,'a1','2024-01-03','4 500');
+ s=set(s,ahead,'a2','2024-01-03','5000');
+ s=set(s,ahead,'a3','2024-01-04','0');
+ s=set(s,behind,'b1','2024-01-03','7000');
+ const it=list(s).items[0];
+ assert.equal(m.priceAt(it,'2024-01-02'),null);
+ assert.equal(m.priceAt(it,'2024-01-03').amount,5000);
+ assert.equal(m.priceAt(it,'2024-01-04').amount,0);
+ assert.equal(m.priceAt(list(s,behind).items[0],'2024-01-04').amount,7000);
+ assert.equal(set(s,ahead,'a3','2024-01-04','0'),s);
+ assert.throws(()=>set(s,ahead,'bad','2024-02-30','5000'),/Date invalide/);
+});
+test('les mouvements restent exacts avec des fractions et une sortie rétrodatée ne rend aucun jour négatif',()=>{
+ let s=add(enable(fixture()));
+ s=move(s,'entry','in','5,125');
+ s=move(s,'exit','out','1,13','2024-01-03');
+ assert.equal(m.availableMilli(list(s),'item'),3995);
+ assert.equal(move(s,'exit','out','1.130','2024-01-03'),s);
+ assert.throws(()=>move(s,'exit','out','1.131','2024-01-03'),/déjà été utilisée/);
+ assert.throws(()=>move(s,'bad','out','0,125','2024-01-01'),/Stock insuffisant/);
+ assert.throws(()=>move(s,'bad2','out','4','2024-01-04'),/Stock insuffisant/);
+ assert.throws(()=>move(s,'bad3','in','1','2099-01-04'),/dans le futur/);
+});
+test('une correction est traçable, ne peut pas être répétée et conserve les montants de la bande',()=>{
+ let s=add(enable(fixture()));
+ s=a.createBand(s,oid,ahead,{id:'b',name:'Bande fictive',type:'Poulet',arrivalDate:'2024-01-01',received:20});
+ s=move(s,'open','in','2');
+ const band=a.orgOf(s,oid).farms[0].bands[0];
+ const reverse=(state,id)=>m.reverseMovement(state,oid,ahead,'feed','open',{id,date:'2024-01-03',reason:'Correction fictive'});
+ s=reverse(s,'correction');
+ assert.equal(reverse(s,'correction'),s);
+ assert.throws(()=>reverse(s,'another'),/déjà été rectifié/);
+ assert.equal(m.availableMilli(list(s),'item'),0);
+ assert.equal(list(s).movements.length,2);
+ assert.equal(a.orgOf(s,oid).farms[0].bands[0],band);
+ s=m.setArchived(s,oid,ahead,'feed','item',true);
+ assert.throws(()=>move(s,'new','in','1'),/Réactivez/);
+ assert.equal(list(s).items[0].archived,true);
+});
+test('désactivation réversible, accès limité à la ferme et lecture seule réelle',()=>{
+ let s=add(enable(fixture()));
+ s=move(s,'entry','in','1');
+ const org=a.orgOf(s,oid);
+ const viewRole={id:'stock-view',label:'Vue seule',rights:['farm.inventory.view']};
+ const actor={id:'member-test',role:viewRole.id,active:true,farms:[ahead],bands:[]};
+ let impersonated={...s,session:actor.id,organisations:[{...org,roles:[...org.roles,viewRole],members:[...org.members,actor]}]};
+ assert.equal(m.canRead(impersonated,oid,ahead,'feed'),true);
+ assert.equal(m.canRead(impersonated,oid,behind,'feed'),false);
+ assert.throws(()=>m.list(impersonated,oid,behind,'feed'),/pas accès/);
+ assert.throws(()=>move(impersonated,'no','in','1'),/pas le droit/);
+ assert.throws(()=>m.setModuleEnabled(impersonated,oid,'feed',false),/PDG/);
+ s=m.setModuleEnabled(s,oid,'feed',false);
+ assert.equal(m.canRead(s,oid,ahead,'feed'),false);
+ s=enable(JSON.parse(JSON.stringify(s)));
+ assert.equal(m.availableMilli(list(s),'item'),1000);
+});

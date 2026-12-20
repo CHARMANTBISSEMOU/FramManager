@@ -5,6 +5,7 @@ import * as Picker from 'expo-image-picker';
 import {File,Paths} from 'expo-file-system';
 import {Action,Tile,Intro,Section,Field,Toggle,ui,colors} from './chrome';
 const m=require('./model.cjs');
+const stock=require('../inventory/model.cjs');
 const profiles=require('./local-profile.cjs');
 const {effectiveAmount}=require('../bandSettings/model.cjs');
 const {totalCharges,journal}=require('../reports/model.cjs');
@@ -14,7 +15,7 @@ const today=()=>new Date().toISOString().slice(0,10);
 const fc=n=>new Intl.NumberFormat('fr-FR').format(n)+' FCFA';
 const date=v=>new Intl.DateTimeFormat('fr-FR',{dateStyle:'long',timeZone:'UTC'}).format(new Date(v+'T00:00:00Z'));
 const codeCaption=code=>code.slice(0,3)+' '+code.slice(3);
-const rightLabels={'farm.create':'Créer une ferme','farm.access':'Gérer l’accès à la ferme','farm.settings':'Modifier les paramètres de la ferme','band.create':'Créer une bande','band.manage':'Paramétrer ou archiver une bande','company.evolution':'Consulter l’évolution','company.invite':'Gérer les codes d’invitation','company.members':'Gérer les membres et les rôles','band.reports':'Consulter les rapports','band.reports.write':'Saisir les rapports','band.sales':'Consulter les ventes','band.sales.write':'Saisir les ventes','band.expenses':'Consulter les dépenses','band.expenses.write':'Saisir les dépenses et les prix','band.result':'Consulter le résultat','band.result.finance':'Modifier le capital et les retraits','band.result.export':'Exporter le résultat en PDF'};
+const rightLabels={'farm.create':'Créer une ferme','farm.access':'Gérer l’accès à la ferme','farm.settings':'Modifier les paramètres de la ferme','farm.inventory.view':'Consulter le stock de la ferme','farm.inventory.manage':'Gérer les articles, prix et mouvements de la ferme','band.create':'Créer une bande','band.manage':'Paramétrer ou archiver une bande','company.evolution':'Consulter l’évolution','company.invite':'Gérer les codes d’invitation','company.members':'Gérer les membres et les rôles','band.reports':'Consulter les rapports','band.reports.write':'Saisir les rapports','band.sales':'Consulter les ventes','band.sales.write':'Saisir les ventes','band.expenses':'Consulter les dépenses','band.expenses.write':'Saisir les dépenses et les prix','band.result':'Consulter le résultat','band.result.finance':'Modifier le capital et les retraits','band.result.export':'Exporter le résultat en PDF'};
 export default function AccessScreens({state,route,go,back,reset,commit}) {
  const {name,orgId,farmId,bandId,requestId,memberId,roleId}=route;
  const o=m.orgOf(state,orgId), member=m.memberOf(o,state.session);
@@ -40,7 +41,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
  const Err=error?<Text accessibilityRole="alert" style={ui.error}>{error}</Text>:null;
  const Notice=notice?<Text style={ui.note} accessibilityLiveRegion="polite">{notice}</Text>:null;
  const openWithSession=target=>state.session?go(target):go({name:'login',resume:target});
- const protectedOrg=['company','company-evolution','company-invitations','farm-invitations','roles','role-edit','member-role','create-farm','join-farm','requests','farm','farm-access','farm-settings','create-band','archives','band'];
+ const protectedOrg=['company','company-evolution','company-modules','company-invitations','farm-invitations','roles','role-edit','member-role','create-farm','join-farm','requests','farm','farm-access','farm-settings','create-band','archives','band'];
  if(protectedOrg.includes(name)&&!member)return <Intro title="Espace indisponible" caption="Ce compte n’a pas accès à cette entreprise."/>;
  if(['farm','farm-access','farm-settings','create-band','archives','band'].includes(name)&&!farmOK)return <Intro title="Ferme indisponible" caption="Ce compte n’a pas accès à cette ferme."/>;
  if(name==='band'&&!bandOK)return <Intro title="Bande indisponible" caption="Ce compte n’a pas accès à cette bande."/>;
@@ -125,10 +126,17 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
     {o.owner===state.session&&<View style={ui.row}><Action compact mode="outline" label={o.photo?'Changer la photo de profil':'Ajouter une photo de profil'} onPress={companyPhoto}/>{o.photo&&<Action compact mode="quiet" label="Retirer la photo" onPress={()=>run(s=>m.updateCompanyPhoto(s,orgId,null))}/>}</View>}{Err}
     {allowed('company.invite')&&<Tile title="Invitations" detail="Codes d’invitation par rôle" onPress={()=>orgTarget('company-invitations')}/>}
     {allowed('company.evolution')&&<Tile title="Évolution" detail="Bandes, bénéfices et droits d’accès" tint onPress={()=>orgTarget('company-evolution')}/>}
+    {stock.isOwner(o,state.session)&&<Tile title="Modules" detail="Activer le Magasin ou la Pharmacie" onPress={()=>orgTarget('company-modules')}/>}
     <Section>Fermes accessibles</Section>
     {farms.length?farms.map(x=>{const n=m.activeBands(x).filter(y=>m.canBand(o,state.session,x,y)).length;return <Tile key={x.id} title={x.name} detail={n+' bande'+(n===1?'':'s')+' en cours'} onPress={()=>orgTarget('farm',{farmId:x.id})}/>;}):<Text style={ui.muted}>Aucune ferme accessible.</Text>}
     <View style={ui.cluster}>{allowed('farm.create')&&<Action label={o.farms.length?'＋ Créer une ferme':'Créer ma première ferme'} onPress={()=>orgTarget('create-farm')}/>}<Action label="Rejoindre une ferme" mode="outline" onPress={()=>orgTarget('join-farm')}/></View>
    </>;
+ }
+ if(name==='company-modules'){
+   if(!stock.isOwner(o,state.session))return <Intro title="Modules indisponibles"/>;
+   return <><Intro title="Modules" kicker={o.name} caption="Activez chaque module au niveau de l’entreprise. Chaque ferme garde son propre catalogue et son stock."/>
+    {Object.entries(stock.kinds).map(([kind,title])=><Toggle key={kind} title={title} value={stock.enabled(o,kind)} detail="Les données sont conservées si vous désactivez ce module." onChange={v=>run(s=>stock.setModuleEnabled(s,orgId,kind,v))}/>)}
+   {Err}</>;
  }
  if(name==='company-evolution'){
   if(!allowed('company.evolution'))return <Intro title="Évolution indisponible"/>;
@@ -200,6 +208,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
     {!archived&&<Section>Bandes en cours</Section>}
     {list.length?list.map(x=><Tile key={x.id} title={x.name} detail={archived?'Bande terminée':'Jour '+x.day+' · '+x.type} onPress={()=>orgTarget('band',{bandId:x.id})}/>):<Text style={ui.muted}>{archived?'Aucune bande archivée.':'Aucune bande en cours accessible.'}</Text>}
     {!archived&&<><View style={ui.cluster}>{allowed('band.create')&&<Action label="＋ Nouvelle bande" onPress={()=>orgTarget('create-band')}/>}</View><View style={ui.cluster}>
+    {Object.entries(stock.kinds).filter(([kind])=>stock.canRead(state,orgId,farmId,kind)).map(([kind,title])=><Tile key={kind} title={title} detail="Catalogue, prix et mouvements de cette ferme" onPress={()=>orgTarget('inventory-list',{kind})}/>)}
     <Tile title="Archives" detail="Consulter les bandes terminées" onPress={()=>orgTarget('archives')}/>
     {allowed('farm.access')&&<Tile title="Accès à la ferme" detail="Personnes autorisées et retrait d’accès" onPress={()=>orgTarget('farm-access')}/>}
     {allowed('farm.settings')&&<Tile title="Paramètres de la ferme" detail="Nom, listes de saisie et préférences" onPress={()=>orgTarget('farm-settings')}/>}</View></>}

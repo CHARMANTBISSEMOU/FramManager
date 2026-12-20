@@ -1,5 +1,5 @@
 'use strict';
-const all = ['farm.create','farm.access','farm.settings','band.create','band.manage','company.evolution','company.invite','company.members','band.reports','band.reports.write','band.sales','band.sales.write','band.expenses','band.expenses.write','band.result','band.result.finance','band.result.export'];
+const all = ['farm.create','farm.access','farm.settings','farm.inventory.view','farm.inventory.manage','band.create','band.manage','company.evolution','company.invite','company.members','band.reports','band.reports.write','band.sales','band.sales.write','band.expenses','band.expenses.write','band.result','band.result.finance','band.result.export'];
 const baseRoles = () => [{id:'director',label:'Directeur',rights:['company.evolution','band.result']},{id:'accountant',label:'Comptable',rights:['band.expenses','band.expenses.write','band.result','band.result.export','band.sales']},{id:'manager',label:'Gestionnaire',rights:['band.reports','band.reports.write','band.sales','band.sales.write']}];
 const exampleBand = (id,name,day,extra={}) => ({id,name,day,type:'Poulets de chair',arrivalDate:'2026-03-01',received:0,live:0,deaths:0,sacks:0,consumed:0,costs:0,sales:0,archived:false,...extra});
 const exampleFarm = (id,name,bands=[]) => ({id,name,bands,preferences:{feedLabels:'Démarrage, Croissance, Finition',notes:''}});
