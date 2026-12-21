@@ -25,7 +25,8 @@ import Extensions from './features/extensions/Extensions';
 import {Action,ui,colors} from './features/access/chrome';
 
 const {createStartupUpdateRunner}=require('./startup-update');
-const {initialState}=require('./features/access/model.cjs');
+const access=require('./features/access/model.cjs');
+const {initialState}=access;
 const runStartup=createStartupUpdateRunner(Updates,{enabled:!__DEV__});
 const {createLocalState}=require('./features/storage/local-state.cjs');
 const home={name:'home'};
@@ -58,7 +59,11 @@ function Parcours({updateReady}) {
  const {state,commit,storageMessage,storageLoading,waitForSave}=useLocalState();
  const route=stack.at(-1),salesRef=useRef(null);
  const salesRoute=route.name.startsWith('sales')||route.name.startsWith('result');
- const salesForm=route.name==='sales-edit';
+ const saleOrg=route.name==='sales-edit'?access.orgOf(state,route.orgId):null;
+ const saleFarm=saleOrg?.farms.find(f=>f.id===route.farmId);
+ const saleBand=saleFarm?.bands.find(b=>b.id===route.bandId);
+ const salesForm=!!(saleBand&&!saleBand.archived&&access.canBand(saleOrg,state.session,saleFarm,saleBand)&&
+  access.can(saleOrg,state.session,'band.sales')&&access.can(saleOrg,state.session,'band.sales.write'));
  const go=(next,options={})=>setStack(prev=>options.replace?[...prev.slice(0,-1),next]:[...prev,next]);
  const back=()=>setStack(prev=>prev.length>1?prev.slice(0,-1):prev);
  const reset=()=>setStack([home]);
@@ -86,7 +91,7 @@ function Parcours({updateReady}) {
  if(storageLoading)return <SafeAreaView style={ui.screen}><Text accessibilityLiveRegion="polite" style={ui.note}>Ouverture de votre espace…</Text></SafeAreaView>;
  return <TextSizeProvider value={state.devicePreferences?.textSize}><SafeAreaView style={ui.screen}>
   <StatusBar style="dark"/>
-  <View style={[ui.top,isHome&&ui.topHome]}>
+  <View style={isHome?[ui.top,ui.topHome]:ui.pageTop}>
     {isHome?<View style={ui.topRow}><View style={ui.logo} accessibilityLabel="FramManager"><Text style={ui.logoText}>FM</Text></View>
     </View>:<View style={ui.topRow}><Pressable accessibilityRole="button" accessibilityLabel="Retour" hitSlop={8} onPress={()=>salesForm&&salesRef.current?salesRef.current.requestBack():back()} style={({pressed})=>({width:44,height:44,borderRadius:22,backgroundColor:pressed?colors.soft:colors.base,alignItems:"center",justifyContent:"center"})}><Text style={{fontSize:30,lineHeight:32,color:colors.navy}}>‹</Text></Pressable>{salesForm&&<Action compact label="Enregistrer" onPress={()=>salesRef.current?.save()}/>} {route.name==='result-preview'&&<><Text accessibilityRole="header" style={ui.tileTitle}>Aperçu PDF</Text><View style={{width:62}}/></>}</View>}
   </View>

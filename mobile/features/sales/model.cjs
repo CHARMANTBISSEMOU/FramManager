@@ -39,9 +39,10 @@ function compute(lines,{partial=false}={}){
    const rem=money(line.discount,'La remise',{optional:true});
    const before=safe(q*p);
    if(rem>before)throw new Error('La remise dépasse le total brut.');
+   const totals=[safe(quantity+q),safe(gross+before),safe(discount+rem),safe(net+before-rem)];
    ids.add(id);
    result.push({id,label,quantity:q,unitPrice:p,discount:rem,gross:before,net:before-rem});
-   quantity=safe(quantity+q);gross=safe(gross+before);discount=safe(discount+rem);net=safe(net+before-rem);
+   [quantity,gross,discount,net]=totals;
   }catch(e){if(!partial)throw new Error('Ligne '+(i+1)+' : '+e.message);}
  }
  if(!partial&&!result.length)throw new Error('Ajoutez au moins une vente.');
@@ -59,7 +60,10 @@ function saveSale(b,date,lines,mutationId){
  if((b.localOutbox??[]).some(x=>x.id===mutationId))return b;
  const summary=compute(lines),prior=allSales(b)[date];
  const stock=b.live+(prior?.quantity??0);
- if(summary.quantity>stock)throw new Error('Stock insuffisant : '+stock+' sujet(s) disponible(s). Le brouillon est conservé.');
+ if(summary.quantity>stock){
+  const error=new Error('Stock insuffisant : '+stock+' sujet(s) disponible(s). Le brouillon est conservé.');
+  error.code='SALE_STOCK';throw error;
+ }
  const sale={date,...summary,revision:(prior?.revision??0)+1,serverRevision:prior?.serverRevision??null};
  const salesRecords={...allSales(b),[date]:sale};
  const saleDelta=Object.values(salesRecords).reduce((x,y)=>safe(x+y.net),0);
@@ -71,7 +75,7 @@ const saleEntered=lines=>lines.some(line=>[line.label,line.quantity,line.unitPri
 function saveSalePeriod(b,p,drafts,makeId){
  const checked=require('../reports/model.cjs').period(b,p.start,'end',p.end);
  return Object.keys(drafts).sort().filter(d=>d>=checked.start&&d<=checked.end&&saleEntered(drafts[d])).reduce((next,d)=>{
-  try{return saveSale(next,d,drafts[d],makeId());}catch(e){throw new Error(d+' : '+e.message);}
+  try{return saveSale(next,d,drafts[d],makeId());}catch(e){const error=new Error(d+' : '+e.message,{cause:e});error.code=e.code;throw error;}
  },b);
 }
 function participantFinance(b,id,raw){

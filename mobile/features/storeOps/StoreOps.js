@@ -30,6 +30,12 @@ export default function StoreOps({state,route,go,back,commit}){
   {m.history(store).map(x=><Tile key={x.id} title={(x.kind==='purchase'?'Achat : ':'Inventaire : ')+(articleOf(x)?.title??'Article') }
    detail={x.date+' · '+format.format(x.quantity)+' '+x.unit+(x.total==null?' · Valeur non renseignée':' · '+currency(x.total))+(x.unitPrice==null?'':' · '+currency(x.unitPrice)+' / '+x.unit)}/>)}
  </>;
+ if(!articles.length)return <>
+  <Intro title={buy?'Saisir des achats':'Inventaire du stock existant'} kicker={store.name}
+   caption="Ajoutez d’abord une formule ou un aliment acheté. Vous reviendrez ici pour saisir sa quantité."/>
+  <Action label="Créer une formule alimentaire" onPress={()=>go({name:'feed-recipe-edit',subject:store.id})}/>
+  <Action mode="outline" label="Ajouter un aliment acheté" onPress={()=>go({name:'feed-formula-price',subject:store.id})}/>
+ </>;
  const patch=(id,fields)=>setRows(old=>old.map(r=>r.key===id?{...r,...fields}:r));
  const recipes=store.formulas.filter(f=>m.recipeIngredients(store,f.id).length);
  function preset(name){

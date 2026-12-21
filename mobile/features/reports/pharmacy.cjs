@@ -21,6 +21,14 @@ function select(row,choice,day){
  return {...fields,name:choice.name,price:quote?vet.rateText(quote.amount,quote.packaging):'',
   ...(basis?{priceBasis:basis}:{}),...(item?{catalogId:item.id,unit:item.unit}:{})};
 }
+function createAndSelect(state,{orgId,farmId,bandId},entryDate,boughtOn,form,id,draft,lineId){
+ const hasPurchase=inv.initialVetDetails(form).receipt!==null;
+ if(!(draft.products??[]).some(row=>row.id===lineId))throw new Error('La ligne du rapport a été retirée.');
+ const next=inv.createVetProduct(state,orgId,farmId,{...form,id,effectiveDate:hasPurchase?boughtOn:entryDate,boughtOn});
+ const item=inv.list(next,orgId,farmId,'vet').items.find(x=>x.id===id);
+ const selected={...draft,products:draft.products.map(row=>row.id===lineId?select(row,{name:item.name,item},entryDate):row)};
+ return {state:a.updateBand(next,orgId,farmId,bandId,band=>m.saveDraft(band,entryDate,selected),'band.reports.write'),draft:selected};
+}
 function save(state,{orgId,farmId,bandId},scope,makeId){
  const initialOrg=a.orgOf(state,orgId);
  const initialFarm=initialOrg?.farms.find(f=>f.id===farmId);
@@ -49,4 +57,4 @@ function save(state,{orgId,farmId,bandId},scope,makeId){
  if(inventory===farm.inventory)return next;
  return {...next,organisations:next.organisations.map(o=>o.id!==orgId?o:{...o,farms:o.farms.map(f=>f.id!==farmId?f:{...f,inventory})})};
 }
-module.exports={choices,select,save};
+module.exports={choices,select,save,createAndSelect};

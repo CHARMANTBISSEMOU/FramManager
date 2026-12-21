@@ -1,0 +1,90 @@
+const {build}=require('esbuild'),R=require('react'),{create,act}=require('react-test-renderer'),assert=require('node:assert/strict'),path=require('node:path');
+globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+const fake=(name)=>R.forwardRef((props,ref)=>R.createElement(name,{...props,ref}));
+let lastAlert=null, raw=null, frame=null;
+global.requestAnimationFrame=fn=>(frame=fn,1);
+global.cancelAnimationFrame=()=>{frame=null;};
+const flatten=v=> Array.isArray(v)?Object.assign({},...v.map(flatten)):v||{};
+const rn={
+ ...Object.fromEntries(['View','Text','TextInput','Pressable','ScrollView','Image','Switch','StatusBar','SafeAreaView','SafeAreaProvider','KeyboardAvoidingView','ActivityIndicator','Modal'].map(n=>[n,fake(n)])),
+ StyleSheet:{create:v=>v,flatten,hairlineWidth:1},Platform:{OS:'android',select:o=>o.android??o.default},useWindowDimensions:()=>({width:360,height:720,scale:2,fontScale:1}),
+ Keyboard:{metrics:()=>undefined,addListener:()=>({remove(){}})},BackHandler:{addEventListener:()=>({remove(){}})},Linking:{openURL:async()=>{}},
+ Alert:{alert:title=>{lastAlert=title;}},UIManager:{},findNodeHandle:()=>null,Dimensions:{get:()=>({width:360,height:720})}
+};
+rn.TextInput.State={currentlyFocusedInput:()=>null};
+const mocks={'react-native':rn,'react-native-safe-area-context':rn,'expo-status-bar':rn,'expo-sqlite/kv-store':{getItem:async()=>raw,setItem:async(_,x)=>raw=x},'expo-updates':{isEnabled:false}};
+const dir=path.resolve(__dirname,'../../mobile');
+const Module=require('node:module'),old=Module._load;
+let App;
+async function loadApp() {
+ const out=await build({entryPoints:[dir+'/App.js'],bundle:true,write:false,platform:'node',format:'cjs',
+  loader:{'.js':'jsx','.png':'dataurl'},external:['react','react-native','react-native-safe-area-context','expo-*'],define:{__DEV__:'false'},
+  plugins:[{name:'native-guide-outside-scope',setup(b){
+   b.onResolve({filter:/^\.\/features\/extensions\/Extensions$/},()=>({path:'extension-gate',namespace:'simulated'}));
+   b.onLoad({filter:/^extension-gate$/,namespace:'simulated'},()=>({contents:'export default function Extensions({children}) {return children;}'}));
+  }}]});
+ const compiled=new Module(__filename+'.bundle.cjs',module);
+ compiled.filename=__filename+'.bundle.cjs';
+ compiled.paths=module.paths;
+ Module._load=function(m,...args){if(m in mocks)return mocks[m];if(m.startsWith('expo-'))return {};return old.apply(this,[m,...args]);};
+ try {compiled._compile(out.outputFiles[0].text,compiled.filename);} finally {Module._load=old;}
+ App=compiled.exports.default;
+}
+const timeout=()=>new Promise(r=>setImmediate(r));
+let root;
+async function render(){await act(async()=>{root=create(R.createElement(App));await timeout();});}
+const text=(n)=>typeof n==='string'||typeof n==='number'?String(n):typeof n==='object'&&n!==null&&n.children?n.children.map(text).join(' '):'';
+function has(s){assert(root.root.findAllByType('Text').some(n=>text(n).includes(s)), 'Texte absent : '+s);}
+function choose(label){const list=root.root.findAllByType('Pressable');return list.find(n=>n.props.accessibilityLabel===label)||list.find(n=>n.findAllByType('Text').some(t=>text(t)===label));}
+async function tap(label){const n=choose(label);assert(n,'Bouton absent : '+label+' / '+root.root.findAllByType('Pressable').map(x=>x.props.accessibilityLabel||text(x.findAllByType('Text')[0])).join(', '));assert.notEqual(n.props.disabled,true,'Bouton désactivé : '+label);await act(async()=>{await n.props.onPress();await timeout();});}
+async function input(label,value){const n=root.root.findAllByType('TextInput').find(x=>x.props.accessibilityLabel===label);assert(n,'Champ absent : '+label);await act(async()=>n.props.onChangeText(value));}
+const back=()=>tap('Retour');
+async function toggle(label,value){const n=root.root.findAllByType('Switch').find(x=>x.props.accessibilityLabel===label);assert(n,'Interrupteur absent : '+label);await act(async()=>{await n.props.onValueChange(value);await timeout();});}
+async function follow(label,target){await tap(label);has(target); await back();}
+(async()=>{
+ await loadApp();
+ await render();
+ has('Entreprises');
+ const scroller=root.root.findByType('ScrollView');
+ scroller.props.onLayout({});
+ assert.equal(typeof frame,'function');
+ const callback=frame;
+ frame=null;
+ await act(async()=>callback());
+ has('Entreprises');
+ await tap('Paramètres');has('Affichage');
+ assert(!choose('Console de super-administration'));
+ const h=root.root.findAllByType('View').filter(x=>x.props.style?.minHeight===52);assert(h.length);
+ const backButton=choose('Retour'); assert.equal(backButton.props.style({pressed:false}).height,44);
+ await tap('Grande');assert.equal(JSON.parse(raw).devicePreferences.textSize,'l');await back();has('Entreprises');
+ await tap('＋ Créer une entreprise');has('Créer mon espace local');await input('Votre nom','Essai sur simulateur');await tap('Créer et continuer');has('Créer une entreprise');
+ await input('Nom de l’entreprise','Entreprise essai');await tap('Créer l’entreprise');has('Entreprise essai');
+ await follow('Invitations','Codes');await follow('Évolution','Bandes en cours');await follow('Modules','Suivre le stock');
+ await tap('Créer ma première ferme');await input('Nom de la ferme','Ferme essai');await tap('Créer la ferme');has('Ferme essai');
+ await follow('Archives','Aucune bande archivée');await follow('Accès à la ferme','Propriétaire');await follow('Paramètres de la ferme','Types d’aliment');
+ await tap('＋ Nouvelle bande');await input('Nom de la bande','Bande essai');await input('Nombre de sujets reçus','100');await tap('Créer la bande');has('Bande essai');has('100 sujets');
+ await follow('Rapports','Rapports');await follow('Ventes','Ventes');await follow('Dépenses','Dépenses');await follow('Résultat','Résultat');await follow('Paramètres de la bande','Paramètres');
+ await tap('Terminer et archiver la bande');assert.match(lastAlert,/archiver/);assert(!JSON.parse(raw).organisations[0].farms[0].bands[0].archived);
+ await tap('Magasin');await tap('Créer un magasin');await input('Nom du magasin','Magasin essai');await tap('Créer le magasin');has('Magasin essai');
+ await tap('Nouvel achat');has('Saisir des achats');
+ await tap('Ajouter un aliment acheté');await input('Nom de l’aliment','Aliment essai');await input('Prix du sac (FCFA)','8000');await tap('Enregistrer');has('Saisir des achats');
+ await tap('Article');await tap('Aliment · Aliment essai');await input('Quantité achetée (sac)','2');await input('Montant total (FCFA)','16000');has('Prix unitaire calculé'); await tap('Enregistrer les achats');has('Magasin essai');
+ await follow('Faire un inventaire','Inventaire');await follow('Historique des stocks','Achat : Aliment');await follow('Estimer les besoins','Prévision alimentaire');
+ 
+ await tap('Nouvelle formule alimentaire');await input('Nom de la formule','Formule essai');
+ await tap('＋ Ajouter un ingrédient');await input('Ingrédient 1','Maïs');
+ await tap('＋ Ajouter un âge');await input('Nom de l’âge','Finition');await input('Premier jour','1');
+ await toggle('Jusqu’à la fin',true);await input('Quantité (kg)','100');has('100 kg');has('2 sacs de 50 kg');
+ await tap('Enregistrer la formule');
+ await follow('Modifier une formule','Modifier une formule');await tap('Mettre à jour les prix');await tap('Formule essai');
+ await input('Maïs · FCFA pour 1 kg','150');has('7 500 FCFA / sac');
+ await toggle('Entreprise essai',true);await toggle('Bande essai',true);await tap('Vérifier le tarif');has('1 bande(s) concernée(s)');
+ await tap('Confirmer et appliquer');has('Tarif 1');has('7 500 FCFA / sac');
+ const store=require(dir+'/features/feed/model.cjs'),saved=JSON.parse(raw), flock=saved.organisations[0].farms[0].bands[0];
+ const recent=new Date();const ym=[recent.getFullYear(),String(recent.getMonth()+1).padStart(2,'0'),String(recent.getDate()).padStart(2,'0')].join('-');
+ assert.equal(store.reference(saved,flock,recent.toISOString().slice(0,10)>ym?recent.toISOString().slice(0,10):ym)?.price,7500);
+ await back();has('Choisissez la recette à tarifer');await back(); await follow('Historique des tarifs','Historique');await follow('Renseigner le prix d’un aliment acheté','Prix');
+ await act(async()=>root.unmount()); await render(); has('Entreprise essai'); assert.equal(JSON.parse(raw).organisations[0].farms[0].bands[0].name,'Bande essai');
+ await act(async()=>root.unmount());
+ console.log('Parcours réel JSX simulé: Accueil, Paramètres, Retour de 44dp, persistance, Entreprise, Ferme, Bande, Rapports, Ventes, Dépenses, Résultat, annulation de l’archivage, achat et application du tarif Magasin.');
+})().catch(e=>{console.error(e);process.exitCode=1;});

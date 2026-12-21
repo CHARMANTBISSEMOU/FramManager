@@ -1,0 +1,13 @@
+{
+  "dependencies": {
+    "esbuild": "0.25.12",
+    "react": "19.2.0",
+    "react-test-renderer": "19.2.0"
+  },
+  "name": "frammanager-ui-smoke",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "test": "node walkthrough.cjs"
+  }
+}

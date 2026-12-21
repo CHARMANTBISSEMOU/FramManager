@@ -90,13 +90,14 @@ const Sales=forwardRef(function Sales({state,route,go,back,commit},ref){
    saving.current=true;
    try{
     if(!isDate(date)){setError('Saisissez une date valide au format AAAA-MM-JJ.');return;}
+    if(changeFlag.current)await persist(x=>sales.saveDraft(x,date,latest.current));
     let saved=0,empty=0;
     await persist(x=>{const p=route.period??{start:date,end:date,count:1},drafts=sales.allDrafts(x);const entered=Object.keys(drafts).filter(d=>d>=p.start&&d<=p.end&&sales.saleEntered(drafts[d]));saved=entered.length;empty=p.count-Object.keys(sales.allSales(x)).filter(d=>d>=p.start&&d<=p.end&&!entered.includes(d)).length-saved;return sales.saveSalePeriod(x,p,drafts,id);});
     if(!saved){setMessage('Aucune nouvelle vente à enregistrer.');return;}
     changeFlag.current=false;
     if(route.period){setMessage((saved===1?'Ventes enregistrées pour 1 jour.':'Ventes enregistrées pour '+saved+' jours.')+(empty>0?' '+empty+' jour'+(empty===1?' vide ignoré.':'s vides ignorés.') : ''));}else{nav('sales-saved',{saleDate:date},{replace:true});}
    }catch(e){
-    if(e.message.startsWith('Stock insuffisant'))nav('sales-stock',{saleDate:date,stockReason:e.message});
+    if(e.code==='SALE_STOCK')nav('sales-stock',{saleDate:date,stockReason:e.message});
    }finally{saving.current=false;}
  };
  useImperativeHandle(ref,()=>({save,requestBack:rawBack}));
@@ -133,18 +134,19 @@ const Sales=forwardRef(function Sales({state,route,go,back,commit},ref){
   const totals=sales.compute(lines,{partial:true});
   const actual=sales.allSales(b)[date];
   const p=route.period,prev=addDays(date,-1),next=addDays(date,1);
+  const editable=route.name==='sales-edit'&&canEdit;
   const show=d=>nav('sales-edit',{saleDate:d,period:p},{replace:true});
-  return <><Intro kicker={K} title={canEdit?'Enregistrer des ventes':'Consulter les ventes'} caption={canEdit?'Enregistrer reste accessible dans l’en-tête.':undefined}/>
+  return <><Intro kicker={K} title={editable?'Enregistrer des ventes':'Consulter les ventes'} caption={editable?'Enregistrer reste accessible dans l’en-tête.':undefined}/>
    <Tile title={dateText(date)} detail={'Jour '+bandDay(b,date)+(p&&p.count>1?' · '+(bandDay(b,date)-bandDay(b,p.start)+1)+' sur '+p.count+' jours':'')}/>
-   {p&&<View style={ui.topRow}><Action compact mode="quiet" label="‹ Jour précédent" disabled={prev<p.start} onPress={()=>show(prev)}/><Action compact mode="quiet" label="Jour suivant ›" disabled={next>p.end} onPress={()=>show(next)}/></View>}
-   {canEdit?lines.map((line,i)=>{
+   {editable&&p&&<View style={ui.topRow}><Action compact mode="quiet" label="‹ Jour précédent" disabled={prev<p.start} onPress={()=>show(prev)}/><Action compact mode="quiet" label="Jour suivant ›" disabled={next>p.end} onPress={()=>show(next)}/></View>}
+   {editable?lines.map((line,i)=>{
     const one=sales.compute([line],{partial:true});
     return <View style={ui.box} key={line.id}><View style={ui.topRow}><Text style={ui.tileTitle}>Ligne {i+1}</Text><Text style={ui.metricVal}>{cash(one.net)}</Text></View>
      <View style={ui.pair}><Numeric label="Quantité" value={line.quantity} onChange={v=>onLine(line.id,'quantity',v)} i={i}/><Numeric label="Prix unitaire" value={line.unitPrice} onChange={v=>onLine(line.id,'unitPrice',v)} i={i}/><Numeric label="Remise" value={line.discount} onChange={v=>onLine(line.id,'discount',v)} i={i}/></View>
      {lines.length>1&&<View style={{alignSelf:'flex-start'}}><Action compact mode="bare" label={'Retirer la ligne '+(i+1)} onPress={()=>changeRows(latest.current.filter(x=>x.id!==line.id))}/></View>}
     </View>;
    }):actual?.lines.map((line,i)=><Tile key={line.id} title={'Ligne '+(i+1)+' · '+cash(line.net)} detail={fmt(line.quantity)+' poulets · '+cash(line.unitPrice)+' par poulet · Remise '+cash(line.discount)}/>)}
-   {canEdit&&<Action label="＋ Ajouter une ligne dans cet écran" mode="outline" onPress={()=>changeRows([...latest.current,{id:id(),label:'',quantity:'',unitPrice:'',discount:''}])}/>}
+   {editable&&<Action label="＋ Ajouter une ligne dans cet écran" mode="outline" onPress={()=>changeRows([...latest.current,{id:id(),label:'',quantity:'',unitPrice:'',discount:''}])}/>}
    {card('Total de la saisie',fmt(totals.quantity)+' poulets · Remise totale de '+cash(totals.discount),cash(totals.net))}{message&&<Text style={ui.note}>{message}</Text>}{err}
   </>;
  }

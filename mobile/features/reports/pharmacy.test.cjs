@@ -135,3 +135,15 @@ test('achat et prix facultatifs ; archives et anciens produits ne sont pas réin
  assert.throws(()=>i.createVetProduct(s0,o,f,{...boxed,count:'1,5'}),/nombre entier/);
  assert.throws(()=>i.createVetProduct({...s0,session:'unknown'},o,f,boxed),/droit/);
 });
+test('créer et utiliser est atomique : achat, produit et ligne du rapport sont persistés ensemble',()=>{
+ const s=fixture(), input={purchaseMode:'bulk',name:'Nouveau vrac',measure:'kg',quantity:'1,5',total:'2250'};
+ const source={products:[{id:'new-row',name:'',quantity:'500',price:''}]};
+ const result=p.createAndSelect(s,ids,d,d2,input,'create-use',source,'new-row');
+ assert.equal(i.availableMilli(stock(result.state),'create-use'),1500000);
+ assert.equal(r.reportDrafts(band(result.state))[d].products[0].catalogId,'create-use');
+ assert.equal(result.draft.products[0].price,''); // achat postérieur au rapport
+ assert.equal(stock(s).items.some(x=>x.id==='create-use'),false);
+ assert.throws(()=>p.createAndSelect(s,ids,d,d2,input,'discarded',source,'removed-row'),/ligne.*retirée/);
+ assert.throws(()=>p.createAndSelect(s,{...ids,bandId:'unknown'},d,d2,input,'denied',source,'new-row'),/Bande non modifiable/);
+ assert.equal(stock(s).items.some(x=>x.id==='denied'),false);
+});

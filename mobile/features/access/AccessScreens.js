@@ -1,5 +1,5 @@
 import React, {useState} from 'react';
-import { Alert, Image, Pressable, View } from 'react-native';
+import { Alert, Image, Linking, Pressable, View } from 'react-native';
 import { Text } from '../layout/AppText';
 import * as Clipboard from 'expo-clipboard';
 import * as Picker from 'expo-image-picker';
@@ -9,6 +9,8 @@ const m=require('./model.cjs');
 const stock=require('../inventory/model.cjs');
 const profiles=require('./local-profile.cjs');
 const textSize=require('../layout/text-size.cjs');
+const {safeConsoleUrl}=require('./admin-console-url.cjs');
+const adminConsoleUrl=safeConsoleUrl(process.env.EXPO_PUBLIC_ADMIN_CONSOLE_URL);
 const {effectiveAmount}=require('../bandSettings/model.cjs');
 const {totalCharges,journal}=require('../reports/model.cjs');
 const balance=b=>effectiveAmount(b,'sales')-totalCharges(b);
@@ -76,6 +78,9 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
    <Section>Données et mise à jour</Section>
    <Tile title="Stockage sur cet appareil" detail="La synchronisation en ligne n’est pas encore configurée."/>
    <Tile title="Mise à jour de l’application" detail="Vérifiée au démarrage, sans bloquer l’ouverture."/>
+   {adminConsoleUrl&&state.session?<><Section>Administration</Section>
+    <Tile title="Console de super-administration" detail="Application web séparée · authentification et habilitation vérifiées sur le serveur" onPress={()=>Linking.openURL(adminConsoleUrl).catch(()=>Alert.alert('Console indisponible','Le navigateur n’a pas pu ouvrir la console.'))}/>
+   </>:null}
  </>;
  if(name==='account')return <>
    <Intro title="Compte" caption="Votre espace sur cet appareil."/>

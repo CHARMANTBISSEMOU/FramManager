@@ -27,7 +27,9 @@ export function Toggle({title,detail,value,onChange}) {
 }
 export const ui=StyleSheet.create({
  screen:{flex:1,backgroundColor:colors.base}, body:{paddingHorizontal:22,paddingTop:18,paddingBottom:36,gap:10}, homeBody:{paddingTop:34},
- top:{minHeight:90,backgroundColor:colors.white,borderBottomColor:colors.line,borderBottomWidth:StyleSheet.hairline,justifyContent:'flex-end',paddingHorizontal:22,paddingBottom:18}, topHome:{paddingBottom:19}, topRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
+ top:{minHeight:90,backgroundColor:colors.white,borderBottomColor:colors.line,borderBottomWidth:StyleSheet.hairline,justifyContent:'flex-end',paddingHorizontal:22,paddingBottom:18}, topHome:{paddingBottom:19},
+ pageTop:{minHeight:52,backgroundColor:colors.white,borderBottomColor:colors.line,borderBottomWidth:StyleSheet.hairline,justifyContent:'center',paddingHorizontal:16,paddingVertical:4},
+ topRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
  logo:{width:36,height:36,borderRadius:8,backgroundColor:colors.navy,alignItems:'center',justifyContent:'center'}, logoText:{color:'#FFF',fontSize:13,fontWeight:'900'},
  intro:{gap:5,marginBottom:10}, kicker:{fontSize:11,color:colors.navy,textTransform:'uppercase',fontWeight:'700'}, title:{color:colors.ink,fontSize:27,fontWeight:'900',letterSpacing:-0.75},homeTitle:{fontSize:36,letterSpacing:-1},
  caption:{fontSize:15,color:colors.quiet,lineHeight:22},muted:{color:colors.quiet,fontSize:13,lineHeight:18}, section:{fontSize:20,fontWeight:'800',color:colors.ink,marginTop:17,marginBottom:2},

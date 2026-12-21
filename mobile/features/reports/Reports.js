@@ -50,16 +50,15 @@ export default function Reports({state,route,go,back,commit}){
  async function addVet(){
   if(vetSaving.current||!addingVet)return;
   vetSaving.current=true;setError('');setVetBusy(true);
-  const id=key();let item;
+  const id=key();let selected;
   const target=addingVet;
   try{
    await commit(s=>{
-    const hasPurchase=stock.initialVetDetails(vetForm).receipt!==null;
-    const next=stock.createVetProduct(s,route.orgId,route.farmId,{...vetForm,id,effectiveDate:hasPurchase?today:entryDate,boughtOn:today});
-    item=stock.list(next,route.orgId,route.farmId,'vet').items.find(x=>x.id===id);
-    return next;
+    const result=pharmacy.createAndSelect(s,route,entryDate,today,vetForm,id,latest.current,target);
+    selected=result.draft;
+    return result.state;
    });
-   vetPatch(target,row=>pharmacy.select(row,{name:item.name,item},entryDate));setAddingVet(null);
+   latest.current=selected;draw(selected);setAddingVet(null);
   }catch(e){setError(e.message);}finally{vetSaving.current=false;setVetBusy(false);}
  }
  const K=b.name+' / '+(right==='band.expenses'?'Dépenses':'Rapports');
