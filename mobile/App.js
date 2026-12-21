@@ -4,6 +4,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import ScrollView from './features/layout/FocusedScrollView';
 import UpdateBanner from './features/updates/UpdateBanner';
+import useCloudBackupAuto from './features/cloudBackup/auto';
 import * as Updates from 'expo-updates';
 import Storage from 'expo-sqlite/kv-store';
 import AccessScreens from './features/access/AccessScreens';
@@ -57,6 +58,7 @@ function useLocalState() {
 function Parcours({updateReady}) {
  const [stack,setStack]=useState([home]);
  const {state,commit,storageMessage,storageLoading,waitForSave}=useLocalState();
+ useCloudBackupAuto(state,commit,!storageLoading&&!storageMessage);
  const route=stack.at(-1),salesRef=useRef(null);
  const salesRoute=route.name.startsWith('sales')||route.name.startsWith('result');
  const saleOrg=route.name==='sales-edit'?access.orgOf(state,route.orgId):null;

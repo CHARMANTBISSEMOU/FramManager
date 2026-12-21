@@ -1,0 +1,61 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {createFirebaseAuth}=require('../mobile/features/access/firebase-auth.cjs');
+const {createFirestoreBackup}=require('../mobile/features/cloudBackup/firestore.cjs');
+const {createLocalProfile}=require('../mobile/features/access/local-profile.cjs');
+const access=require('../mobile/features/access/model.cjs');
+const projectId='demo-frammanager';
+const A='http://127.0.0.1:9099',F='http://127.0.0.1:8080';
+const envOk=process.env.FIREBASE_AUTH_EMULATOR_HOST==='127.0.0.1:9099'&&process.env.FIRESTORE_EMULATOR_HOST==='127.0.0.1:8080'&&process.env.GCLOUD_PROJECT===projectId;
+if(!envOk)throw Error('Cette recette refuse de fonctionner hors des émulateurs locaux.');
+function auth(){return createFirebaseAuth({projectId,apiKey:'fake-only-emulator',emulatorOrigin:A});}
+function cloud(a){return createFirestoreBackup({projectId,auth:a,emulatorOrigin:F});}
+async function codes(){
+ const r=await fetch(A+'/emulator/v1/projects/'+projectId+'/oobCodes');assert.equal(r.ok,true);
+ return (await r.json()).oobCodes;
+}
+async function verify(email,password){
+ const a=auth(),created=await a.signUp(email,password);assert.equal(created.emailVerified,false);
+ await assert.rejects(cloud(a).status(),e=>e.code==='auth');
+ await a.sendVerification();
+ const code=(await codes()).find(x=>x.email===email&&x.requestType==='VERIFY_EMAIL')?.oobCode;
+ assert.equal(typeof code,'string');
+ const r=await fetch(A+'/identitytoolkit.googleapis.com/v1/accounts:update?key=fake-only-emulator',{
+  method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({oobCode:code})
+ });
+ assert.equal(r.ok,true);a.signOut();
+ assert.equal((await a.signIn(email,password)).emailVerified,true);
+ return a;
+}
+test('authentification, mot de passe oublié, règles inter-comptes, restauration et conflit sur Firebase local',async()=>{
+ const email='receipt@example.invalid', password='Fictif-test-782!',a=await verify(email,password),other=await verify('autre@example.invalid',password);
+ const before=await codes();
+ const reset=await a.requestPasswordReset(email);
+ assert.equal(reset,await a.requestPasswordReset('aucun-compte@example.invalid'));
+ const resetCode=(await codes()).find(x=>!before.some(y=>y.oobCode===x.oobCode)&&x.email===email&&x.requestType==='PASSWORD_RESET')?.oobCode;
+ assert.equal(typeof resetCode,'string');
+ const newPassword='Nouveau-fictif-167!';
+ const applied=await fetch(A+'/identitytoolkit.googleapis.com/v1/accounts:resetPassword?key=fake-only-emulator',{
+  method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({oobCode:resetCode,newPassword})
+ });
+ assert.equal(applied.ok,true);
+ a.signOut();
+ await assert.rejects(a.signIn(email,password),/incorrect/);
+ await a.signIn(email,newPassword);
+ let local=createLocalProfile(access.initialState(),'local-fake-receipt','Profil de recette');
+ local=access.createCompany(local,{id:'org',name:'Entreprise fictive',registered:'Décembre 2026'});
+ local=access.createFarm(local,'org',{id:'ferme',name:'Ferme fictive'});
+ local=access.createBand(local,'org','ferme',{id:'bande',name:'Bande fictive',received:250,arrivalDate:'2026-12-01',type:'Chair'});
+ const repo=cloud(a);
+ const one=await repo.save(local,null);assert.equal(one.revision,1);
+ assert.equal(await cloud(other).read(),null);
+ const forbidden=await fetch(F+'/v1/projects/'+projectId+'/databases/(default)/documents/backupVaults/'+a.getCurrentUser().uid,{
+  headers:{Authorization:'Bearer '+await other.getIdToken()}
+ });
+ assert.equal(forbidden.status,403);
+ const phone2=auth();await phone2.signIn(email,newPassword);
+ const r=await cloud(phone2).read();assert.equal(r.state.organisations[0].farms[0].bands[0].received,250);
+ const writes=await Promise.allSettled([repo.save(local,1),cloud(phone2).save(local,1)]);
+ assert.equal(writes.filter(x=>x.status==='fulfilled').length,1);
+ assert.equal((await cloud(phone2).status()).revision,2);
+});

@@ -322,7 +322,7 @@ function reconcileReports(data,bandId,entries,author,kind){
    const deltaMilli=(current.get(itemId)??0)-(wanted.get(itemId)??0);
    if(!deltaMilli)continue;
    const item=data.items.find(x=>x.id===itemId);
-   if(!item||item.archived)continue;
+   if(!item||(item.archived&&deltaMilli<0))continue;
    let when;try{when=movementDate(report.date);}catch{continue;}
    const id=JSON.stringify([source,bandId,when,report.rev,itemId]);
    if(data.movements.some(x=>x.id===id))continue;

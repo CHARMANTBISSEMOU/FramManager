@@ -1,0 +1,28 @@
+import {useEffect,useRef,useState} from 'react';
+import {AppState} from 'react-native';
+import {cloudServices} from './services';
+const {backupMeta,mutationOf}=require('./model.cjs');
+
+export default function useCloudBackupAuto(state,commit,ready){
+ const ref=useRef({state,commit});
+ ref.current={state,commit};
+ const [seq,signal]=useState(0);
+ useEffect(()=>{
+  if(!cloudServices)return;
+  const unsubscribe=cloudServices.auth.subscribe(()=>signal(n=>n+1));
+  const focus=AppState?.addEventListener?.('change',v=>{if(v==='active')signal(n=>n+1);});
+  return ()=>{unsubscribe();focus?.remove();};
+ },[]);
+ useEffect(()=>{
+  const uid=cloudServices?.auth.getCurrentUser()?.uid;
+  if(!uid||!ready||state.cloudBackupPreference?.uid!==uid||!state.cloudBackupPreference.enabled||
+     backupMeta(state,uid)===null||state.cloudBackupMeta.localMutation===mutationOf(state))return;
+  let active=true, retry;
+  const run=async()=>{
+   try{await cloudServices.sync.flush({getState:()=>ref.current.state,commit:f=>ref.current.commit(f),automatic:true});}
+   catch(e){if(active&&e.code==='offline'&&!retry)retry=setTimeout(run,60000);}
+  };
+  const timer=setTimeout(run,1800);
+  return ()=>{active=false;clearTimeout(timer);clearTimeout(retry);};
+ },[ready,state,seq]);
+}

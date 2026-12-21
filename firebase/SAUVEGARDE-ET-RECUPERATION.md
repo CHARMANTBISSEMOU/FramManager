@@ -1,0 +1,64 @@
+# Compte Firebase et récupération FramManager
+
+## Parcours
+1. Depuis Paramètres, ouvrir **Compte Firebase et sauvegarde**, créer un
+   compte e-mail ou se connecter. Confirmer son adresse. Le bouton **Mot de
+   passe oublié** transmet une demande à Firebase sans afficher si l’adresse
+   existe. Firebase doit avoir la protection d’énumération activée ; un
+   message générique seul ne protège pas l’API distante.
+2. Sur l’ancien appareil, **Sauvegarder maintenant**. La personne voit le
+   compte destinataire et confirme. Un numéro et une date apparaissent
+   après confirmation du serveur. Après la première copie, le réglage de
+   sauvegarde automatique reste facultatif. Il envoie les modifications
+   seulement pendant une session Firebase ouverte. Une modification reste
+   d’abord enregistrée localement ; le statut indique si elle est en retard.
+3. Sur un appareil neuf, se connecter au même compte, afficher la sauvegarde
+   disponible, puis **Récupérer sur ce téléphone** et confirmer. On retrouve
+   le profil local, ses entreprises, fermes, bandes et données métier. L’ID
+   Firebase n’est pas l’ID du profil local. Aucun rôle de serveur n’est
+   déduit de la copie restaurée.
+4. Un espace déjà créé sur le nouvel appareil n’est **jamais** écrasé.
+   Si la sauvegarde en ligne a changé depuis la dernière copie connue de
+   cet appareil, la nouvelle écriture est refusée. Ne pas conseiller
+   d’effacer ses données ou de désinstaller l’application pour lever ce refus.
+
+## Ce qui est sauvegardé, et ce qui ne l’est pas
+Copie privée de l’état métier SQLite, dont rapports, ventes, participants,
+formules, prix, stocks et messages locaux, sous le compte confirmé. Écriture
+atomique Firestore avec contrôle de concurrence ; ni photo de profil, ni
+photos produits, ni pièces jointes PDF locales ne sont transférées : les
+PDF de bilan restent régénérables. Pas de jeton, clé ni mot de passe dans
+la copie ni dans SQLite. Les fichiers demanderont un chantier de stockage
+privé séparé. La copie actuelle est limitée à douze segments de 100 000
+unités UTF-16 : au-delà on refuse sans rien envoyer. Ce n’est pas une
+synchronisation multi-utilisateur ; aucun compte de production restauré lors
+des essais.
+
+Le compte Firebase reste en mémoire dans cette version : pas de perte de
+session **locale** quand on ferme l’application, mais reconnexion en ligne
+nécessaire après fermeture complète. Une session Firebase persistante
+nécessitera une solution de stockage natif vérifiée sur Android. La connexion
+n’est visible que si les deux paramètres publics sont fournis au build.
+Les règles côté serveur obligent le vrai UID et une adresse confirmée.
+
+## Configuration et recette hors production
+- Paramètres publics au build : EXPO_PUBLIC_FRAMMANAGER_FIREBASE_PROJECT_ID et
+  EXPO_PUBLIC_FRAMMANAGER_FIREBASE_API_KEY (configuration de l’application
+  cliente, pas une clé Admin). Ne jamais ajouter une clé de compte de service
+  ou un jeton au code. Restreindre la configuration cliente selon les
+  recommandations Firebase et valider les quotas, règles et accès.
+- Projet isolé : demo-frammanager dans Firebase Emulator Suite. Lancer
+  npm run test:backup depuis firebase/ après installation du CLI compatible
+  avec la version Java. La recette refuse toute exécution hors des deux
+  émulateurs locaux. Elle teste vérification d’adresse, changement réel
+  d’un mot de passe fictif et reconnexion, deux comptes différents, deux
+  clients sur le même compte, écriture concurrente et stockage local.
+- Aucun déploiement Firebase ni configuration cliente active dans la version
+  publiée actuelle. Vérifier les règles sur la base de test, puis faire une
+  recette sur deux appareils. Autoriser un premier vrai transfert seulement
+  depuis l’application, après confirmation de son compte et du périmètre.
+- Le compte e-mail et la sauvegarde utilisent HTTPS, sans nouveau module
+  natif. Envisager une OTA seulement après configuration et tests sur le
+  runtime ciblé. Connexion native Google, notifications FCM et stockage
+  sécurisé d’une session sont des lots d’APK distincts si leurs modules
+  ne figurent pas dans l’APK installé.

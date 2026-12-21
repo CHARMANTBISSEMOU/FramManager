@@ -68,3 +68,43 @@ test('les deux noms et le jour partagé apparaissent avant et après validation'
  assert.match(r.ageConflicts([{id:'a',name:'Lancement',from:'1',open:true},{id:'b',name:'Finition',from:'20',to:'25'}])[0].message,/du jour 20 au jour 25/);
  assert.equal(r.ageConflicts([{id:'a',from:'2',to:''},{id:'b',from:'2',to:'10'}]).length,0);
 });
+
+test('contrat Magasin : achat, inventaire et prévision ne publient pas de tarif ni ne bloquent les rapports',()=>{
+ const ops=require('../storeOps/model.cjs'),forecast=require('../feedForecast/model.cjs');
+ const reports=require('../reports/model.cjs'),p=require('../reports/pharmacy.cjs');
+ const day1='2026-10-10',day2='2026-10-11',day3='2026-10-12';
+ let s=state();
+ const saveDay=(state,orgId,date,sacks,id)=>{
+  const next=a.updateBand(state,orgId,'farm','band',b=>reports.saveDraft(b,date,{sacks}),'band.reports.write');
+  return p.save(next,{orgId,farmId:'farm',bandId:'band'},date,()=>id);
+ };
+ // First reports may be saved before a price or certified stock count exists.
+ for(const org of ['org1','org2','org3'])s=saveDay(s,org,day1,'2','r1');
+ assert.equal(reports.journal(lookup(s,'org1'))[0].amount,null);
+ let store=m.mine(s)[0],formula=store.formulas[0];
+ const maize=ops.recipeStockItem(store,formula.recipe.ingredients[0]);
+ const bran=ops.recipeStockItem(store,formula.recipe.ingredients[1]);
+ s=ops.recordBatch(s,'mag','purchase',{id:'test-buy',date:day1,rows:[
+  {ingredientId:maize.id,quantity:250,mode:'unit',amount:170},
+  {ingredientId:bran.id,quantity:2,mode:'total',amount:10000}
+ ]});
+ s=ops.recordBatch(s,'mag','count',{id:'test-count',date:day2,rows:[
+  {ingredientId:maize.id,quantity:120}, // no required price
+  {ingredientId:bran.id,quantity:1,mode:'unit',amount:5200}
+ ]});
+ store=m.mine(s)[0];
+ const predicted=forecast.batch(store,formula,16,2,day2,ops.stockAt);
+ assert.deepEqual(predicted.ingredients.map(x=>[x.needKg,x.stockKg,x.shortKg]),[[80,120,0],[20,40,0]]);
+ assert.equal(predicted.cost,16200);
+ assert.equal(ops.lastPurchase(store,bran.id,day2).unitPrice,5000);
+ assert.equal(ops.lastValuation(store,bran.id,day2).unitPrice,5200);
+ assert.equal(m.reference(s,lookup(s,'org1'),day2),null);
+ assert.equal(reports.journal(lookup(s,'org1'))[0].amount,null);
+ s=r.saveTariff(s,'mag',{...input,effectiveDate:day2});
+ for(const org of ['org1','org2','org3'])s=saveDay(s,org,day3,'25','r2'); // > recorded stock, not blocked
+ assert.deepEqual(['org1','org2','org3'].map(org=>reports.journal(lookup(s,org)).map(row=>row.amount)),[
+  [187500,null],[187500,null],[null,null]
+ ]);
+ assert.equal(ops.stockAt(m.mine(s)[0],maize.id,day3),120);
+ assert.equal(ops.stockAt(m.mine(s)[0],bran.id,day3),1);
+});

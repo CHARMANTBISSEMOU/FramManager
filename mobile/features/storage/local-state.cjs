@@ -1,6 +1,7 @@
 'use strict';
 const {initialState}=require('../access/model.cjs');
 const {restoreLocalProfile}=require('../access/local-profile.cjs');
+const {mutationOf,snapshotChanged}=require('../cloudBackup/model.cjs');
 const key='frammanager-v2-local-state-v1';
 const unavailable='Le stockage local est indisponible. Aucune donnée existante n’a été remplacée.';
 function createLocalState(storage){
@@ -24,8 +25,9 @@ function createLocalState(storage){
    if(!loadPromise)throw new Error('Le stockage se prépare. Réessayez dans un instant.');
    await loadPromise;
    if(!ready)throw new Error(unavailable);
-   const next=update(current);
-   if(next===current)return next;
+   const changed=update(current);
+   if(changed===current)return changed;
+   const next=snapshotChanged(current,changed)?{...changed,backupMutation:mutationOf(current)+1}:changed;
    try{await storage.setItem(key,JSON.stringify(next));}
    catch{throw new Error('L’enregistrement local a échoué. Vos modifications n’ont pas été validées.');}
    current=next;

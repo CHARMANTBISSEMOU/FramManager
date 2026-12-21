@@ -26,6 +26,7 @@ async function show(id){
    dt.textContent=row.label;dd.textContent=String(row.value);$('rows').append(dt,dd);
   }
   $('details').hidden=false;
+  if(data.available===false){$('status').textContent='Indicateurs non alimentés. Aucun chiffre disponible.';return;}
   $('status').textContent=$('rows').childElementCount?'Lecture seule.':'Aucun résultat communiqué par le serveur.';
  }catch(e){
   if(requestId!==sequence)return;
@@ -39,7 +40,7 @@ async function start(){
   if(!Array.isArray(capabilities))throw new Error();
   for(const [id,label] of Object.entries(groups)){
    const button=document.createElement('button');button.type='button';button.disabled=!capabilities.includes(id);
-   button.textContent=label+(button.disabled?' · Non connecté':'');
+   button.textContent=label+(button.disabled?' · Non habilité ou non raccordé':'');
    button.addEventListener('click',()=>show(id));$('areas').append(button);
   }
   $('areas').hidden=false;

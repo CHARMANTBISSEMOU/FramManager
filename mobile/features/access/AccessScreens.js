@@ -1,3 +1,4 @@
+import CloudAccount,{cloudAccountReady} from '../cloudBackup/CloudAccount';
 import React, {useState} from 'react';
 import { Alert, Image, Linking, Pressable, View } from 'react-native';
 import { Text } from '../layout/AppText';
@@ -78,10 +79,12 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
    <Section>Données et mise à jour</Section>
    <Tile title="Stockage sur cet appareil" detail="La synchronisation en ligne n’est pas encore configurée."/>
    <Tile title="Mise à jour de l’application" detail="Vérifiée au démarrage, sans bloquer l’ouverture."/>
+   {cloudAccountReady&&<Tile title="Compte Firebase et sauvegarde" detail="Connexion, mot de passe oublié et récupération sur un autre téléphone" onPress={()=>go({name:'cloud-account'})}/>}
    {adminConsoleUrl&&state.session?<><Section>Administration</Section>
     <Tile title="Console de super-administration" detail="Application web séparée · authentification et habilitation vérifiées sur le serveur" onPress={()=>Linking.openURL(adminConsoleUrl).catch(()=>Alert.alert('Console indisponible','Le navigateur n’a pas pu ouvrir la console.'))}/>
    </>:null}
  </>;
+ if(name==='cloud-account')return <CloudAccount state={state} commit={commit}/>;
  if(name==='account')return <>
    <Intro title="Compte" caption="Votre espace sur cet appareil."/>
    {state.session?<Tile title={state.localProfile?.name??'Espace local'} detail="Données conservées sur cet appareil"/>:<Action label="Ouvrir un espace local" onPress={()=>go({name:'login'})}/>}

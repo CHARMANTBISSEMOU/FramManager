@@ -9,7 +9,7 @@ const headers = {
 const response=(status,value)=>new Response(JSON.stringify(value),{status,headers});
 const denied=()=>response(403,{error:'Accès non autorisé.'});
 
-function createAdminHandler({verifySession,findAdminGrant,functions={}}={}) {
+function createAdminHandler({verifySession,findAdminGrant,functions={},now=Date.now}={}) {
  if(typeof verifySession!=='function'||typeof findAdminGrant!=='function')throw new TypeError('Vérification serveur et registre d’habilitations obligatoires.');
  return async function handle(request) {
   try {
@@ -20,7 +20,7 @@ function createAdminHandler({verifySession,findAdminGrant,functions={}}={}) {
    if(!session||typeof session.uid!=='string'||!session.uid||session.revoked!==false||session.mfaVerified!==true)return denied();
    const grant=await findAdminGrant(session.uid);
    if(grant?.uid!==session.uid||grant.active!==true||grant.role!=='super-admin'||!Array.isArray(grant.capabilities))return denied();
-   if(grant.expiresAt!=null&&(!Number.isFinite(grant.expiresAt)||grant.expiresAt<=Date.now()))return denied();
+   if(grant.expiresAt!=null&&(!Number.isFinite(grant.expiresAt)||grant.expiresAt<=now()))return denied();
    const can=(id)=>Object.hasOwn(functions,id)&&grant.capabilities.includes(id);
    if(path==='/api/admin/session')return response(200,{capabilities:Object.keys(functions).filter(can)});
    const match=/^\/api\/admin\/([a-z][a-z0-9-]{0,59})$/.exec(path);
@@ -34,7 +34,7 @@ function createAdminHandler({verifySession,findAdminGrant,functions={}}={}) {
        !((typeof value==='string'&&value.length<=500)||Number.isFinite(value)))throw new Error('Ligne invalide.');
     return {label,value};
    });
-   return response(200,{data:{rows}});
+   return response(200,{data:{rows,...(result.available===false?{available:false}:{})}});
   }catch {
    return response(503,{error:'Console temporairement indisponible.'});
   }

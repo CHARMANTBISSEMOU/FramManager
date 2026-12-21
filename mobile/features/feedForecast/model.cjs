@@ -38,6 +38,10 @@ function estimate(store,formula,rows,when,stockAt=()=>null){
  for(const {age,bags} of rows){
   need(Number.isFinite(bags)&&bags>=0,'Consommation invalide.');
   const stage=recipe.stages.find(s=>s.from<=age&&(s.to==null||s.to>=age));
+  if(bags===0){
+   ret.push({age,bags,stage:stage?.name??'Aucune consommation'});
+   continue;
+  }
   need(stage,'Aucun stade ne couvre le jour '+age+'.');
   const mass=recipe.ingredients.reduce((n,i)=>n+(stage.quantities[i.id]??0),0);
   need(mass>0,'Recette sans quantité au jour '+age+'.');
@@ -67,7 +71,7 @@ function estimate(store,formula,rows,when,stockAt=()=>null){
   return {id:i.id,name:i.name,needKg:round(kg),stockKg:available,shortKg:available===null?null:round(Math.max(0,kg-available)),cost,complete:available===null?null:Math.floor(available/each+1e-9)};
  });
  return {rows:ret,ingredients,totalBags:rows.reduce((n,x)=>n+x.bags,0),
-  complete:rows.length===1&&ingredients.every(x=>x.complete!==null)?Math.min(...ingredients.map(x=>x.complete)):null,
+  complete:rows.length===1&&ingredients.length>0&&ingredients.every(x=>x.complete!==null)?Math.min(...ingredients.map(x=>x.complete)):null,
   cost:ingredients.every(x=>x.cost!==null)?Math.round(ingredients.reduce((n,x)=>n+x.cost,0)):null,
   partialCost:Math.round(ingredients.reduce((n,x)=>n+(x.cost??0),0))};
 }

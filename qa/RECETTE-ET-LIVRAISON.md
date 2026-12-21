@@ -45,7 +45,7 @@ pas avec Expo Go. Aucun jeu fictif envoyé à la base d’exploitation.
 | En-tête plus court, raccourcis, navigation, corrections de formulaires, calculs, PDFs et textes de guide | OTA si le code n’ajoute aucune dépendance native et si l’empreinte correspond exactement à l’APK ciblé |
 | Contrat de l’agent, navigation guidée et appel HTTPS à un service déjà autorisé | OTA si JavaScript seulement ; ne jamais intégrer de clé fournisseur dans l’application |
 | Ouverture de la console web sécurisée depuis Paramètres | OTA pour le lien ; déploiement de la console et de son serveur HTTPS, identité et habilitations à tester séparément |
-| Firebase e-mail/mot de passe via SDK JS compatible | Peut être OTA en théorie ; vérifier le stockage de session et les règles avant d’activer. Aucun transfert de données automatique |
+| Firebase e-mail/mot de passe et sauvegarde via HTTPS | Aucun module natif ajouté pour ces parcours ; recette Auth + Firestore locale passée. Déployer les règles et vérifier une restauration entre deux appareils avant activation. L’envoi automatique est facultatif et limité à une session Firebase ouverte |
 | Google natif, configuration Android Firebase, notifications en arrière-plan, reconnaissance vocale native, permissions/plugins, icône ou nom du lanceur, changement Expo SDK | Nouvel APK signé ; pour push ajouter aussi le service qui envoie les notifications |
 | App qui se ferme avant de télécharger le correctif OTA | APK de secours à installer par-dessus l’ancienne version, même identifiant et même signature ; jamais de désinstallation ni d’effacement pour ce test |
 
@@ -69,3 +69,5 @@ forcer une empreinte pour faire accepter un paquet incompatible.
    des indicateurs minimaux en lecture seule. La console gère les comptes,
    entreprises, règles et versions **dans FramManager**, pas les téléphones
    des personnes ni leurs données hors application.
+
+**Vérification de l’APK 1.0.4** : Firebase Test Lab Robo a exploré 34 écrans et réalisé 111 actions sur Pixel 5 Android 11 ; verdict 1 réussite, aucun échec. Cela ne prouve ni la conservation des données de l’ancien téléphone ni le rendu de toutes les modifications ultérieures.

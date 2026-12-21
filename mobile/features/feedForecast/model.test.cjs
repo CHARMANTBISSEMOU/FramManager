@@ -43,3 +43,21 @@ test('une vraie recette et ses achats alimentent le devis dans les bonnes unité
  assert.equal(estimate.complete,3);
  assert.equal(estimate.cost,24600);
 });
+
+test('une consommation explicitement à zéro ne réclame aucun prix, ingrédient ou stock',()=>{
+ const only=[{age:3,bags:0}];
+ const f={...formula,recipe:{...formula.recipe,stages:[{
+  from:1,to:1,name:'Démarrage',quantities:{a:100,'b-ref':0}
+ },{from:2,to:2,name:'Croissance',quantities:{a:0,'b-ref':100}}]}};
+ const depot={...store,formulas:[f],tariffs:[{formulaId:'f',effectiveDate:when,inputs:[{id:'a',packKg:50,amount:10000}]}]};
+ const rows=[{age:1,bags:2},{age:2,bags:0},...only];
+ const mixed=m.estimate(depot,f,rows,when,ops.stockAt);
+ assert.equal(mixed.cost,20000);
+ assert.deepEqual(mixed.ingredients.map(x=>x.name),['Maïs']);
+ assert.deepEqual(mixed.rows.map(x=>x.stage),['Démarrage','Croissance','Aucune consommation']);
+ const zero=m.estimate(depot,f,only,when,ops.stockAt);
+ assert.equal(zero.cost,0);
+ assert.equal(zero.complete,null,'Aucun ingrédient requis, donc pas de capacité déduite');
+ assert.deepEqual(zero.ingredients,[]);
+ assert.throws(()=>m.estimate(depot,f,[{age:3,bags:1}],when,ops.stockAt),/Aucun stade/);
+});
