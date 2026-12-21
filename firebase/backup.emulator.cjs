@@ -17,6 +17,11 @@ async function codes(){
 async function verify(email,password){
  const a=auth(),created=await a.signUp(email,password);assert.equal(created.emailVerified,false);
  await assert.rejects(cloud(a).status(),e=>e.code==='auth');
+ const headers={Authorization:'Bearer '+await a.getIdToken()};
+ const base=F+'/v1/projects/'+projectId+'/databases/(default)/documents';
+ const unverified=await fetch(base+'/backupVaults/'+created.uid,{headers});
+ assert.equal(unverified.status,403,'Firestore refuse directement le propriétaire non vérifié');
+
  await a.sendVerification();
  const code=(await codes()).find(x=>x.email===email&&x.requestType==='VERIFY_EMAIL')?.oobCode;
  assert.equal(typeof code,'string');
@@ -53,6 +58,13 @@ test('authentification, mot de passe oublié, règles inter-comptes, restauratio
   headers:{Authorization:'Bearer '+await other.getIdToken()}
  });
  assert.equal(forbidden.status,403);
+ const documents=F+'/v1/projects/'+projectId+'/databases/(default)/documents';
+ const ownerToken=await a.getIdToken();
+ const headers={Authorization:'Bearer '+ownerToken};
+ assert.equal((await fetch(documents+'/backupVaults/'+a.getCurrentUser().uid)).status,403,'Le public ne lit pas une sauvegarde privée');
+ assert.equal((await fetch(documents+'/backupVaults',{headers})).status,403,'Un utilisateur ne peut pas énumérer les coffres');
+ assert.equal((await fetch(documents+'/publicOrganisations/fictive',{headers})).status,403,'Les projections hors sauvegarde restent fermées');
+
  const phone2=auth();await phone2.signIn(email,newPassword);
  const r=await cloud(phone2).read();assert.equal(r.state.organisations[0].farms[0].bands[0].received,250);
  const writes=await Promise.allSettled([repo.save(local,1),cloud(phone2).save(local,1)]);

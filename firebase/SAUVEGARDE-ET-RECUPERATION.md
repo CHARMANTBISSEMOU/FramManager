@@ -53,10 +53,11 @@ Les règles côté serveur obligent le vrai UID et une adresse confirmée.
   émulateurs locaux. Elle teste vérification d’adresse, changement réel
   d’un mot de passe fictif et reconnexion, deux comptes différents, deux
   clients sur le même compte, écriture concurrente et stockage local.
-- Aucun déploiement Firebase ni configuration cliente active dans la version
-  publiée actuelle. Vérifier les règles sur la base de test, puis faire une
-  recette sur deux appareils. Autoriser un premier vrai transfert seulement
-  depuis l’application, après confirmation de son compte et du périmètre.
+- Les règles privées de `backup-only.rules` sont publiées sur Firestore ;
+  les accès client hors sauvegarde restent refusés. La recette locale
+  utilise ces mêmes règles. Vérifier aussi la récupération sur deux
+  appareils. Le premier envoi est confirmé dans l’application avec le
+  compte destinataire ; il ne se déclenche pas par la seule connexion.
 - Le compte e-mail et la sauvegarde utilisent HTTPS, sans nouveau module
   natif. Envisager une OTA seulement après configuration et tests sur le
   runtime ciblé. Connexion native Google, notifications FCM et stockage

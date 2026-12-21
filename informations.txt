@@ -38,9 +38,12 @@ Dernière vérification : 21 décembre 2026 (heure du Cameroun)
    à le récupérer et à l’intégrer à la configuration du build.
    Authentication → Modes de connexion : Google et e-mail/mot de passe activés.
    Offre Spark ; facturation non activée. Aucun transfert de données effectué.
-   À faire : intégrer et tester la connexion sur Android. Firestore, Storage,
-   synchronisation, chat entre téléphones et notifications push ne sont
-   pas activés par cette préparation. Les données restent dans SQLite.
+   Base Firestore (default) Standard : Johannesburg (africa-south1).
+   Règles déployées : firebase/backup-only.rules (copies privées par UID
+   avec adresse confirmée, refus du reste). Configuration Expo uniquement
+   Preview ; client Firebase « FramManager - Client REST ».
+   La sauvegarde personnelle ne remplace pas la synchronisation en équipe.
+   Storage, chat entre téléphones et notifications ne sont pas activés.
 
 4. TESTER LA VERSION ANDROID ACTUELLE
    APK de reprise : 1.0.4 (versionCode 5), signé comme l’APK 1.0.3 (code 4),

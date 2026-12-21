@@ -39,8 +39,10 @@ function createFirebaseAdapter({auth,db,now=()=>Date.now(),maxAuthAgeMs=3600000,
   if(!cookie)return null;
   let token;
   try{token=await auth.verifySessionCookie(cookie,true);}catch{return null;}
-  if(!verified(token,maxAuthAgeMs))return null;
-  return {uid:token.uid,revoked:false,mfaVerified:true};
+  if(!verified(token,maxAuthAgeMs)||!Number.isSafeInteger(token.exp))return null;
+  const expiresAt=Math.min(token.exp*1000,token.auth_time*1000+maxAuthAgeMs);
+  if(!Number.isSafeInteger(expiresAt)||expiresAt<=now())return null;
+  return {uid:token.uid,revoked:false,mfaVerified:true,expiresAt};
  }
  function verified(token,maxAge){
   const age=now()-token?.auth_time*1000;
@@ -65,8 +67,10 @@ function createFirebaseAdapter({auth,db,now=()=>Date.now(),maxAuthAgeMs=3600000,
  }]));
  const handle=createAdminHandler({verifySession,findAdminGrant,functions,now});
  return async request=>{
-  if(request.method!=='POST'||new URL(request.url).pathname!=='/api/admin/session'||!origin)return handle(request);
+  const route=new URL(request.url).pathname;
+  if(request.method!=='POST'||!['/api/admin/session','/api/admin/logout'].includes(route)||!origin)return handle(request);
   if(request.headers.get('origin')!==origin)return exchangeReply(403);
+  if(route==='/api/admin/logout')return exchangeReply(204,cookieName+'=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Strict');
   const token=/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(request.headers.get('authorization')??'')?.[1];
   if(!token||token.length>8192)return exchangeReply(403);
   let identity;

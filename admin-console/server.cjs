@@ -20,9 +20,14 @@ function createAdminHandler({verifySession,findAdminGrant,functions={},now=Date.
    if(!session||typeof session.uid!=='string'||!session.uid||session.revoked!==false||session.mfaVerified!==true)return denied();
    const grant=await findAdminGrant(session.uid);
    if(grant?.uid!==session.uid||grant.active!==true||grant.role!=='super-admin'||!Array.isArray(grant.capabilities))return denied();
-   if(grant.expiresAt!=null&&(!Number.isFinite(grant.expiresAt)||grant.expiresAt<=now()))return denied();
+   const verifiedAt=now();
+   if(grant.expiresAt!=null&&(!Number.isFinite(grant.expiresAt)||grant.expiresAt<=verifiedAt))return denied();
+   if(session.expiresAt!=null&&(!Number.isFinite(session.expiresAt)||session.expiresAt<=verifiedAt))return denied();
    const can=(id)=>Object.hasOwn(functions,id)&&grant.capabilities.includes(id);
-   if(path==='/api/admin/session')return response(200,{capabilities:Object.keys(functions).filter(can)});
+   if(path==='/api/admin/session'){
+    const endsAt=Math.min(grant.expiresAt??Infinity,session.expiresAt??Infinity);
+    return response(200,{capabilities:Object.keys(functions).filter(can),...(Number.isFinite(endsAt)?{validForMs:endsAt-verifiedAt}:{})});
+   }
    const match=/^\/api\/admin\/([a-z][a-z0-9-]{0,59})$/.exec(path);
    if(!match)return response(404,{error:'Page introuvable.'});
    const id=match[1];
