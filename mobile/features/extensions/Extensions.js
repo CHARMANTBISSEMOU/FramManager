@@ -4,6 +4,7 @@ import { Text } from '../layout/AppText';
 import * as Speech from 'expo-speech';
 import {Spotlight} from './Spotlight';
 import VoiceGuide from './VoiceGuide';
+import GuideQuestions from './GuideQuestions';
 import NavigationAssistant from './NavigationAssistant';
 import {Action,Tile,ui} from '../access/chrome';
 const m=require('./registry.cjs'),a=require('../access/model.cjs'),assistant=require('./assistant.cjs');
@@ -42,6 +43,7 @@ export default function Extensions({state,route,commit,go,children}){
    <Text style={ui.muted}>Un guide court, avec du texte et une lecture audio si vous le souhaitez.</Text>
    <View style={ui.row}><Action compact label="Voir le guide" onPress={()=>begin()}/><Action compact mode="quiet" label="Passer" onPress={markSeen}/></View>
   </View>}
+  {settings&&<GuideQuestions/>}
   {settings&&<Tile title="Relancer le guide" detail="Réafficher les invitations du guide sur les écrans" onPress={()=>begin(true)}/>}
   {!mode&&assist&&<Action compact mode="quiet" label="Assistant de navigation" onPress={()=>{setNotice('');setMode('shortcuts');}}/>}
   {mode==='examples'&&<View style={ui.box}><Text style={ui.tileTitle}>Revoir le guide au prochain passage ?</Text>

@@ -11,7 +11,7 @@ jobs:
     params:
       platform: android
       channel: preview
-      message: "Pilote Firebase : compte e-mail, sauvegarde privée et récupération"
+      message: "Firebase : vérification d’adresse et aide du guide sur les indésirables"
     hooks:
       before_update:
         - run: |
