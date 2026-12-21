@@ -51,8 +51,12 @@ jobs:
           sudo setfacl -m "u:$(id -un):rw" /dev/kvm
           "$sdk/emulator/emulator" -accel-check
           echo no | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force --name ci_smoke --package "$IMAGE"
-          "$sdk/emulator/emulator" -avd ci_smoke -accel on -no-window -no-audio -no-snapshot -gpu swiftshader_indirect > "$tmp/emulator.log" 2>&1 &
-          timeout 250 bash -c 'until [[ "$("$1" shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == 1 ]]; do sleep 3; done' _ "$adb"
+          df -h "$HOME" "$tmp"
+          "$sdk/emulator/emulator" -avd ci_smoke -accel on -no-window -no-audio -no-snapshot -no-boot-anim -partition-size 2048 -gpu swiftshader -feature -Vulkan > "$tmp/emulator.log" 2>&1 &
+          emulator_pid=$!
+          if ! timeout 300 bash -c 'until [[ "$("$1" shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == 1 ]]; do kill -0 "$2" || exit 1; sleep 3; done' _ "$adb" "$emulator_pid"; then
+            tail -n 80 "$tmp/emulator.log"; "$adb" devices -l; exit 1
+          fi
           "$adb" shell wm dismiss-keyguard
           "$adb" shell cmd connectivity airplane-mode enable
           "$adb" shell svc wifi disable
@@ -93,7 +97,7 @@ jobs:
           }
           ui find 'Ouvrir mon espace local'
           ui tap 'Paramètres'
-          ui find 'Ouvrir un espace local'
+          ui find 'Affichage'
           ui tap 'Retour'
           ui find 'Ouvrir mon espace local'
           ui missing 'Retour'
