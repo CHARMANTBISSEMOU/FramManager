@@ -18,7 +18,15 @@ export default function CloudAccount({state,commit}){
   update();
   return unsubscribe;
  },[]);
- const lock=useRef(false);
+ const lock=useRef(false),[,showCooldownEnd]=useState(0);
+ const verification=services?.auth.verificationState();
+ const availableAt=verification?.availableAt??0;
+ const resendWaiting=!!verification?.pending||availableAt>Date.now();
+ useEffect(()=>{
+  if(!user||user.emailVerified||availableAt<=Date.now())return;
+  const timer=setTimeout(()=>showCooldownEnd(n=>n+1),availableAt-Date.now()+20);
+  return ()=>clearTimeout(timer);
+ },[user?.uid,user?.emailVerified,availableAt]);
  const clean=()=>{setNotice('');setError('');setPass('');};
  async function run(fn){
   if(lock.current||!services)return;
@@ -33,8 +41,7 @@ export default function CloudAccount({state,commit}){
   const account=await (signup?auth.signUp(email,pass):auth.signIn(email,pass));
   setPass('');setUser(account);
   if(signup&&!account.emailVerified){
-   try{setNotice(await auth.sendVerification());}
-   catch{setError('Compte créé. Utilisez « Envoyer le lien de confirmation » pour réessayer.');}
+   setNotice(await auth.sendVerification());
   }
  });
  const show=next=>{clean();setMode(next);};
@@ -43,7 +50,14 @@ export default function CloudAccount({state,commit}){
   <Intro title={user?'Compte et sauvegarde':reset?'Mot de passe oublié':signup?'Créer un compte en ligne':'Connexion en ligne'}
    caption="Le compte Firebase protège la sauvegarde. Il ne remplace pas votre espace local."/>
   {user?<><CloudBackupPanel key={user.uid} auth={auth} backup={backup} sync={sync} state={state} commit={commit} onSignOut={out}/>
-   {!user.emailVerified&&<Action disabled={busy} label="Envoyer le lien de confirmation" onPress={()=>run(async()=>setNotice(await auth.sendVerification()))}/>}
+   {!user.emailVerified&&<>
+    <Text style={ui.muted}>Cherchez le lien dans votre boîte de réception et dans les indésirables. Si vous avez déjà cliqué sur le lien, vérifiez votre adresse sans envoyer un autre message.</Text>
+    <Action disabled={busy} label="Vérifier mon adresse" onPress={()=>run(async()=>setNotice(await auth.recheckVerification()
+     ?'Adresse confirmée. La sauvegarde est maintenant accessible.'
+     :'Adresse pas encore confirmée. Ouvrez le lien reçu, puis revenez ici. Aucun nouvel e-mail n’a été envoyé.'))}/>
+    <Action mode="outline" disabled={busy||resendWaiting} label="Renvoyer le lien de confirmation" onPress={()=>run(async()=>setNotice(await auth.sendVerification()))}/>
+    {resendWaiting&&<Text style={ui.muted}>Le renvoi n’est pas encore disponible. Cela ne vous empêche pas de vérifier votre adresse.</Text>}
+   </>}
   </>:<>
    <View style={ui.field}><Text style={ui.fieldLabel}>Adresse e-mail</Text>
     <TextInput accessibilityLabel="Adresse e-mail" autoCapitalize="none" autoCorrect={false} autoComplete="email" keyboardType="email-address" value={email} onChangeText={setEmail} editable={!busy} maxLength={254} style={ui.input}/>
