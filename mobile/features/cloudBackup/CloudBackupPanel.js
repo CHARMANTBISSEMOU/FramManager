@@ -25,10 +25,13 @@ export default function CloudBackupPanel({auth,backup,sync,state,commit,onSignOu
  if(!user)return null;
  const setStatus=value=>update(()=>{setRemote(value);setAvailable(true);});
  const status=()=>run(async()=>setStatus(await backup.status()));
- const save=()=>run(async()=>{
-  const written=await sync.flush({getState:()=>latest.current,commit});
-  setStatus(written);update(()=>setNotice('Sauvegarde en ligne vérifiée.'));
- });
+ const save=()=>{
+  if(!live.current)return;
+  return run(async()=>{
+   const written=await sync.flush({getState:()=>latest.current,commit,expectedUid:user.uid});
+   setStatus(written);update(()=>setNotice('Sauvegarde en ligne vérifiée.'));
+  });
+ };
  const restore=()=>run(async()=>{
   const copy=await backup.read();
   if(!copy)throw Error('Ce compte n’a pas encore de sauvegarde.');
@@ -38,7 +41,10 @@ export default function CloudBackupPanel({auth,backup,sync,state,commit,onSignOu
     {text:'Annuler',style:'cancel',onPress:resolve},
     {text:'Récupérer',onPress:()=>{
      if(auth.getCurrentUser()?.uid!==copy.meta.uid){reject(Error('Le compte a changé. Reconnectez-vous.'));return;}
-     commit(current=>restoreOnEmpty(current,copy.state,copy.meta)).then(()=>{
+     commit(current=>{
+      if(!live.current||auth.getCurrentUser()?.uid!==copy.meta.uid)throw Error('Le compte ou l’écran a changé. Relancez la récupération.');
+      return restoreOnEmpty(current,copy.state,copy.meta);
+     }).then(()=>{
       setStatus(copy.meta);update(()=>setNotice('Données récupérées. Retrouvez vos entreprises dans Accueil.'));resolve();
      },reject);
     }},

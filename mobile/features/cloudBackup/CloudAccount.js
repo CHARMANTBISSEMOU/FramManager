@@ -1,4 +1,4 @@
-import React,{useRef,useState} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
 import {View} from 'react-native';
 import {Text,TextInput} from '../layout/AppText';
 import {Action,Intro,ui} from '../access/chrome';
@@ -10,6 +10,14 @@ export default function CloudAccount({state,commit}){
  const [mode,setMode]=useState('login'),[busy,setBusy]=useState(false);
  const [notice,setNotice]=useState(''),[error,setError]=useState('');
  const [user,setUser]=useState(()=>services?.auth.getCurrentUser());
+ useEffect(()=>{
+  const auth=services?.auth;
+  if(!auth)return;
+  const update=()=>setUser(auth.getCurrentUser());
+  const unsubscribe=auth.subscribe(update);
+  update();
+  return unsubscribe;
+ },[]);
  const lock=useRef(false);
  const clean=()=>{setNotice('');setError('');setPass('');};
  async function run(fn){

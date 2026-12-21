@@ -1,0 +1,24 @@
+name: FramManager - sauvegarde privée Firebase OTA Android 1.0.6
+on:
+  push:
+    branches: ['release/firebase-pilot-1.0.6']
+    paths: ['mobile/.eas/workflows/firebase-pilot-ota.yml']
+jobs:
+  ota_android:
+    name: Sauvegarde privée Firebase – test Android
+    type: update
+    environment: preview
+    params:
+      platform: android
+      channel: preview
+      message: "Pilote Firebase : compte e-mail, sauvegarde privée et récupération"
+    hooks:
+      before_update:
+        - run: |
+            set -eu
+            expected=bb7c1f27fe3771175f3590ff3d9b854ca0a2e734
+            actual="$(node node_modules/expo-updates/bin/cli.js runtimeversion:resolve --platform android --workflow managed | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).runtimeVersion')"
+            test "$actual" = "$expected"
+            test "${EXPO_PUBLIC_FRAMMANAGER_FIREBASE_PROJECT_ID:-}" = frammanager-565e6
+            test -n "${EXPO_PUBLIC_FRAMMANAGER_FIREBASE_API_KEY:-}"
+            node .eas/check-firebase-pilot.cjs

@@ -62,3 +62,18 @@ Les règles côté serveur obligent le vrai UID et une adresse confirmée.
   runtime ciblé. Connexion native Google, notifications FCM et stockage
   sécurisé d’une session sont des lots d’APK distincts si leurs modules
   ne figurent pas dans l’APK installé.
+
+## Base de test et déploiement limité
+La base par défaut du projet FramManager est en région `africa-south1`.
+La configuration Expo du client REST est réservée à l'environnement
+`preview`. Le projet reste sur Spark. `backup-only.rules` autorise
+seulement les copies privées d'un utilisateur Firebase dont l'adresse
+est vérifiée ; aucune collection d'entreprise ou de console ne s'ouvre.
+Tester le même fichier avec la configuration `firebase.backup-only.json`
+et les émulateurs. Ne pas déployer les règles générales à sa place.
+Le workflow pilote vérifie la compatibilité de l'APK 1.0.6, la présence de
+la configuration Preview et le refus générique d'une connexion inexistante
+avant toute OTA. Aucun compte réel ou de démo n'est créé par ce workflow.
+Confirmer le parcours avec l'appareil autorisé, puis tenter une restauration
+sur un espace vide. Un résultat d'émulateur ne valide pas cette dernière
+étape sur Android.

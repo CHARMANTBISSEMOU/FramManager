@@ -14,9 +14,9 @@ function createFirestoreBackup({projectId,auth,fetchImpl=globalThis.fetch,now=()
  if(!/^[a-z][a-z0-9-]{4,29}$/.test(projectId??'')||typeof auth?.getIdToken!=='function'||typeof auth?.getCurrentUser!=='function')throw Error('Configuration Firebase incomplète.');
  if(emulatorOrigin!=null&&!/^http:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2):[0-9]{2,5}$/.test(emulatorOrigin))throw Error('Hôte de test local uniquement.');
  const db='projects/'+projectId+'/databases/(default)', url=(emulatorOrigin??'https://firestore.googleapis.com')+'/v1/'+db+'/documents';
- async function who(){
+ async function who(expectedUid){
   const user=auth.getCurrentUser();
-  if(!user||typeof user.uid!=='string'||!/^[-_a-zA-Z0-9]{1,128}$/.test(user.uid)||user.emailVerified!==true)throw failure('auth');
+  if(!user||typeof user.uid!=='string'||!/^[-_a-zA-Z0-9]{1,128}$/.test(user.uid)||user.emailVerified!==true||(expectedUid!=null&&user.uid!==expectedUid))throw failure('auth');
   const token=await auth.getIdToken();
   if(!token||auth.getCurrentUser()?.uid!==user.uid)throw failure('auth');
   return {uid:user.uid,token,path:'/backupVaults/'+encodeURIComponent(user.uid)};
@@ -50,8 +50,8 @@ function createFirestoreBackup({projectId,auth,fetchImpl=globalThis.fetch,now=()
  const doc=(s,path,fields,currentDocument)=>({update:{name:db+'/documents'+s.path+path,fields},...(currentDocument?{currentDocument}:{})});
  const slot=i=>'/pieces/p'+String(i).padStart(2,'0');
  async function status(){const s=await who(),h=await head(s);return h?{uid:s.uid,...h}:null;}
- async function save(state,expectedRevision){
-  const s=await who(), next=m.pack(state), h=await head(s);
+ async function save(state,expectedRevision,expectedUid){
+  const s=await who(expectedUid), next=m.pack(state), h=await head(s);
   if((h?.revision??null)!==expectedRevision)throw failure('conflict');
   const revision=(h?.revision??0)+1, savedAt=now();
   if(!Number.isSafeInteger(revision)||!Number.isFinite(Date.parse(savedAt)))throw failure('invalid');
