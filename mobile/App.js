@@ -87,7 +87,7 @@ function Parcours({updateReady}) {
   if(entry.kind==='home'){if(!isHome)reset();return;}
   if(route.name===entry.route.name&&['settings','alerts'].includes(entry.kind))return;
   if(route.name==='company-chat'&&entry.kind==='chat'&&!route.orgId)return;
-  if(route.name==='module-hub'&&route.kind===entry.kind&&!route.orgId&&!route.farmId)return;
+  if(route.name==='module-hub'&&route.kind===entry.kind&&!route.orgId&&!route.farmId&&!route.subject)return;
   go(entry.route);
  };
  if(storageLoading)return <SafeAreaView style={ui.screen}><Text accessibilityLiveRegion="polite" style={ui.note}>Ouverture de votre espace…</Text></SafeAreaView>;

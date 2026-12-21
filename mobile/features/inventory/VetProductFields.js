@@ -9,11 +9,11 @@ export const qtyFormat=new Intl.NumberFormat('fr-FR',{maximumFractionDigits:3});
 export const priceFormat=new Intl.NumberFormat('fr-FR',{maximumFractionDigits:9});
 const bulkLabel='En vrac / quantité directe',packLabel='Par contenants';
 
-export default function VetProductFields({value,onChange,editing,legacy,toggleLegacy}){
+export default function VetProductFields({value,onChange,editing,legacy,toggleLegacy,profileOnly=false}){
  const field=(key,value)=>onChange(current=>({...current,[key]:value}));
  const packed=editing||value.purchaseMode==='package';
  let preview=null,conflict=null;
- if(!editing)try{preview=stock.initialVetDetails(value);}catch(e){if(e.message.includes('ne correspond'))conflict=e.message;}
+ if(!editing&&!profileOnly)try{preview=stock.initialVetDetails(value);}catch(e){if(e.message.includes('ne correspond'))conflict=e.message;}
  const receipt=preview?.receipt;
  return <>
   <Field label="Nom du produit" value={value.name} onChangeText={v=>field('name',v)} maxLength={90}/>
@@ -25,7 +25,7 @@ export default function VetProductFields({value,onChange,editing,legacy,toggleLe
     <Choice label="Conditionnement d’achat" value={value.type} items={vet.packages} onChange={v=>field('type',v)}/>
     <Field label={'Contenance par '+value.type+' ('+value.measure+')'} value={value.capacity} onChangeText={v=>field('capacity',v)} keyboardType="decimal-pad" maxLength={14}/>
    </>}
-   {!editing&&<>
+   {!editing&&!profileOnly&&<>
     {packed&&<Field label="Nombre de contenants achetés (facultatif)" value={value.count} onChangeText={v=>field('count',v)} keyboardType="number-pad" maxLength={10}/>}
     <Field label={'Quantité directe ('+value.measure+', facultatif)'} value={value.quantity} onChangeText={v=>field('quantity',v)} keyboardType="decimal-pad" maxLength={14}/>
     <Field label="Prix total (FCFA, facultatif)" value={value.total} onChangeText={v=>field('total',v)} keyboardType="number-pad" maxLength={16}/>

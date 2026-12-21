@@ -1,0 +1,21 @@
+name: FramManager - correctif Pharmacie OTA 1.0.5
+on:
+  push:
+    branches: ['release/android-test-complet-1.0.5']
+    paths: ['mobile/.eas/workflows/pharmacie-ota.yml']
+jobs:
+  ota_android:
+    name: Correctif Pharmacie Android
+    type: update
+    environment: preview
+    params:
+      platform: android
+      channel: preview
+      message: Pharmacie - accès aux achats, à l’inventaire et au calcul des prévisions
+    hooks:
+      before_update:
+        - run: |
+            set -eu
+            expected=af94443bc763398803237bae3b88b7cbeee966ea
+            actual="$(node node_modules/expo-updates/bin/cli.js runtimeversion:resolve --platform android --workflow managed | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).runtimeVersion')"
+            test "$actual" = "$expected"
