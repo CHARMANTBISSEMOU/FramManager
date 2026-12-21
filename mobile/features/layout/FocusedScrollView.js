@@ -1,6 +1,5 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
-import { Keyboard, Platform, ScrollView, View } from 'react-native';
-import { TextInput } from './AppText';
+import { Keyboard, Platform, ScrollView, TextInput, View } from 'react-native';
 const {offset}=require('./keyboard.cjs');
 
 export default function FocusedScrollView({children,onScroll,onLayout,onFocus,...props}){
