@@ -1,3 +1,17 @@
 <!doctype html>
-<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>FramManager · Console d’administration</title><link rel="stylesheet" href="admin.css"><script src="admin.js" defer></script></head>
-<body><header><p>FramManager</p><h1>Console de super-administration</h1></header><main><p id="status" role="status">Vérification de l’accès…</p><button type="button" id="logout" hidden>Se déconnecter</button><section id="areas" aria-label="Fonctions de la console" hidden></section><section id="details" aria-labelledby="detail-title" hidden><h2 id="detail-title"></h2><dl id="rows"></dl></section></main></body></html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>FramManager · Console d’administration</title><link rel="stylesheet" href="admin.css"><script src="admin.js" defer></script><!--ADMIN_LOGIN_MODULE--></head>
+<body><header><p>FramManager</p><h1>Console de super-administration</h1></header><main><p id="status" role="status">Vérification de l’accès…</p><button type="button" id="logout" hidden>Se déconnecter</button><section id="admin-login" aria-labelledby="admin-login-title" hidden>
+<h2 id="admin-login-title">Connexion administrateur</h2>
+<p>Réservé aux comptes habilités avec un authentificateur déjà configuré.</p>
+<p id="admin-login-status" role="status"></p>
+<form id="admin-credentials">
+<label for="admin-email">Adresse e-mail</label><input type="email" id="admin-email" autocomplete="username" maxlength="254" required>
+<label for="admin-password">Mot de passe</label><input type="password" id="admin-password" autocomplete="current-password" required>
+<button id="admin-login-submit" type="submit">Continuer</button>
+</form>
+<form id="admin-totp" hidden>
+<label for="admin-factor">Authentificateur</label><select id="admin-factor"></select>
+<label for="admin-code">Code à 6 chiffres</label><input id="admin-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
+<button id="admin-totp-submit" type="submit">Vérifier le code</button>
+<button id="admin-totp-cancel" type="button">Revenir à la connexion</button>
+</form></section><section id="areas" aria-label="Fonctions de la console" hidden></section><section id="details" aria-labelledby="detail-title" hidden><h2 id="detail-title"></h2><dl id="rows"></dl></section></main></body></html>

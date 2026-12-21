@@ -41,7 +41,8 @@ test('HTTP réel + DOM simulé : retour onglet, expiration et déconnexion effac
   async function newPage(){
    const nodes=Object.fromEntries([...html.matchAll(/ id="([^"]+)"/g)].map(m=>[m[1],new Element()]));
    const listeners={}, windowListeners={};let timer, waitMs, revision=0, metricArrived=false;
-   const document={hidden:false,getElementById:id=>nodes[id],createElement:()=>new Element(),addEventListener:(k,v)=>{listeners[k]=v;}};
+   const document={hidden:false,documentElement:{dataset:{}},getElementById:id=>nodes[id],createElement:()=>new Element(),
+    addEventListener:(k,v)=>{listeners[k]=v;},dispatchEvent:event=>listeners[event.type]?.(event)};
    const fetchWithCookie=async(path,options)=>{
     const response=await fetch(base+path,{...options,headers:{cookie:cookieName+'='+cookie,origin}});
     if(response.status===204&&path.endsWith('/logout')){
@@ -53,7 +54,7 @@ test('HTTP réel + DOM simulé : retour onglet, expiration et déconnexion effac
     }
     return response;
    };
-   await vm.runInNewContext(source,{document,window:{addEventListener:(k,v)=>{windowListeners[k]=v;}},fetch:fetchWithCookie,
+   await vm.runInNewContext(source,{document,Event,window:{addEventListener:(k,v)=>{windowListeners[k]=v;}},fetch:fetchWithCookie,
     performance:{now:()=>0},setTimeout:(fn,ms)=>{timer=fn;waitMs=ms;return ++revision;},
     clearTimeout:()=>{timer=undefined;}});
    async function show(){nodes.areas.children[0].click();await waitFor(()=>!nodes.details.hidden);assert.equal(nodes.rows.children[1].textContent,'3');}

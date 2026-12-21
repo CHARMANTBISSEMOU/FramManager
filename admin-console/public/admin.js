@@ -6,10 +6,14 @@ const groups = {
 const $=id=>document.getElementById(id);
 const clear=()=>{$('details').hidden=true;$('detail-title').textContent='';$('rows').replaceChildren();};
 let sequence=0, timer, usable=false, leaving=false, logoutRequested=false, loggedOut=false;
-function lock(message,{canLogout=false}={}){
+function canShowLogin(available){
+ document.documentElement.dataset.adminLogin=available?'available':'locked';
+ document.dispatchEvent(new Event('fram-admin-login-state'));
+}
+function lock(message,{canLogout=false,canLogin=false}={}){
  sequence++;clearTimeout(timer);usable=false;clear();
  $('areas').hidden=true;$('areas').replaceChildren();
- $('logout').hidden=!canLogout;$('status').textContent=message;
+ $('logout').hidden=!canLogout;$('status').textContent=message;canShowLogin(canLogin);
 }
 async function call(name,method='GET'){
  const response=await fetch('/api/admin/'+name,{method,credentials:'same-origin',cache:'no-store',redirect:'error'});
@@ -36,7 +40,7 @@ async function show(id){
   $('status').textContent=$('rows').childElementCount?'Lecture seule.':'Aucun résultat communiqué par le serveur.';
  }catch(e){
   if(requestId!==sequence)return;
-  if([401,403].includes(e.status))lock('Votre accès n’est plus autorisé.',{canLogout:true});
+  if([401,403].includes(e.status))lock('Votre accès n’est plus autorisé.',{canLogout:true,canLogin:true});
   else lock('Impossible de vérifier la session. Les indicateurs sont masqués.',{canLogout:true});
  }
 }
@@ -50,26 +54,27 @@ async function start(){
   if(requestId!==sequence||document.hidden)return;
   if(!Array.isArray(capabilities)||!Number.isFinite(validForMs))throw new Error();
   const remaining=validForMs-(performance.now()-started);
-  if(remaining<=0){lock('Votre session a expiré.',{canLogout:true});return;}
+  if(remaining<=0){lock('Votre session a expiré.',{canLogout:true,canLogin:true});return;}
   for(const [id,label] of Object.entries(groups)){
    const button=document.createElement('button');button.type='button';button.disabled=!capabilities.includes(id);
    button.textContent=label+(button.disabled?' · Non habilité ou non raccordé':'');
    button.addEventListener('click',()=>show(id));$('areas').append(button);
   }
   usable=true;
-  timer=setTimeout(()=>lock('Votre session a expiré.',{canLogout:true}),Math.min(remaining,2147483647));
+  timer=setTimeout(()=>lock('Votre session a expiré.',{canLogout:true,canLogin:true}),Math.min(remaining,2147483647));
   $('areas').hidden=false;$('logout').hidden=false;
   $('status').textContent='Console autorisée. Seules les fonctions reliées et attribuées sont accessibles.';
  }catch(e){
   if(requestId!==sequence)return;
-  lock([401,403].includes(e.status)?'Accès réservé aux super-administrateurs habilités.':'Console non connectée ou indisponible.',{canLogout});
+  const denied=[401,403].includes(e.status);
+  lock(denied?'Accès réservé aux super-administrateurs habilités.':'Console non connectée ou indisponible.',{canLogout,canLogin:denied});
  }
 }
 async function logout(){
  if(leaving||loggedOut)return;
  leaving=true;logoutRequested=true;lock('Déconnexion…');$('logout').disabled=true;
  try{
-  await call('logout','POST');loggedOut=true;lock('Vous êtes déconnecté de cette console.');
+  await call('logout','POST');loggedOut=true;lock('Vous êtes déconnecté de cette console.',{canLogin:true});
  }catch{
   lock('Déconnexion non confirmée. Les indicateurs sont masqués. Réessayez ou fermez cet onglet.',{canLogout:true});
  }finally{
@@ -77,6 +82,10 @@ async function logout(){
  }
 }
 $('logout').addEventListener('click',logout);
+document.addEventListener('fram-admin-session-opened',()=>{
+ if(leaving)return;
+ logoutRequested=false;loggedOut=false;start();
+});
 document.addEventListener('visibilitychange',()=>{
  if(logoutRequested)return;
  if(document.hidden)lock('Vérification à la réouverture…',{canLogout:!$('logout').hidden});

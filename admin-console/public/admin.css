@@ -1,1 +1,7 @@
 :root{font:16px system-ui;color:#193126;background:#f4f8f5}body{margin:0}header{background:#153e2d;color:white;padding:1rem max(5vw,1rem)}h1{margin:.25rem 0 1rem}main{max-width:64rem;margin:auto;padding:1.5rem}#areas:not([hidden]){display:grid;grid-template-columns:repeat(auto-fit,minmax(14rem,1fr));gap:.6rem}button,#details{border:1px solid #b2c7ba;border-radius:.6rem;padding:.85rem;background:white;color:inherit}button{text-align:left;font:inherit;cursor:pointer}button:disabled{cursor:default;color:#526658}button:focus-visible{outline:3px solid #c47c24}#details{margin-top:1rem}dt{font-weight:700}dd{margin:0 0 .75rem}
+
+#admin-login{max-width:34rem}
+#admin-login form:not([hidden]){display:grid;gap:.5rem}
+#admin-login input,#admin-login select{min-width:0;box-sizing:border-box;font:inherit;padding:.55rem;border:1px solid #637084;border-radius:.4rem;background:#fff;color:#182b44}
+#admin-login label{font-weight:600}
+#admin-login form button{margin-top:.35rem}

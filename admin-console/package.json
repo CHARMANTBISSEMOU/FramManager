@@ -1,9 +1,25 @@
 {
-  "name":"frammanager-admin-console",
-  "version":"0.1.0",
-  "private":true,
-  "engines":{"node":">=22"},
-  "scripts":{"start":"node local.cjs","test":"node --test *.test.cjs"},
-  "peerDependencies":{"firebase-admin":"^13.0.0"},
-  "peerDependenciesMeta":{"firebase-admin":{"optional":true}}
+  "name": "frammanager-admin-console",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node local.cjs",
+    "test": "node --test *.test.cjs *.test.mjs",
+    "build:login": "esbuild login/browser.mjs --bundle --minify --platform=browser --format=esm --target=es2020 --legal-comments=eof --outfile=public/admin-login.bundle.js"
+  },
+  "peerDependencies": {
+    "firebase-admin": "^13.0.0"
+  },
+  "peerDependenciesMeta": {
+    "firebase-admin": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "firebase": "12.19.0"
+  }
 }
