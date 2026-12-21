@@ -19,7 +19,7 @@ export default function useCloudBackupAuto(state,commit,ready){
      backupMeta(state,uid)===null||state.cloudBackupMeta.localMutation===mutationOf(state))return;
   let active=true, retry;
   const run=async()=>{
-   try{await cloudServices.sync.flush({getState:()=>ref.current.state,commit:f=>ref.current.commit(f),automatic:true});}
+   try{await cloudServices.sync.flush({getState:()=>ref.current.state,commit:f=>ref.current.commit(f),expectedUid:uid,automatic:true});}
    catch(e){if(active&&e.code==='offline'&&!retry)retry=setTimeout(run,60000);}
   };
   const timer=setTimeout(run,1800);

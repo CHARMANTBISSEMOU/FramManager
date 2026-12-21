@@ -79,11 +79,36 @@ test('envoi automatique sur opt-in uniquement, copie manuelle puis changement en
  const auth={getCurrentUser:()=>({uid:'userA',emailVerified:true})};
  const {service,docs}=testApi();let local=fixture();
  const sync=createBackupSync({auth,backup:service});
- const io={getState:()=>local,commit:async f=>{local=f(local);}};
+ const io={getState:()=>local,commit:async f=>{local=f(local);},expectedUid:'userA'};
  assert.equal(await sync.flush({...io,automatic:true}),null);assert.equal(docs.size,0);
  await sync.flush(io);assert.equal(local.cloudBackupMeta.localMutation,0);
  local={...local,backupMutation:1,cloudBackupPreference:{uid:'userA',enabled:true}};
  assert.equal((await sync.flush({...io,automatic:true})).revision,2);
  assert.equal(await sync.flush({...io,automatic:true}),null);
  assert.equal(local.cloudBackupMeta.localMutation,1);
+});
+test('une confirmation privée mise en attente ne suit jamais un changement de compte',async()=>{
+ const {createBackupSync}=require('./sync.cjs');
+ let local=fixture(), uid='userA', release, entered;
+ const auth={getCurrentUser:()=>({uid,emailVerified:true})};
+ const writes=[];
+ const started=new Promise(resolve=>{entered=resolve;});
+ const blocked=new Promise(resolve=>{release=resolve;});
+ const sync=createBackupSync({auth,backup:{save:async(_state,_revision,expectedUid)=>{
+  writes.push(expectedUid);entered();await blocked;
+  return {uid:expectedUid,revision:1};
+ }}});
+ const params={getState:()=>local,commit:async f=>{local=f(local);},expectedUid:'userA'};
+ const first=assert.rejects(sync.flush(params),/compte a changé/);
+ await started;
+ const queued=assert.rejects(sync.flush(params),/compte a changé/);
+ uid='userB';release();
+ await Promise.all([first,queued]);
+ assert.deepEqual(writes,['userA']);
+ assert.equal(local.cloudBackupMeta,undefined);
+});
+test('le dépôt refuse un destinataire inattendu avant toute requête Firestore',async()=>{
+ const t=testApi();
+ await assert.rejects(t.service.save(fixture(),null,'userB'),e=>e.code==='auth');
+ assert.equal(t.docs.size,0);
 });
