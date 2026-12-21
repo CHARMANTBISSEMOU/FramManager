@@ -1,7 +1,30 @@
 {
-  "cli": {"appVersionSource":"local"},
+  "cli": {
+    "appVersionSource": "local"
+  },
   "build": {
-    "preview": {"distribution":"internal","channel":"preview","android":{"buildType":"apk"}},
-    "production": {"channel":"production"}
+    "preview": {
+      "distribution": "internal",
+      "channel": "preview",
+      "android": {
+        "buildType": "apk"
+      }
+    },
+    "recovery": {
+      "distribution": "internal",
+      "channel": "preview",
+      "environment": "preview",
+      "credentialsSource": "remote",
+      "env": {
+        "FRAMMANAGER_RECOVERY_APK": "1"
+      },
+      "android": {
+        "buildType": "apk",
+        "image": "latest"
+      }
+    },
+    "production": {
+      "channel": "production"
+    }
   }
 }

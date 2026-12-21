@@ -1,0 +1,27 @@
+name: FramManager - reprise Android au demarrage
+on:
+  push:
+    branches: ['release/android-reprise-1.0.4']
+    paths: ['mobile/.eas/workflows/reprise-android.yml']
+jobs:
+  ota_android:
+    name: OTA Android 1.0.3
+    type: update
+    environment: preview
+    params:
+      platform: android
+      channel: preview
+      message: FramManager - correctif du plantage au demarrage apres OTA
+    hooks:
+      before_update:
+        - run: |
+            set -eu
+            expected=187ddb13eb89e72b5dde50ddbdf78acd4f315634
+            actual="$(node node_modules/expo-updates/bin/cli.js runtimeversion:resolve --platform android --workflow managed | node -pe 'JSON.parse(require("fs").readFileSync(0,"utf8")).runtimeVersion')"
+            test "$actual" = "$expected"
+  apk_android:
+    name: APK de reprise Android 1.0.4
+    type: build
+    params:
+      platform: android
+      profile: recovery

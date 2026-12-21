@@ -21,7 +21,6 @@ import StoreOps from './features/storeOps/StoreOps';
 import FeedForecast from './features/feedForecast/FeedForecast';
 import VetForecast from './features/vetForecast/VetForecast';
 import {Text,TextSizeProvider} from './features/layout/AppText';
-import Extensions from './features/extensions/Extensions';
 import {Action,ui,colors} from './features/access/chrome';
 
 const {createStartupUpdateRunner}=require('./startup-update');
@@ -93,9 +92,7 @@ function Parcours({updateReady}) {
   {updateReady&&<UpdateBanner routeName={route.name} waitForSave={waitForSave}/>}
   {storageMessage&&<Text accessibilityRole="alert" style={ui.note}>{storageMessage}</Text>}
   <ScrollView key={idOf(route)} keyboardShouldPersistTaps="handled" contentContainerStyle={[ui.body,isHome&&ui.homeBody]}>
-   <Extensions key={'extensions/'+idOf(route)} state={state} route={route} commit={commit} go={go}>
    {route.name==='module-hub'?<ModuleHub state={state} route={route} go={go}/>:route.name==='alerts'?<Alerts state={state} go={go}/>:route.name.startsWith('company-chat')?<CompanyChat key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:route.name.startsWith('module-link')?<LinkScreens key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:route.name.startsWith('store-ops-')?<StoreOps key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:route.name.startsWith('feed-forecast')?<FeedForecast key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:route.name.startsWith('vet-forecast')?<VetForecast key={idOf(route)} state={state} route={route} go={go} back={back}/>:route.name.startsWith('feed-')?<FeedStores key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:route.name.startsWith('inventory-')?<Inventory key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:salesRoute?<Sales key={idOf(route)} ref={salesRef} state={state} route={route} go={go} back={back} commit={commit}/>:(route.name.startsWith('report')||route.name.startsWith('expense'))?<Reports key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:['band-settings','band-participants','band-formula','band-initial','band-adjustment'].includes(route.name)?<BandSettings key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:<AccessScreens key={idOf(route)} state={state} route={route} go={go} back={back} reset={reset} commit={commit}/>}
-   </Extensions>
   </ScrollView>
   {showTabs&&<View accessibilityRole="tablist" style={{flexDirection:'row',flexWrap:'wrap',backgroundColor:colors.white,borderTopColor:colors.line,borderTopWidth:1}}>
    {tabs.map(entry=><Pressable key={entry.kind} accessibilityRole="tab"
