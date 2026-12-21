@@ -46,6 +46,8 @@ async function follow(label,target){await tap(label);has(target); await back();}
  has('Entreprises');
  assert(choose('Démarrer le guide'));
  await tap('Démarrer le guide');has('Bande de démonstration');await tap('Écouter cette étape');
+ await tap('Questions du guide');await input('Votre question','Mon lien de confirmation est introuvable');
+ await tap('Afficher la réponse');has('Spam ou Indésirables');has('Vérifier mon adresse');await tap('Masquer les questions du guide');
  for(const label of ['Rapports de la bande','Magasin de démonstration','Pharmacie','Faire un inventaire','Exporter un PDF']){await tap('Suivant');has(label);}
  await tap('Terminer');has('Entreprises');assert(!choose('Démarrer le guide'));assert.equal(JSON.parse(raw).organisations.length,0);
  const scroller=root.root.findByType('ScrollView');

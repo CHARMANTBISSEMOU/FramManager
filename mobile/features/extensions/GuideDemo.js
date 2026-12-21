@@ -3,6 +3,7 @@ import {View} from 'react-native';
 import {Text} from '../layout/AppText';
 import {Action,ui} from '../access/chrome';
 import GuidePreview from './GuidePreview';
+import GuideQuestions from './GuideQuestions';
 const {STEPS,move}=require('./guide-demo.cjs');
 
 export default function GuideDemo({close,Narration}){
@@ -18,6 +19,7 @@ export default function GuideDemo({close,Narration}){
    {last?<Action compact label="Terminer" onPress={close}/>:<Action compact label="Suivant" onPress={()=>setStep(s=>move(s,1))}/>}
   </View>
   {!last&&<Action compact mode="quiet" label="Quitter le guide" onPress={close}/>}
+  <GuideQuestions/>
   <View style={ui.box}>
    <Text style={ui.muted}>Aperçu de l’application · Données fictives</Text>
    <GuidePreview key={current.id} step={current}/>

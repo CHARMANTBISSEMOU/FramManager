@@ -28,8 +28,11 @@ async function verify(email,password){
  const r=await fetch(A+'/identitytoolkit.googleapis.com/v1/accounts:update?key=fake-only-emulator',{
   method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({oobCode:code})
  });
- assert.equal(r.ok,true);a.signOut();
- assert.equal((await a.signIn(email,password)).emailVerified,true);
+ assert.equal(r.ok,true);
+ assert.equal(await a.recheckVerification(),true);
+ assert.equal(a.getCurrentUser().emailVerified,true);
+ assert.equal(await cloud(a).status(),null,'Le jeton renouvelé permet la sauvegarde après vérification sans reconnexion');
+
  return a;
 }
 test('authentification, mot de passe oublié, règles inter-comptes, restauration et conflit sur Firebase local',async()=>{

@@ -54,7 +54,7 @@ export default function CloudBackupPanel({auth,backup,sync,state,commit,onSignOu
  return <View style={{gap:10}}>
   <Section>Sauvegarde et récupération</Section>
   <Text style={ui.muted}>Compte : {user.email}</Text>
-  {!user.emailVerified?<Text style={ui.note}>Confirmez votre adresse e-mail, puis reconnectez-vous avant de sauvegarder ou de récupérer vos données.</Text>:<>
+  {!user.emailVerified?<Text style={ui.note}>Confirmez votre adresse e-mail, puis utilisez « Vérifier mon adresse » pour accéder à la sauvegarde.</Text>:<>
    <Text style={ui.muted}>Les données métier sont sauvegardées dans ce compte. Les photos et les PDF locaux ne sont pas inclus.</Text>
    {remote?<Tile title={'Sauvegarde n° '+remote.revision} detail={new Date(remote.savedAt).toLocaleString('fr-FR')}/>:available?<Text style={ui.muted}>Aucune sauvegarde disponible.</Text>:null}
    <Action label="Vérifier ma sauvegarde" mode="outline" disabled={busy} onPress={status}/>

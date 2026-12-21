@@ -2,7 +2,11 @@
 
 ## Parcours
 1. Depuis Paramètres, ouvrir **Compte Firebase et sauvegarde**, créer un
-   compte e-mail ou se connecter. Confirmer son adresse. Le bouton **Mot de
+   compte e-mail ou se connecter. À l’inscription, le premier e-mail est
+   demandé automatiquement. Après avoir ouvert son lien, cliquer sur
+   **Vérifier mon adresse** : aucun nouvel e-mail n’est envoyé. Le renvoi
+   est temporairement bloqué après un envoi ou si Firebase limite les
+   demandes. Vérifier les indésirables avant de renvoyer. Le bouton **Mot de
    passe oublié** transmet une demande à Firebase sans afficher si l’adresse
    existe. Firebase doit avoir la protection d’énumération activée ; un
    message générique seul ne protège pas l’API distante.
