@@ -1,6 +1,6 @@
 # Console distincte de super-administration (non déployée)
 
-Voir [recette et mise en service](DEPLOIEMENT.md) et [assistance et journal](PRIVATE-OPERATIONS.md).
+Voir [recette et mise en service](DEPLOIEMENT.md) et [assistance et journal](PRIVATE-OPERATIONS.md), et [clés IA / HTTPS](AI-DEPLOIEMENT.md).
 
 **État : socle testable, aucune donnée réelle connectée, aucune action administrative active.** Les règles de support sont isolées dans une configuration pilote et ne sont pas déployées. Le client n’obtient ni liste globale ni accès direct à Firestore. Les données locales et les rôles d’entreprise ne donnent jamais le rôle global. Sans configuration de l’URL, le bouton dans Paramètres est absent ; avec configuration, il ouvre le navigateur, sans transmettre les identifiants ni la session mobile. Une URL connue ou un bouton visible n’accordent aucun droit.
 

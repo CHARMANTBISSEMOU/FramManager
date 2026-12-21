@@ -1,10 +1,10 @@
 'use strict';
 const groups = {
  activity:'Activité et connexions', organisations:'Entreprises fonctionnelles', users:'Utilisateurs',
- versions:'Versions de l’application', settings:'Réglages appliqués', rules:'Règles d’accès', audit:'Journal administrateur', tickets:'Assistance privée', diagnostics:'Diagnostics techniques',
+ versions:'Versions de l’application', settings:'Réglages appliqués', rules:'Règles d’accès', audit:'Journal administrateur', tickets:'Assistance privée', diagnostics:'Diagnostics techniques', 'ai.keys':'Clés IA',
 };
 const $=id=>document.getElementById(id);
-const clear=()=>{window.FramAdminPrivate?.clear();$('details').hidden=true;$('detail-title').textContent='';$('rows').replaceChildren();$('activity-chart')?.replaceChildren();$('diagnostics-export')?.replaceChildren();};
+const clear=()=>{window.FramAdminPrivate?.clear();window.FramAdminAiKeys?.clear();$('details').hidden=true;$('detail-title').textContent='';$('rows').replaceChildren();$('activity-chart')?.replaceChildren();$('diagnostics-export')?.replaceChildren();};
 let scopes=new Set();
 let sequence=0, timer, usable=false, leaving=false, logoutRequested=false, loggedOut=false;
 function canShowLogin(available){
@@ -26,6 +26,14 @@ async function show(id){
  if(!usable||document.hidden)return;
  const requestId=++sequence;
  clear();
+ if(id==='ai.keys'&&window.FramAdminAiKeys){
+  $('status').textContent='Console autorisée.';
+  window.FramAdminAiKeys.open({capabilities:scopes,request:async(name,method,payload)=>{
+   const response=await call(name,method,payload);
+   return response.status===204?null:response.json();
+  },onDenied:()=>{if(requestId===sequence)lock('Reconnectez-vous pour vérifier vos droits et votre deuxième facteur.',{canLogout:true,canLogin:true});}});
+  return;
+ }
  if(window.FramAdminPrivate&&(id==='tickets'||(id==='audit'&&scopes.has('audit.events')))){
   $('status').textContent='Console autorisée.';
   window.FramAdminPrivate.open(id,{read,write:async (name,payload)=>(await call(name,'POST',payload)).json(),capabilities:scopes,
@@ -72,7 +80,7 @@ async function start(){
   if(remaining<=0){lock('Votre session a expiré.',{canLogout:true,canLogin:true});return;}
   scopes=new Set(capabilities);
   for(const [id,label] of Object.entries(groups)){
-   if(id==='tickets'&&!scopes.has('tickets'))continue;
+   if((id==='tickets'||id==='ai.keys')&&!scopes.has(id))continue;
    const button=document.createElement('button');button.type='button';button.disabled=!scopes.has(id)&&!(id==='audit'&&scopes.has('audit.events'));
    button.textContent=label+(button.disabled?' · Non habilité ou non raccordé':'');
    button.addEventListener('click',()=>show(id));$('areas').append(button);

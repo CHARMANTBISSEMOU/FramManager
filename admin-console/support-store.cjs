@@ -40,7 +40,7 @@ function grantActive(snap, uid, capability, now) {
   return Boolean(d&&d.uid===uid&&d.role==='super-admin'&&d.active===true&&time(d.expiresAt)>now&&
     Array.isArray(d.capabilities)&&d.capabilities.includes(capability));
 }
-function createSupportStore(db,{clock=Date.now}={}) {
+function createSupportStore(db,{clock=Date.now,queueReply}={}) {
   if(typeof db?.collection!=='function'||typeof db?.runTransaction!=='function')throw new TypeError('Support Firestore indisponible.');
   const ticketCollection=db.collection(collections.tickets),auditCollection=db.collection(collections.audit);
   const access=(uid,scope)=>db.collection(collections.grants).doc(uid).get().then(s=>grantActive(s,uid,scope,clock()));
@@ -83,6 +83,8 @@ function createSupportStore(db,{clock=Date.now}={}) {
       if(action==='reply'){
         if(existing.status!=='open'||(await tx.get(mr)).exists)return {kind:'conflict'};
         tx.create(mr,{author:'support',text,createdAt:when});
+        if(queueReply&&ts.data().ownerUid!==adminUid)
+         queueReply(tx,db,{kind:'support-reply',recipientUid:ts.data().ownerUid,ticketId,eventId:mr.id,now});
         tx.update(tr,{updatedAt:when});
       } else {
         tx.update(tr,{status,updatedAt:when});

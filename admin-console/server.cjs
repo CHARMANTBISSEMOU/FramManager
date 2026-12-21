@@ -1,4 +1,5 @@
 'use strict';
+const {aiRoute,runAiRoute}=require('./ai-routes.cjs');
 const {createPrivateOperations,routeFor}=require('./private-operations.cjs');
 
 const headers = {
@@ -19,20 +20,24 @@ async function authorizeAdmin({request,verifySession,findAdminGrant,now=Date.now
  if(grant.expiresAt!=null&&(!Number.isFinite(grant.expiresAt)||grant.expiresAt<=verifiedAt))return null;
  if(session.expiresAt!=null&&(!Number.isFinite(session.expiresAt)||session.expiresAt<=verifiedAt))return null;
  const scopes=new Set(grant.capabilities);
- return {uid:session.uid,has:id=>scopes.has(id),verifiedAt,endsAt:Math.min(grant.expiresAt??Infinity,session.expiresAt??Infinity)};
+ return {uid:session.uid,authAt:session.authAt,has:id=>scopes.has(id),verifiedAt,endsAt:Math.min(grant.expiresAt??Infinity,session.expiresAt??Infinity)};
 }
 
-function createAdminHandler({verifySession,findAdminGrant,functions={},ticketStore,auditStore,sessionOrigin,diagnosticsPdf,now=Date.now}={}) {
+function createAdminHandler({verifySession,findAdminGrant,functions={},ticketStore,auditStore,sessionOrigin,diagnosticsPdf,aiKeys,now=Date.now}={}) {
  if(typeof verifySession!=='function'||typeof findAdminGrant!=='function')throw new TypeError('Vérification serveur et registre d’habilitations obligatoires.');
  const operations=createPrivateOperations({ticketStore,auditStore,sessionOrigin,now});
  const verify=request=>authorizeAdmin({request,verifySession,findAdminGrant,now});
  return async function handle(request) {
   try {
-   const url=new URL(request.url),path=url.pathname,operation=routeFor(path);
-   if(request.method!==(operation?.method??'GET'))return response(405,{error:'Méthode non autorisée.'});
+   const url=new URL(request.url),path=url.pathname,operation=routeFor(path),keyOperation=aiRoute(path);
+   if(!keyOperation&&request.method!==(operation?.method??'GET'))return response(405,{error:'Méthode non autorisée.'});
    // Seule une identité revérifiée par le serveur détermine l’auteur d’une action.
    const session=await verify(request);
    if(!session)return denied();
+   if(keyOperation){
+    const [status,data]=await runAiRoute({request,url,route:keyOperation,session,verify,service:aiKeys,origin:sessionOrigin,now});
+    return status===204?new Response(null,{status,headers}):response(status,data);
+   }
    if(path==='/api/admin/diagnostics/report'){
     if(!session.has('diagnostics')||typeof diagnosticsPdf!=='function')return denied();
     if(url.search)return response(400,{error:'Demande non valide.'});
@@ -53,6 +58,10 @@ function createAdminHandler({verifySession,findAdminGrant,functions={},ticketSto
    const can=(id)=>Object.hasOwn(functions,id)&&session.has(id);
    if(path==='/api/admin/session'){
     const capabilities=new Set(Object.keys(functions).filter(can));
+    if(aiKeys&&session.has('ai.keys')){
+     capabilities.add('ai.keys');
+     if(sessionOrigin&&session.has('ai.keys.write'))capabilities.add('ai.keys.write');
+    }
     for(const id of operations.available){
      if(session.has(id)&&(!id.startsWith('tickets.')||session.has('tickets')))capabilities.add(id==='audit'?'audit.events':id);
     }

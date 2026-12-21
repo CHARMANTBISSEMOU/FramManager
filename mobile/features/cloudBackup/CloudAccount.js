@@ -4,6 +4,7 @@ import {Text,TextInput} from '../layout/AppText';
 import {Action,Intro,ui} from '../access/chrome';
 import CloudBackupPanel from './CloudBackupPanel';
 import {cloudServices as services} from './services';
+import {signOutWithNotifications} from '../notifications/runtime';
 export const cloudAccountReady=!!services;
 export default function CloudAccount({state,commit}){
  const [email,setEmail]=useState(''),[pass,setPass]=useState('');
@@ -45,7 +46,7 @@ export default function CloudAccount({state,commit}){
   }
  });
  const show=next=>{clean();setMode(next);};
- const out=()=>{auth.signOut();setUser(null);show('login');};
+ const out=()=>run(async()=>{await signOutWithNotifications();setUser(auth.getCurrentUser());show('login');});
  return <>
   <Intro title={user?'Compte et sauvegarde':reset?'Mot de passe oublié':signup?'Créer un compte en ligne':'Connexion en ligne'}
    caption="Le compte Firebase protège la sauvegarde. Il ne remplace pas votre espace local."/>

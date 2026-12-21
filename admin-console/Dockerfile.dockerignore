@@ -1,0 +1,15 @@
+**
+!admin-console/
+!admin-console/package.json
+!admin-console/package-lock.json
+!admin-console/*.cjs
+!admin-console/login/
+!admin-console/login/*.mjs
+!admin-console/public/
+!admin-console/public/*.html
+!admin-console/public/*.js
+!admin-console/public/*.css
+!firebase/
+!firebase/notifications-server.cjs
+!firebase/notifications-receipts.cjs
+!firebase/workspace-server.cjs

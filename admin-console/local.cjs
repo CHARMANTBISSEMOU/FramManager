@@ -1,14 +1,15 @@
 'use strict';
 const http=require('node:http'), fs=require('node:fs/promises'), fsSync=require('node:fs'), path=require('node:path');
 const {Readable}=require('node:stream');
+const {aiHasBody}=require('./ai-routes.cjs');
 const {needsAdminBody}=require('./private-operations.cjs');
 const {createAdminHandler}=require('./server.cjs');
 const {createFirebaseAdapter}=require('./firebase-adapter.cjs');
-const staticFiles=new Map([['/activity-chart.js',['activity-chart.js','text/javascript']],['/admin/activity-chart.js',['activity-chart.js','text/javascript']],['/activity-chart.css',['activity-chart.css','text/css']],['/admin/activity-chart.css',['activity-chart.css','text/css']],['/private-admin.js',['private-admin.js','text/javascript']],['/',['index.html','text/html']],['/admin/',['index.html','text/html']],['/admin.js',['admin.js','text/javascript']],['/admin/admin.js',['admin.js','text/javascript']],['/admin.css',['admin.css','text/css']],['/admin/admin.css',['admin.css','text/css']]]);
+const staticFiles=new Map([['/ai-keys.js',['ai-keys.js','text/javascript']],['/activity-chart.js',['activity-chart.js','text/javascript']],['/admin/activity-chart.js',['activity-chart.js','text/javascript']],['/activity-chart.css',['activity-chart.css','text/css']],['/admin/activity-chart.css',['activity-chart.css','text/css']],['/private-admin.js',['private-admin.js','text/javascript']],['/',['index.html','text/html']],['/admin/',['index.html','text/html']],['/admin.js',['admin.js','text/javascript']],['/admin/admin.js',['admin.js','text/javascript']],['/admin.css',['admin.css','text/css']],['/admin/admin.css',['admin.css','text/css']]]);
 const security={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"};
 const publicBundle=path.join(__dirname,'public','admin-login.bundle.js');
 const loginSecurity={...security,'Content-Security-Policy':security['Content-Security-Policy'].replace("connect-src 'self'","connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com")};
-function startServer({adminApi,adminLogin}={}){
+function startServer({adminApi,adminLogin,notificationApi=adminApi?.notificationApi}={}){
  if(adminLogin&&!adminApi)throw new Error('L’API serveur est requise pour la connexion MFA.');
  const handle=adminApi??createAdminHandler({verifySession:()=>null,findAdminGrant:()=>null});
  return http.createServer({requestTimeout:20000,headersTimeout:12000,connectionsCheckingInterval:1000},async(req,res)=>{
@@ -23,8 +24,18 @@ function startServer({adminApi,adminLogin}={}){
     const bundle=await fs.readFile(publicBundle);
     res.writeHead(200,{...security,'Content-Type':'text/javascript; charset=utf-8'});res.end(bundle);return;
    }
+   if(url.pathname.startsWith('/v1/me/notification-')){
+    if(typeof notificationApi!=='function'){res.writeHead(503,security);res.end();return;}
+    const hasBody=req.method==='PUT';
+    const request=new Request('http://localhost'+url.pathname+url.search,{
+     method:req.method,headers:req.headers,...(hasBody?{body:Readable.toWeb(req),duplex:'half'}:{})
+    });
+    const r=await notificationApi(request),responseHeaders=Object.fromEntries(r.headers);
+    if(hasBody&&!req.readableEnded)responseHeaders.Connection='close';
+    res.writeHead(r.status,responseHeaders);res.end(Buffer.from(await r.arrayBuffer()));return;
+   }
    if(url.pathname.startsWith('/api/admin/')){
-    const hasBody=req.method==='POST'&&needsAdminBody(url.pathname);
+    const hasBody=req.method==='POST'&&(needsAdminBody(url.pathname)||aiHasBody(url.pathname,req.method));
     const request=new Request('http://localhost'+url.pathname+url.search,{
      method:req.method,headers:req.headers,...(hasBody?{body:Readable.toWeb(req),duplex:'half'}:{})
     });
@@ -47,12 +58,17 @@ function adapterFromEnv(env){
  if(env.FRAM_ADMIN_MODE===undefined||env.FRAM_ADMIN_MODE==='locked')return undefined;
  if(env.FRAM_ADMIN_MODE!=='firebase'||!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(env.FRAM_ADMIN_FIREBASE_PROJECT_ID??''))throw new Error('Configurez explicitement le mode Firebase et son projet.');
  const {initializeApp,applicationDefault}=require('firebase-admin/app'),{getAuth}=require('firebase-admin/auth'),{getFirestore}=require('firebase-admin/firestore');
- const app=initializeApp({credential:applicationDefault(),projectId:env.FRAM_ADMIN_FIREBASE_PROJECT_ID},'frammanager-admin');
- const db=getFirestore(app);
- const ticketStore=env.FRAM_ADMIN_SUPPORT==='on'?require('./support-store.cjs').createSupportStore(db):undefined;
+ const credential=applicationDefault();
+ const app=initializeApp({credential,projectId:env.FRAM_ADMIN_FIREBASE_PROJECT_ID},'frammanager-admin');
+ const db=getFirestore(app),auth=getAuth(app);
+ const push=env.FRAM_SUPPORT_PUSH==='on'?require('./push-runtime.cjs').createPushRuntime({db,auth,env}):null;
+ const ticketStore=env.FRAM_ADMIN_SUPPORT==='on'?require('./support-store.cjs').createSupportStore(db,{queueReply:push?require('./support-push.cjs').queueSupportAlert:undefined}):undefined;
  const auditStore=ticketStore?{list:ticketStore.listAudit}:undefined;
  const diagnostics=env.FRAM_ADMIN_DIAGNOSTICS==='on'?require('./support-diagnostics.cjs').createDiagnosticsReport(db):undefined;
- return createFirebaseAdapter({auth:getAuth(app),db,sessionOrigin:env.FRAM_ADMIN_SESSION_ORIGIN,ticketStore,auditStore,diagnostics});
+ const aiKeys=env.FRAM_ADMIN_AI_KEYS==='on'?require('./ai-runtime.cjs').configuredAi({env,db,credential}).keys:undefined;
+ const handle=createFirebaseAdapter({auth,db,aiKeys,sessionOrigin:env.FRAM_ADMIN_SESSION_ORIGIN,ticketStore,auditStore,diagnostics});
+ if(push)handle.notificationApi=push.handle;
+ return handle;
 }
 function loginConfigFromEnv(env,{bundleExists=()=>fsSync.existsSync(publicBundle)}={}){
  if(!env.FRAM_ADMIN_WEB_LOGIN||env.FRAM_ADMIN_WEB_LOGIN==='off')return undefined;
@@ -74,6 +90,7 @@ if(require.main===module) {
  const port=Number(process.env.PORT??8080);
  if(!Number.isInteger(port)||port<1||port>65535)throw new Error('Port local invalide.');
  const adminLogin=loginConfigFromEnv(process.env);
- startServer({adminApi:adapterFromEnv(process.env),adminLogin}).listen(port,'127.0.0.1',()=>console.log('Console disponible sur http://127.0.0.1:'+port+'/'));
+ const bind=process.env.K_SERVICE?'0.0.0.0':'127.0.0.1';
+ startServer({adminApi:adapterFromEnv(process.env),adminLogin}).listen(port,bind,()=>console.log('Console FramManager en écoute.'));
 }
 module.exports={startServer,adapterFromEnv,loginConfigFromEnv};

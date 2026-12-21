@@ -5,6 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import ScrollView from './features/layout/FocusedScrollView';
 import UpdateBanner from './features/updates/UpdateBanner';
 import useCloudBackupAuto from './features/cloudBackup/auto';
+import {usePushBridge} from './features/notifications/runtime';
 import * as Updates from 'expo-updates';
 import Storage from 'expo-sqlite/kv-store';
 import AccessScreens from './features/access/AccessScreens';
@@ -68,6 +69,7 @@ function Parcours({updateReady}) {
  const salesForm=!!(saleBand&&!saleBand.archived&&access.canBand(saleOrg,state.session,saleFarm,saleBand)&&
   access.can(saleOrg,state.session,'band.sales')&&access.can(saleOrg,state.session,'band.sales.write'));
  const go=(next,options={})=>setStack(prev=>options.replace?[...prev.slice(0,-1),next]:[...prev,next]);
+ usePushBridge({state,go,ready:!storageLoading&&!storageMessage});
  const back=()=>setStack(prev=>prev.length>1?prev.slice(0,-1):prev);
  const reset=()=>setStack([home]);
  useEffect(()=>{

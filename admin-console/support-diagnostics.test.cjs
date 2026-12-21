@@ -5,7 +5,7 @@ const {createDiagnosticsReport}=require('./support-diagnostics.cjs');
 test('le PDF est privé, binaire intact et calculé depuis des codes autorisés',async()=>{
  const now=Date.UTC(2026,11,21);
  let source={generatedAt:{toMillis:()=>now},rows:[{event:'sync-conflict',surface:'mobile',release:'preview'}]};
- const db={collection:key=>{assert.equal(key,'frammanagerAdminDiagnostics');return {doc:id=>{assert.equal(id,'summary');return {get:async()=>({data:()=>source})};}};}};
+ const db={collection:key=>{assert.equal(key,'frammanagerAdminDiagnostics');return {doc:id=>{assert(['summary','analysis'].includes(id));return {get:async()=>({data:()=>id==='summary'?source:undefined})};}};}};
  const diagnostics=createDiagnosticsReport(db,{now:()=>now});
  const verifySession=request=>request.headers.get('cookie')==='receipt=ok'?{uid:'owner',revoked:false,mfaVerified:true}:null;
  let capabilities=['diagnostics'];

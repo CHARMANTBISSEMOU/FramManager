@@ -14,3 +14,10 @@
 #private-admin-content form{display:grid;gap:.55rem;margin-top:1rem;max-width:45rem}
 #private-admin-content textarea{box-sizing:border-box;width:100%;padding:.6rem}
 #private-admin-content .admin-ticket-message{white-space:pre-wrap;overflow-wrap:anywhere}
+
+#ai-keys-controls,#ai-keys-list{display:grid;gap:.75rem;max-width:52rem}
+#ai-keys-controls form,#ai-keys-list form{display:grid;gap:.45rem;max-width:40rem}
+#ai-keys input,#ai-keys select{box-sizing:border-box;width:100%;min-width:0;padding:.6rem;font:inherit;border:1px solid #718477;border-radius:.35rem}
+#ai-keys label{font-weight:600}
+#ai-keys-list .ai-key-card{border:1px solid #b2c7ba;border-radius:.55rem;padding:.85rem;min-width:0;overflow-wrap:anywhere;margin-top:.6rem}
+#ai-keys-list .ai-key-actions{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem;margin-top:.75rem}

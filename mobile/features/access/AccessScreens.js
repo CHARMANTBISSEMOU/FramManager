@@ -1,4 +1,6 @@
 import CloudAccount,{cloudAccountReady} from '../cloudBackup/CloudAccount';
+import PushPreferences from '../notifications/PushPreferences';
+import {signOutWithNotifications} from '../notifications/runtime';
 import {cloudServices} from '../cloudBackup/services';
 import React, {useEffect,useState} from 'react';
 import { Alert, Image, Linking, Pressable, View } from 'react-native';
@@ -35,6 +37,14 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
  const [found,setFound]=useState(null);
  const [sizeOpen,setSizeOpen]=useState(false);
  const [,refreshCloud]=useState(0);
+ const [loggingOut,setLoggingOut]=useState(false),[logoutError,setLogoutError]=useState('');
+ async function logout(){
+  if(loggingOut)return;
+  setLoggingOut(true);setLogoutError('');
+  try{await signOutWithNotifications();refreshCloud(v=>v+1);}
+  catch(e){setLogoutError(e.message);}
+  finally{setLoggingOut(false);}
+ }
  useEffect(()=>{
   if(name!=='settings'&&name!=='account')return;
   const notify=()=>refreshCloud(v=>v+1);
@@ -77,6 +87,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
   const sync=syncStatus(state,cloudUser,cloudAccountReady);
   return <>
    <Intro title="Paramètres" caption="Gérez votre profil, l’affichage et vos données."/>
+   {route.supportFromPush===true&&<Text style={ui.note}>Une alerte du support est disponible. Ouvrez la console si vous y êtes habilité.</Text>}
    <Section>Affichage</Section>
    <Pressable accessibilityRole="button" accessibilityLabel={'Taille du texte : '+textSize.levelOf(state).label}
     accessibilityState={{expanded:sizeOpen}} accessibilityHint={sizeOpen?'Replier les options':'Afficher les options'}
@@ -111,7 +122,9 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
    {adminConsoleUrl&&state.session?<><Section>Administration</Section>
     <Tile title="Console de super-administration" detail="Application web séparée · authentification et habilitation vérifiées sur le serveur" onPress={()=>Linking.openURL(adminConsoleUrl).catch(()=>Alert.alert('Console indisponible','Le navigateur n’a pas pu ouvrir la console.'))}/>
    </>:null}
-   {cloudUser?<Action mode="outline" label="Se déconnecter" onPress={()=>{cloudServices.auth.signOut();refreshCloud(v=>v+1);}}/>:null}
+   <PushPreferences/>
+   {cloudUser?<Action mode="outline" label="Se déconnecter" disabled={loggingOut} onPress={logout}/>:null}
+   {logoutError&&<Text accessibilityRole="alert" style={ui.error}>{logoutError}</Text>}
   </>;
  }
  if(name==='cloud-account')return <CloudAccount state={state} commit={commit}/>;

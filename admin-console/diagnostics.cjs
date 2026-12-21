@@ -9,7 +9,8 @@ const events=Object.freeze({
  'sync-conflict':'Conflit de synchronisation',
  'auth-denied':'Acces refuse',
  'pdf-failed':'Export PDF indisponible',
- 'update-failed':'Mise a jour indisponible'
+ 'update-failed':'Mise a jour indisponible',
+ 'push-delivery-unconfirmed':'Remise de notification non confirmee'
 });
 const surfaces=Object.freeze({mobile:'Mobile',admin:'Console',server:'Serveur'});
 const releases=Object.freeze({stable:'Stable',preview:'Test',unknown:'Non renseigne'});
@@ -41,9 +42,12 @@ function summarize(rows){
 }
 const exportJson=rows=>JSON.stringify(summarize(rows));
 function pdfEscape(s){return s.replace(/[()\\]/g,'\\$&');}
-function exportPdf(rows){
+function exportPdf(rows,checkedHypotheses=[]){
  const summary=summarize(rows);
  const lines=summary.groups.map(g=>events[g.event]+' | '+surfaces[g.surface]+' | '+releases[g.release]+' | '+g.count);
+ if(checkedHypotheses.length){
+  lines.push('', 'Hypotheses non verifiees :', ...checkedHypotheses.slice(0,8).map(x=>x.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^ -~]/g,"'")));
+ }
  const pages=[];
  for(let i=0;i<lines.length||i===0;i+=34)pages.push(lines.slice(i,i+34));
  const ids=pages.map((_,i)=>4+i*2);

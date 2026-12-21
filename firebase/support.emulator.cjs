@@ -6,9 +6,10 @@ const {getAuth}=require('firebase-admin/auth');
 const {once}=require('node:events');
 const {createFirebaseAdapter,cookieName}=require('../admin-console/firebase-adapter.cjs');
 const {startServer}=require('../admin-console/local.cjs');
-const {getFirestore}=require('firebase-admin/firestore');
+const {getFirestore,FieldPath}=require('firebase-admin/firestore');
 const {createFirebaseAuth}=require('../mobile/features/access/firebase-auth.cjs');
 const {createSupportApi,technicalContext}=require('../mobile/features/support/support.cjs');
+const {queueSupportAlert,createSupportPushWorker}=require('../admin-console/support-push.cjs');
 const {createSupportStore}=require('../admin-console/support-store.cjs');
 
 const projectId='demo-frammanager';
@@ -81,7 +82,7 @@ test('ticket privé + premier message atomiques, refus inter-comptes et audit de
  assert.equal((await commit(user,[message(supportId,another,'support'),rate(user.uid,supportId,another)])).status,403);
  const adminUid='operateur-de-recette';
  await db.collection('frammanagerAdminGrants').doc(adminUid).set({uid:adminUid,role:'super-admin',active:true,expiresAt:new Date(Date.now()+120000),capabilities:['tickets','tickets.reply','tickets.manage','audit']});
- const store=createSupportStore(db);
+ const store=createSupportStore(db,{queueReply:queueSupportAlert});
  assert.equal((await store.list({adminUid,status:'all',limit:1})).tickets.length,1);
  assert.equal((await store.list({adminUid,status:'open',limit:25})).tickets.length,2);
  const detail=await store.detail({adminUid,ticketId:supportId});
@@ -120,6 +121,21 @@ test('ticket privé + premier message atomiques, refus inter-comptes et audit de
  const response=await fetch(replyRoute,{method:'POST',headers:browserHeaders,body});
  assert.equal(response.status,201,response.ok?'':await response.text());
  assert.equal((await store.reply(reply)).kind,'duplicate');
+ const pending=await db.collection('frammanagerSupportPushQueue').get();
+ assert.equal(pending.size,1,'réponse et alerte atomiques, répétition sans doublon');
+ const alertId=pending.docs[0].id, alertDoc=(await db.doc('users/'+user.uid+'/alerts/'+alertId).get()).data();
+ assert.deepEqual(alertDoc,{recipientUid:user.uid,kind:'support-reply',ticketId:supportId});
+ const seenPush=new Set();
+ const worker=createSupportPushWorker({db,adminUid,notBefore:Date.now()-60000,documentId:FieldPath.documentId(),
+  notifications:{dispatchAlert:async id=>{
+   assert(!seenPush.has(id));seenPush.add(id);
+   const event=(await db.collection('workspaceAlertEvents').doc(id).get()).data();
+   const alert=(await db.doc('users/'+event.recipientUid+'/alerts/'+id).get()).data();
+   assert(['support-new','support-reply'].includes(alert.kind));assert(!('text' in alert));
+   return {accepted:1,skipped:0,unconfirmed:0};
+  }}});
+ assert.equal((await worker.poll()).accepted,3,'deux nouveaux tickets et une réponse, transport simulé');
+ assert.equal((await worker.poll()).accepted,0);
  assert.equal((await store.reply({...reply,text:'Autre'})).kind,'conflict');
  assert.equal((await store.detail({adminUid,ticketId:supportId})).messages.length,2);
  const chat=await mobile.readTicket(user.uid,supportId);
