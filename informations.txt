@@ -18,8 +18,9 @@ Dernière vérification : 21 décembre 2026 (heure du Cameroun)
    Dépôt GitHub lié dans Expo ; dossier de base : /mobile.
    Profil Android de test : preview → APK interne, canal OTA preview.
    Le canal production est distinct. Un commit GitHub ne publie pas une OTA.
-   La liaison GitHub est confirmée ; le premier build depuis GitHub reste
-   à valider, notamment le choix de l’image de build dans eas.json.
+   Build Android et OTA depuis GitHub confirmés : exécution Expo
+   01a295f0-4f00-7e79-9c9c-b4d7f387487a (branche de reprise dédiée).
+   Pas besoin du PC ni d'un jeton personnel pour ce circuit.
 
 3. FIREBASE
    Compte Google à choisir dans la console : compte professionnel Agrolis Group,
@@ -42,10 +43,15 @@ Dernière vérification : 21 décembre 2026 (heure du Cameroun)
    pas activés par cette préparation. Les données restent dans SQLite.
 
 4. TESTER LA VERSION ANDROID ACTUELLE
-   APK de test : 1.0.3 (versionCode 4), compilé et signé par EAS.
-   Build : https://expo.dev/accounts/charmantbissemou/projects/frammanager-v2/builds/20fa021c-f4c1-4c75-9879-1c718c0b0fed
-   Dernière OTA confirmée à la date de cette fiche :
-   https://expo.dev/accounts/charmantbissemou/projects/frammanager-v2/updates/52192ba6-1817-4b38-b7a7-0bfe102cc8e9
+   APK de reprise : 1.0.4 (versionCode 5), signé comme l’APK 1.0.3 (code 4),
+   même package. Installer par-dessus, sans désinstaller ni effacer SQLite.
+   Build : https://expo.dev/accounts/charmantbissemou/projects/frammanager-v2/builds/a81d0939-b6d5-4391-a8b4-29ddc854be1a
+   OTA corrigeant le démarrage de l’APK 1.0.3 :
+   https://expo.dev/accounts/charmantbissemou/projects/frammanager-v2/updates/a7fcb922-0803-484c-8729-18e35395b21e
+   Runtime OTA 1.0.3 : 187ddb13eb89e72b5dde50ddbdf78acd4f315634
+   Runtime APK 1.0.4 : 747e7f788a8c5e04ac203a46b1159ad70ce88b7a
+   L’OTA compilée pour l’un ne doit pas être proposée à l’autre sans contrôle.
+   Pour la couverture de test, voir qa/RECETTE-ET-LIVRAISON.md.
    Ouvrir l’APK avec Internet : le contrôle se fait en arrière-plan.
    Enregistrer une saisie en cours avant d’appliquer la mise à jour,
    puis utiliser « Redémarrer l’application » si le bouton est proposé.
