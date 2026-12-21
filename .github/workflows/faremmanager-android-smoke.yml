@@ -1,0 +1,101 @@
+name: Android native smoke (source, offline)
+on:
+  push:
+    branches: [audit/faremmanager-android-smoke]
+    paths: [.github/workflows/faremmanager-android-smoke.yml]
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CI: '1'
+      FRAMMANAGER_EAS_PROJECT_ID: ''
+      FRAMMANAGER_RECOVERY_APK: '1'
+      EXPO_NO_TELEMETRY: '1'
+      IMAGE: system-images;android-35;google_apis;x86_64
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build a local debug APK with a bundled JS entry
+        working-directory: mobile
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --version
+          npm ci --no-audit --no-fund
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-36" "build-tools;36.0.0" "platform-tools" "emulator" "$IMAGE"
+          npx --no-install expo prebuild --platform android --no-install
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('android/app/build.gradle')
+          s=p.read_text()
+          assert s.count('react {')==1
+          p.write_text(s.replace('react {','react {\n    debuggableVariants = []',1))
+          PY
+          cd android
+          ./gradlew --no-daemon :app:assembleDebug -PreactNativeArchitectures=x86_64
+          test -f app/build/outputs/apk/debug/app-debug.apk
+      - name: Install and verify Parameters → Back on a disposable emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          pkg=com.charmantbissemou.frammanagerv2
+          sdk="$ANDROID_HOME"
+          adb="$sdk/platform-tools/adb"
+          tmp="$(mktemp -d)"
+          trap '"$adb" emu kill >/dev/null 2>&1 || true' EXIT
+          test -e /dev/kvm
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          "$sdk/emulator/emulator" -accel-check
+          echo no | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd --force --name ci_smoke --package "$IMAGE"
+          "$sdk/emulator/emulator" -avd ci_smoke -accel on -no-window -no-audio -no-snapshot -gpu swiftshader_indirect > "$tmp/emulator.log" 2>&1 &
+          timeout 250 bash -c 'until [[ "$("$1" shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == 1 ]]; do sleep 3; done' _ "$adb"
+          "$adb" shell wm dismiss-keyguard
+          "$adb" shell cmd connectivity airplane-mode enable
+          "$adb" shell svc wifi disable
+          "$adb" shell svc data disable
+          test "$("$adb" shell settings get global airplane_mode_on | tr -d '\r')" = 1
+          if "$adb" shell ip route get 1.1.1.1 >/dev/null 2>&1; then echo 'Network still active; refusing to install'; exit 1; fi
+          "$adb" install mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          activity="$("$adb" shell cmd package resolve-activity --brief "$pkg" | tail -1 | tr -d '\r')"
+          [[ "$activity" == "$pkg/"* ]]
+          "$adb" shell am start -W -n "$activity"
+          cat > "$tmp/ui.py" <<'PY'
+          import re, sys, xml.etree.ElementTree as ET
+          nodes=list(ET.parse(sys.argv[1]).iter('node'))
+          target,operation=sys.argv[2:]
+          def named(n): return n.get('text') == target or n.get('content-desc') == target
+          hits=[n for n in nodes if named(n)]
+          if operation == 'find':
+              assert hits, target
+          elif operation == 'missing':
+              assert not hits, target
+          else:
+              assert hits, target
+              n=next((n for n in hits if n.get('clickable')=='true'),hits[0])
+              x,y,r,b=map(int,re.findall(r'\d+',n.get('bounds','')))
+              print((x+r)//2,(y+b)//2)
+          PY
+          ui(){
+            for attempt in {1..6}; do
+              if "$adb" shell uiautomator dump /sdcard/faremmanager-smoke.xml >/dev/null &&
+                "$adb" exec-out cat /sdcard/faremmanager-smoke.xml > "$tmp/ui.xml" &&
+                value="$(python3 "$tmp/ui.py" "$tmp/ui.xml" "$2" "$1" 2>/dev/null)"; then
+                if [[ "$1" == tap ]]; then read -r x y <<< "$value"; "$adb" shell input tap "$x" "$y"; fi
+                return 0
+              fi
+              sleep 2
+            done
+            echo "No verified UI match: $2 ($1)"; return 1
+          }
+          ui find 'Ouvrir mon espace local'
+          ui tap 'Paramètres'
+          ui find 'Ouvrir un espace local'
+          ui tap 'Retour'
+          ui find 'Ouvrir mon espace local'
+          ui missing 'Retour'
+          "$adb" shell pidof "$pkg"
+          echo 'Native Android smoke: cold start and Parameters → Back passed.'
