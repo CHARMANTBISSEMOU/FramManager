@@ -1,7 +1,7 @@
 const {build}=require('esbuild'),R=require('react'),{create,act}=require('react-test-renderer'),assert=require('node:assert/strict'),path=require('node:path');
 globalThis.IS_REACT_ACT_ENVIRONMENT=true;
 const fake=(name)=>R.forwardRef((props,ref)=>R.createElement(name,{...props,ref}));
-let lastAlert=null, raw=null, frame=null;
+let lastAlert=null, raw=null, frame=null, shared=null;
 global.requestAnimationFrame=fn=>(frame=fn,1);
 global.cancelAnimationFrame=()=>{frame=null;};
 const flatten=v=> Array.isArray(v)?Object.assign({},...v.map(flatten)):v||{};
@@ -12,7 +12,9 @@ const rn={
  Alert:{alert:title=>{lastAlert=title;}},UIManager:{},findNodeHandle:()=>null,Dimensions:{get:()=>({width:360,height:720})}
 };
 rn.TextInput.State={currentlyFocusedInput:()=>null};
-const mocks={'react-native':rn,'react-native-safe-area-context':rn,'expo-status-bar':rn,'expo-sqlite/kv-store':{getItem:async()=>raw,setItem:async(_,x)=>raw=x},'expo-updates':{isEnabled:false}};
+const mocks={'react-native':rn,'react-native-safe-area-context':rn,'expo-status-bar':rn,'expo-sqlite/kv-store':{getItem:async()=>raw,setItem:async(_,x)=>raw=x},'expo-updates':{isEnabled:false},
+ 'expo-print':{printToFileAsync:async({html})=>{assert.match(html,/Produit essai/);return {uri:'file:///devis.pdf'};}},
+ 'expo-sharing':{isAvailableAsync:async()=>true,shareAsync:async uri=>{shared=uri;}}};
 const dir=path.resolve(__dirname,'../../mobile');
 const Module=require('node:module'),old=Module._load;
 let App;
@@ -85,6 +87,22 @@ async function follow(label,target){await tap(label);has(target); await back();}
  assert.equal(store.reference(saved,flock,recent.toISOString().slice(0,10)>ym?recent.toISOString().slice(0,10):ym)?.price,7500);
  await back();has('Choisissez la recette à tarifer');await back(); await follow('Historique des tarifs','Historique');await follow('Renseigner le prix d’un aliment acheté','Prix');
  await act(async()=>root.unmount()); await render(); has('Entreprise essai'); assert.equal(JSON.parse(raw).organisations[0].farms[0].bands[0].name,'Bande essai');
+ await tap('Entreprise essai');await tap('Modules');await toggle('Pharmacie',true);
+ await tap('Pharmacie');assert(choose('Nouvel achat'));assert(choose('Faire un inventaire'));assert(choose('Prévisions de stock'));
+ await tap('Nouvel achat');await tap('Nouveau produit');await input('Nom du produit','Produit essai');await tap('Créer et saisir l’achat');
+ await input('Quantité achetée','500');await input('Prix total (FCFA)','5000');await tap('Enregistrer l’achat');
+ const vetData=()=>JSON.parse(raw).organisations[0].farms[0].inventory.vet;
+ assert.equal(vetData().movements.at(-1).receipt.amountTotal,5000);
+ await back();await tap('Faire un inventaire');await tap('Produit essai');await input('Quantité réellement trouvée (g)','80');await tap('Valider le comptage');
+ assert.equal(vetData().movements.at(-1).countedMilli,80000);
+ await back();await tap('Prévisions de stock');await input('Nombre de sujets','100');await tap('Calculer la prévision');has('Aucune bande terminée');
  await act(async()=>root.unmount());
- console.log('Parcours réel JSX simulé: Accueil, Paramètres, Retour de 44dp, persistance, Entreprise, Ferme, Bande, Rapports, Ventes, Dépenses, Résultat, annulation de l’archivage, achat et application du tarif Magasin.');
+ const seeded=JSON.parse(raw),farm=seeded.organisations[0].farms[0],item=farm.inventory.vet.items[0];
+ farm.bands.push(...[1,2,3].map(i=>({...farm.bands[0],id:'archive-'+i,name:'Historique '+i,received:100,type:'chair',arrivalDate:'2026-04-01',archived:true,archivedAt:'2026-04-01',reports:{'2026-04-01':{products:[{catalogId:item.id,unit:'g',quantity:100}]}}})));
+ raw=JSON.stringify(seeded);await render();
+ await tap('Pharmacie');await tap('Prévisions de stock');await input('Nombre de sujets','100');assert(!choose('Exporter le PDF'));await tap('Calculer la prévision');
+ assert(root.root.findAllByType('Text').some(n=>/Manque\s*:\s*20\s*g/.test(text(n))),root.root.findAllByType('Text').map(text).join(' | '));await tap('Exporter le PDF');assert.equal(shared,'file:///devis.pdf');
+ await input('Nombre de sujets','120');assert(!choose('Exporter le PDF'));
+ await act(async()=>root.unmount());
+ console.log('Parcours réel JSX simulé: Accueil, Paramètres, Retour de 44dp, persistance, Entreprise, Ferme, Bande, Rapports, Ventes, Dépenses, Résultat, annulation de l’archivage, achat et application du tarif Magasin, Pharmacie (achat, inventaire, prévision et partage PDF simulé).');
 })().catch(e=>{console.error(e);process.exitCode=1;});

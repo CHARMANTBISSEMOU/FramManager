@@ -231,7 +231,7 @@ function vetPurchase(state,orgId,farmId,itemId,input){
  const id=identifier(input.id),date=movementDate(input.date);
  return change(state,orgId,farmId,'vet',data=>{
   const item=itemOf(data,itemId);check(!item.archived,'Réactivez ce produit avant un achat.');
-  const receipt=purchaseDetails(item.unit,input), prior=data.movements.find(m=>m.id===id);
+  const receipt=purchaseDetails(item.unit,input,true), prior=data.movements.find(m=>m.id===id);
   if(prior){check(prior.itemId===itemId&&prior.date===date&&JSON.stringify(prior.receipt)===JSON.stringify(receipt),'Identifiant d’achat déjà utilisé.');return data;}
   const row={id,itemId,date,deltaMilli:receipt.milli,reason:'Achat',receipt,author:state.session,recordedAt:new Date().toISOString()};
   checkTimeline(data,row);return {...data,movements:[...data.movements,row]};

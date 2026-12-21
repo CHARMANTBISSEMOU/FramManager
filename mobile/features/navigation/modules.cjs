@@ -14,6 +14,14 @@ function accessibleFarms(state,route,kind){
  return allowedOrgs(state,route,kind).flatMap(o=>o.farms.filter(f=>inv.canRead(state,o.id,f.id,kind)).map(f=>
   ({orgId:o.id,orgName:o.name,farmId:f.id,farmName:f.name,route:{name:'inventory-list',orgId:o.id,farmId:f.id,kind}})));
 }
+const pharmacyActions=Object.freeze([
+ {id:'purchase',label:'Nouvel achat',route:'inventory-choose',subject:'purchase'},
+ {id:'count',label:'Faire un inventaire',route:'inventory-choose',subject:'count'},
+ {id:'forecast',label:'Prévisions de stock',route:'vet-forecast-home'},
+]);
+function pharmacyRoute(farm,action){
+ return {...farm.route,name:action.route,...(action.subject?{subject:action.subject}:{})};
+}
 function entries(state,route){
  return [{kind:'home',label:'Accueil',route:root},
   ...destinations.filter(b=>b.kind==='feed'?!!state.session:allowedOrgs(state,root,b.kind).length>0)
@@ -36,4 +44,4 @@ function tabColumns(width,count,scale=1){
  const fit=Math.max(2,Math.floor(width/Math.max(52,56*scale)));
  return fit>=count?count:Math.min(fit,Math.ceil(count/2));
 }
-module.exports={tabColumns,entries,selected,accessibleFarms,allowedOrgs,mayShowBar};
+module.exports={pharmacyActions,pharmacyRoute,tabColumns,entries,selected,accessibleFarms,allowedOrgs,mayShowBar};

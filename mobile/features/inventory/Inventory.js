@@ -7,6 +7,7 @@ import { File,Paths } from 'expo-file-system';
 import VetProductFields,{measureName,priceFormat} from './VetProductFields';
 const vet=require('./conditionnement.cjs');
 const stock=require('./model.cjs');
+const {pharmacyActions}=require('../navigation/modules.cjs');
 
 const n=new Intl.NumberFormat('fr-FR',{maximumFractionDigits:3});
 const money=value=>value===undefined?'Prix à compléter':n.format(value)+' FCFA';
@@ -55,11 +56,34 @@ export default function Inventory({state,route,go,back,commit}){
    {canWrite&&!archived&&<Action label={'Ajouter un '+noun} onPress={()=>goTo('inventory-add')}/>}
    {kind==='vet'&&!archived&&<>
     {canWrite&&<Tile title="Lier la pharmacie" detail="Demander l’accord du PDG de l’entreprise destinataire" onPress={()=>goTo('module-link-create')}/>}
-    <Tile title="Prévision pour une bande" detail="Besoins, stock disponible et devis PDF" onPress={()=>goTo('vet-forecast-home')}/>
+    {pharmacyActions.filter(a=>a.id==='forecast'||canWrite).map(a=><Action key={a.id} mode="outline" label={a.label} onPress={()=>goTo(a.route,{subject:a.subject})}/>)}
    </>}
    <Field label="Rechercher" value={search} onChangeText={setSearch} placeholder={'Nom de l’'+(kind==='feed'?'aliment':'article')}/>
    <View style={ui.row}><Action compact mode={archived?'outline':'primary'} label="En service" onPress={()=>toggleArchived(false)}/><Action compact mode={archived?'primary':'outline'} label="Archivés" onPress={()=>toggleArchived(true)}/></View>
    {selected.length?selected.map(i=><Tile key={i.id} title={i.name} detail={n.format(stock.availableMilli(data,i.id)/1000)+' '+i.unit+' en stock · '+priceLabel(i)} onPress={()=>goTo('inventory-item',{itemId:i.id})}/>):<Text style={ui.muted}>{search?'Aucun résultat.':archived?'Aucun article archivé.':'Aucun article enregistré dans cette ferme.'}</Text>}
+  </>;
+ }
+ if(name==='inventory-choose'&&kind==='vet'){
+  const buying=subject==='purchase';
+  if(!canWrite||(!buying&&subject!=='count'))return <Intro title="Action non autorisée"/>;
+  const items=data.items.filter(i=>!i.archived);
+  const selected=items.filter(i=>i.name.toLocaleLowerCase('fr').includes(search.trim().toLocaleLowerCase('fr')));
+  return <><Intro title={buying?'Nouvel achat':'Faire un inventaire'} kicker={caption}
+    caption={buying?'Choisissez le produit acheté ou créez sa fiche.':'Choisissez le produit dont vous avez compté le stock.'}/>
+   {buying&&<Action label="Nouveau produit" mode={items.length?'outline':'primary'} onPress={()=>goTo('inventory-add',{subject:'purchase'})}/>}
+   {items.length>0&&<Field label="Rechercher un produit" value={search} onChangeText={setSearch}/>}
+   {selected.map(i=><Tile key={i.id} title={i.name} detail={n.format(stock.availableMilli(data,i.id)/1000)+' '+i.unit+' en stock'}
+     onPress={()=>goTo(buying?(vet.measures.includes(i.unit)?'inventory-purchase':'inventory-purchase-legacy'):'inventory-count',{itemId:i.id})}/>)}
+   {!selected.length&&<Text style={ui.muted}>{search?'Aucun produit ne correspond.':'Aucun produit actif dans cette pharmacie.'}</Text>}
+  </>;
+ }
+ if(name==='inventory-add'&&kind==='vet'&&subject==='purchase'){
+  if(!canWrite)return <Intro title="Ajout non autorisé"/>;
+  return <><Intro title="Nouveau produit pour l’achat" kicker={caption} caption="Créez sa fiche, puis renseignez l’achat."/>
+   <VetProductFields value={vetForm} onChange={setVetForm} profileOnly/>
+   {err}<Action label="Créer et saisir l’achat" disabled={busy} onPress={()=>save(s=>stock.createVetProduct(s,orgId,farmId,{
+    ...vetForm,quantity:'',count:'',unitPrice:'',total:'',id:actionId.current,effectiveDate:today,boughtOn:today
+   }),()=>goTo('inventory-purchase',{itemId:actionId.current},{replace:true}))}/>
   </>;
  }
  if(name==='inventory-add'){
@@ -121,31 +145,36 @@ export default function Inventory({state,route,go,back,commit}){
   </>;
  }
  if(!canWrite||current.archived)return <Intro title="Modification non autorisée"/>;
+ if(name==='inventory-purchase-legacy'&&kind==='vet')return <><Intro title="Nouvel achat" kicker={caption} caption={current.name}/>
+  <Text style={ui.muted}>Ce produit utilise une ancienne unité ({current.unit}). Pour saisir un achat tarifé en g ou ml, vérifiez d’abord sa fiche. Vous pouvez aussi enregistrer une entrée avec son unité actuelle.</Text>
+  <Action label="Modifier le produit" onPress={()=>goTo('inventory-edit')}/>
+  <Action mode="outline" label="Enregistrer une entrée de stock" onPress={()=>goTo('inventory-move',{subject:'in'})}/>
+ </>;
  if(name==='inventory-purchase'&&kind==='vet'){
   if(!vet.measures.includes(current.unit))return <Intro title="Configurez d’abord le conditionnement en g ou ml"/>;
   const form={...purchase,measure:purchase.measure||current.unit,capacityUnit:purchase.capacityUnit||current.unit};
-  const update=k=>v=>{setPurchase(x=>({...x,[k]:v}));showError('');};
+  const update=k=>v=>{setPurchase(x=>({...x,[k]:v,...(k==='count'&&v&&current.packaging&&!x.capacity?{capacity:String(current.packaging.capacity),capacityUnit:current.packaging.measure}:{})}));showError('');};
   const field=(k,label,keyboardType='decimal-pad')=><Field label={label} value={form[k]} onChangeText={update(k)} keyboardType={keyboardType}/>;
   const units=k=><View style={ui.row}>{(current.unit==='g'?['g','kg']:['ml']).map(u=><Action key={u} compact label={u} mode={form[k]===u?'primary':'outline'} onPress={()=>update(k)(u)}/>)}</View>;
   let summary=null,conflict=null;
-  try{summary=stock.purchaseDetails(current.unit,form);}catch(e){if(e.message.includes('ne correspond'))conflict=e.message;}
+  try{summary=stock.purchaseDetails(current.unit,form,true);}catch(e){if(e.message.includes('ne correspond'))conflict=e.message;}
   const containerMode=!!(form.count||form.capacity);
   return <><Intro title="Enregistrer un achat" kicker={caption} caption={current.name}/>
    <Section>Quantité directe</Section>{field('quantity','Quantité achetée')}{units('measure')}
    <Section>Ou par contenants</Section>{field('count','Nombre de contenants','number-pad')}{field('capacity','Contenance par contenant')}{units('capacityUnit')}
    {conflict&&!error&&<Text style={ui.error} accessibilityRole="alert">{conflict}</Text>}
-   <Section>Prix</Section>
+   <Section>Prix · facultatif</Section>
    {field('total','Prix total (FCFA)','number-pad')}{field('unitPrice','Prix unitaire (FCFA / '+(containerMode?'contenant':form.measure)+')')}
-   {summary&&<Tile tint title={n.format(summary.milli/1000)+' '+current.unit+' à ajouter'} detail={money(summary.amountTotal)+' au total · '+money(summary.rate)+' / '+summary.rateUnit}/>}
+   {summary&&<Tile tint title={n.format(summary.milli/1000)+' '+current.unit+' à ajouter'} detail={summary.amountTotal==null?'Prix non renseigné':money(summary.amountTotal)+' au total · '+money(summary.rate)+' / '+summary.rateUnit}/>}
    <Field label="Date d’achat (AAAA-MM-JJ)" value={date} onChangeText={setDate} maxLength={10}/>
    {err}<Action label="Enregistrer l’achat" disabled={busy} onPress={()=>save(s=>stock.vetPurchase(s,orgId,farmId,current.id,{...form,id:actionId.current,date}),back)}/>
   </>;
  }
- if(name==='inventory-count'&&kind==='vet')return <><Intro title="Compter le stock" kicker={caption} caption={current.name}/>
+ if(name==='inventory-count'&&kind==='vet')return <><Intro title="Faire un inventaire" kicker={caption} caption={current.name}/>
   <Tile title={n.format(stock.availableMilli(data,current.id)/1000)+' '+current.unit+' dans le registre'} detail="Le comptage ajoute un ajustement au journal sans effacer les mouvements."/>
   <Field label={'Quantité réellement trouvée ('+current.unit+')'} value={quantity} onChangeText={setQuantity} keyboardType="decimal-pad"/>
-  <Field label="Motif du comptage" value={reason} onChangeText={setReason} maxLength={140}/>
-  {err}<Action label="Valider le comptage" disabled={busy} onPress={()=>save(s=>stock.vetCount(s,orgId,farmId,current.id,{id:actionId.current,date:today,quantity,reason}),back)}/>
+  <Field label="Motif du comptage (facultatif)" value={reason} onChangeText={setReason} maxLength={140}/>
+  {err}<Action label="Valider le comptage" disabled={busy} onPress={()=>save(s=>stock.vetCount(s,orgId,farmId,current.id,{id:actionId.current,date:today,quantity,reason:reason.trim()||'Inventaire physique'}),back)}/>
  </>;
  if(name==='inventory-edit'&&kind==='vet')return <><Intro title="Modifier le produit" kicker={caption}
   caption="Une nouvelle contenance peut changer le prix par g ou ml dès aujourd’hui. Le stock et les rapports enregistrés ne sont pas modifiés."/>
