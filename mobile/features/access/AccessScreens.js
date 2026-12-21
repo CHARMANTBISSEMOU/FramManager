@@ -1,5 +1,6 @@
 import CloudAccount,{cloudAccountReady} from '../cloudBackup/CloudAccount';
-import React, {useState} from 'react';
+import {cloudServices} from '../cloudBackup/services';
+import React, {useEffect,useState} from 'react';
 import { Alert, Image, Linking, Pressable, View } from 'react-native';
 import { Text } from '../layout/AppText';
 import * as Clipboard from 'expo-clipboard';
@@ -10,6 +11,7 @@ const m=require('./model.cjs');
 const stock=require('../inventory/model.cjs');
 const profiles=require('./local-profile.cjs');
 const textSize=require('../layout/text-size.cjs');
+const {syncStatus}=require('./settings-sync.cjs');
 const {safeConsoleUrl}=require('./admin-console-url.cjs');
 const adminConsoleUrl=safeConsoleUrl(process.env.EXPO_PUBLIC_ADMIN_CONSOLE_URL);
 const {effectiveAmount}=require('../bandSettings/model.cjs');
@@ -31,6 +33,16 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
  const [error,setError]=useState(''),[notice,setNotice]=useState('');
  const [draft,change]=useState(()=>({name:name==='farm-settings'?f?.name??'':'',description:'',published:false,code:'',type:'Poulets de chair',arrivalDate:today(),received:'',feedLabels:f?.preferences.feedLabels??'',notes:f?.preferences.notes??'',vetProducts:(f?.preferences?.vetProducts??[]).join('\n'),miscLabels:(f?.preferences?.miscLabels??[]).join('\n'),text:'',rights:o?.roles.find(r=>r.id===roleId)?.rights??[],roleName:o?.roles.find(r=>r.id===roleId)?.label??''}));
  const [found,setFound]=useState(null);
+ const [sizeOpen,setSizeOpen]=useState(false);
+ const [,refreshCloud]=useState(0);
+ useEffect(()=>{
+  if(name!=='settings'&&name!=='account')return;
+  const notify=()=>refreshCloud(v=>v+1);
+  const unsubscribe=cloudServices?.auth.subscribe(notify);
+  const timer=name==='settings'?setInterval(notify,60_000):null;
+  return ()=>{unsubscribe?.();if(timer!==null)clearInterval(timer);};
+ },[name]);
+ const cloudUser=cloudServices?.auth.getCurrentUser();
  const set=(key,value)=>{setError('');change(previous=>({...previous,[key]:value}));};
  const run=async(action,after)=>{setError('');setNotice('');try{if(action)await commit(action);if(after)after();}catch(e){setError(e?.message??'Impossible de terminer cette action.');}};
  const companyPhoto=async()=>{
@@ -61,11 +73,19 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
      {m.directory(state).map(x=><Tile key={x.id} title={x.name} icon={x.photo?undefined:'♙'} onPress={()=>go({name:'public',orgId:x.id})}>{x.photo&&avatar(x.photo)}<View style={ui.row}><Text style={ui.badge}>{m.memberOf(m.orgOf(state,x.id),state.session)?'Membre':'Non membre'}</Text><Text style={ui.muted}>Fiche publique</Text></View></Tile>)}
    </>;
  }
- if(name==='settings')return <>
-   <Intro title="Paramètres" caption="Gérez votre accès et vérifiez l’état de l’application."/>
+ if(name==='settings'){
+  const sync=syncStatus(state,cloudUser,cloudAccountReady);
+  return <>
+   <Intro title="Paramètres" caption="Gérez votre profil, l’affichage et vos données."/>
    <Section>Affichage</Section>
-   <Text style={ui.muted}>Choisissez la taille du texte. Le réglage d’accessibilité du téléphone continue de s’appliquer.</Text>
-   <View accessibilityRole="radiogroup" style={ui.box}>
+   <Pressable accessibilityRole="button" accessibilityLabel={'Taille du texte : '+textSize.levelOf(state).label}
+    accessibilityState={{expanded:sizeOpen}} accessibilityHint={sizeOpen?'Replier les options':'Afficher les options'}
+    onPress={()=>setSizeOpen(open=>!open)} style={({pressed})=>[ui.box,{minHeight:48,opacity:pressed?0.75:1}]}>
+    <Text style={ui.tileTitle}>Taille du texte</Text>
+    <Text style={ui.muted}>{textSize.levelOf(state).label} {sizeOpen?'▴':'▾'}</Text>
+   </Pressable>
+   {sizeOpen?<View accessibilityRole="radiogroup" accessibilityLabel="Tailles du texte" style={ui.box}>
+    <Text style={ui.muted}>Le réglage d’accessibilité du téléphone continue de s’appliquer.</Text>
     {textSize.levels.map(option=>{
      const active=option.id===textSize.levelOf(state).id;
      return <Pressable key={option.id} accessibilityRole="radio" accessibilityLabel={option.label}
@@ -74,20 +94,32 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
       <Text accessibilityElementsHidden importantForAccessibility="no" style={ui.tileTitle}>{active?'◉':'○'}</Text><Text style={ui.tileTitle}>{option.label}</Text>
      </Pressable>;
     })}
-   </View>
+   </View>:null}
    {Err}
-   <Section>Données et mise à jour</Section>
-   <Tile title="Stockage sur cet appareil" detail="La synchronisation en ligne n’est pas encore configurée."/>
-   <Tile title="Mise à jour de l’application" detail="Vérifiée au démarrage, sans bloquer l’ouverture."/>
-   {cloudAccountReady&&<Tile title="Compte Firebase et sauvegarde" detail="Connexion, mot de passe oublié et récupération sur un autre téléphone" onPress={()=>go({name:'cloud-account'})}/>}
+   <Section>Profil</Section>
+   <Tile title="Mon profil" detail={state.session&&state.localProfile?.id===state.session?'Espace local : '+state.localProfile.name:cloudUser?'Compte en ligne connecté':'Consulter le profil de cet appareil'} onPress={()=>go({name:'account'})}/>
+   {!cloudUser&&cloudAccountReady?<Action mode="outline" label="Connexion" onPress={()=>go({name:'cloud-account'})}/>:null}
+   <Section>Aide</Section>
+   <Action mode="outline" label="Suivre le guide" onPress={()=>go({name:'guide-demo'})}/>
+   <Section>Données</Section>
+   <View style={ui.box} accessibilityLiveRegion="polite">
+    <Text style={[ui.tileTitle,{color:sync.synced?'#17643C':'#9C2424'}]}>{sync.synced?'✓ Synchronisées':'× Non synchronisées'}</Text>
+    <Text style={ui.muted}>{sync.message}</Text>
+   </View>
+   {cloudUser&&cloudAccountReady?<Action mode="outline" label="Ouvrir la synchronisation" onPress={()=>go({name:'cloud-account'})}/>:null}
    {adminConsoleUrl&&state.session?<><Section>Administration</Section>
     <Tile title="Console de super-administration" detail="Application web séparée · authentification et habilitation vérifiées sur le serveur" onPress={()=>Linking.openURL(adminConsoleUrl).catch(()=>Alert.alert('Console indisponible','Le navigateur n’a pas pu ouvrir la console.'))}/>
    </>:null}
- </>;
+   {cloudUser?<Action mode="outline" label="Se déconnecter" onPress={()=>{cloudServices.auth.signOut();refreshCloud(v=>v+1);}}/>:null}
+  </>;
+ }
  if(name==='cloud-account')return <CloudAccount state={state} commit={commit}/>;
  if(name==='account')return <>
-   <Intro title="Compte" caption="Votre espace sur cet appareil."/>
-   {state.session?<Tile title={state.localProfile?.name??'Espace local'} detail="Données conservées sur cet appareil"/>:<Action label="Ouvrir un espace local" onPress={()=>go({name:'login'})}/>}
+   <Intro title="Profil et compte" caption="L’espace local et le compte en ligne sont distincts."/>
+   {state.session?<Tile title={(state.localProfile?.id===state.session?state.localProfile.name:null)??'Espace local'} detail="Espace actif sur cet appareil, même sans Internet."/>:
+    <Action label="Ouvrir un espace local" onPress={()=>go({name:'login',resume:{name:'account'}})}/>}
+   {cloudAccountReady?<Tile title={cloudUser?'Compte en ligne connecté':'Connexion'} detail={cloudUser?cloudUser.email??'Gérer le compte et la sauvegarde':'Connectez-vous pour accéder à la sauvegarde en ligne.'} onPress={()=>go({name:'cloud-account'})}/>:
+    <Tile title="Compte en ligne" detail="Non configuré dans cette version. La sauvegarde en ligne n’est pas disponible ici."/>}
    {Err}
  </>;
  if(name==='login'){

@@ -1,0 +1,12 @@
+name: FramManager - APK Android guide et paramètres 1.0.6
+on:
+  push:
+    branches: ['release/android-guide-1.0.6']
+    paths: ['mobile/.eas/workflows/guide-android.yml']
+jobs:
+  apk_android:
+    name: APK de test Android 1.0.6
+    type: build
+    params:
+      platform: android
+      profile: test-complet

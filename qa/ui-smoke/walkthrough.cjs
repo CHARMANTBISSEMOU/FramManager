@@ -13,6 +13,7 @@ const rn={
 };
 rn.TextInput.State={currentlyFocusedInput:()=>null};
 const mocks={'react-native':rn,'react-native-safe-area-context':rn,'expo-status-bar':rn,'expo-sqlite/kv-store':{getItem:async()=>raw,setItem:async(_,x)=>raw=x},'expo-updates':{isEnabled:false},
+ 'expo-audio':{useAudioPlayer:()=>({play(){},pause(){},seekTo:async()=>{}}),useAudioPlayerStatus:()=>({playing:false,duration:9,currentTime:0})},
  'expo-print':{printToFileAsync:async({html})=>{assert.match(html,/Produit essai/);return {uri:'file:///devis.pdf'};}},
  'expo-sharing':{isAvailableAsync:async()=>true,shareAsync:async uri=>{shared=uri;}}};
 const dir=path.resolve(__dirname,'../../mobile');
@@ -20,11 +21,7 @@ const Module=require('node:module'),old=Module._load;
 let App;
 async function loadApp() {
  const out=await build({entryPoints:[dir+'/App.js'],bundle:true,write:false,platform:'node',format:'cjs',
-  loader:{'.js':'jsx','.png':'dataurl'},external:['react','react-native','react-native-safe-area-context','expo-*'],define:{__DEV__:'false'},
-  plugins:[{name:'native-guide-outside-scope',setup(b){
-   b.onResolve({filter:/^\.\/features\/extensions\/Extensions$/},()=>({path:'extension-gate',namespace:'simulated'}));
-   b.onLoad({filter:/^extension-gate$/,namespace:'simulated'},()=>({contents:'export default function Extensions({children}) {return children;}'}));
-  }}]});
+  loader:{'.js':'jsx','.png':'dataurl','.mp3':'dataurl'},external:['react','react-native','react-native-safe-area-context','expo-*'],define:{__DEV__:'false'}});
  const compiled=new Module(__filename+'.bundle.cjs',module);
  compiled.filename=__filename+'.bundle.cjs';
  compiled.paths=module.paths;
@@ -47,6 +44,10 @@ async function follow(label,target){await tap(label);has(target); await back();}
  await loadApp();
  await render();
  has('Entreprises');
+ assert(choose('Démarrer le guide'));
+ await tap('Démarrer le guide');has('Bande de démonstration');await tap('Écouter cette étape');
+ for(const label of ['Rapports de la bande','Magasin de démonstration','Pharmacie','Faire un inventaire','Exporter un PDF']){await tap('Suivant');has(label);}
+ await tap('Terminer');has('Entreprises');assert(!choose('Démarrer le guide'));assert.equal(JSON.parse(raw).organisations.length,0);
  const scroller=root.root.findByType('ScrollView');
  scroller.props.onLayout({});
  assert.equal(typeof frame,'function');
@@ -58,7 +59,9 @@ async function follow(label,target){await tap(label);has(target); await back();}
  assert(!choose('Console de super-administration'));
  const h=root.root.findAllByType('View').filter(x=>x.props.style?.minHeight===52);assert(h.length);
  const backButton=choose('Retour'); assert.equal(backButton.props.style({pressed:false}).height,44);
- await tap('Grande');assert.equal(JSON.parse(raw).devicePreferences.textSize,'l');await back();has('Entreprises');
+ assert(!choose('Grande'));assert(!choose('Mise à jour de l’application'));
+ has('Non synchronisées');await tap('Suivre le guide');has('Bande de démonstration');await tap('Quitter le guide');has('Affichage');
+ await tap('Taille du texte : Standard');await tap('Grande');assert.equal(JSON.parse(raw).devicePreferences.textSize,'l');await back();has('Entreprises');
  await tap('＋ Créer une entreprise');has('Créer mon espace local');await input('Votre nom','Essai sur simulateur');await tap('Créer et continuer');has('Créer une entreprise');
  await input('Nom de l’entreprise','Entreprise essai');await tap('Créer l’entreprise');has('Entreprise essai');
  await follow('Invitations','Codes');await follow('Évolution','Bandes en cours');await follow('Modules','Suivre le stock');

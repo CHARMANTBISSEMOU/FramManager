@@ -1,0 +1,2 @@
+# Narration du guide FramManager
+Six extraits synthétisés hors ligne à partir des textes de `features/extensions/guide-demo.cjs`. Voix française `ff_siwis` du modèle [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M), licence Apache-2.0. Génération via kokoro-onnx 0.6.1, modèle v1.0 et voix de la release model-files-v1.1. Les fichiers embarqués sont lisibles hors connexion, sans autorisation de microphone et sans envoyer de données. Toute nouvelle étape doit disposer de son texte même sans clip audio.

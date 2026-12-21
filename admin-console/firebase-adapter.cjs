@@ -17,7 +17,21 @@ function getCookie(request) {
  const value=parts[0].slice(cookieName.length+1);
  return /^[A-Za-z0-9_.-]{1,8192}$/.test(value)?value:null;
 }
-function createFirebaseAdapter({auth,db,now=()=>Date.now(),maxAuthAgeMs=3600000}={}){
+const exchangeAgeMs=5*60*1000, cookieAgeMs=15*60*1000;
+const exchangeReply=(status,setCookie)=>new Response(null,{status,headers:{
+ 'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
+ ...(setCookie?{'Set-Cookie':setCookie}:{})
+}});
+function exactOrigin(origin){
+ if(typeof origin!=='string')throw new TypeError('Origine HTTPS exacte requise.');
+ const u=new URL(origin);
+ if(u.protocol!=='https:'||u.origin!==origin)throw new TypeError('Origine HTTPS exacte requise.');
+ return origin;
+}
+function createFirebaseAdapter({auth,db,now=()=>Date.now(),maxAuthAgeMs=3600000,sessionOrigin}={}){
+ const origin=sessionOrigin===undefined?null:exactOrigin(sessionOrigin);
+ if(origin&&(typeof auth?.verifyIdToken!=='function'||typeof auth?.createSessionCookie!=='function'))
+  throw new TypeError('Firebase Admin Auth doit prendre en charge la création des sessions.');
  if(typeof auth?.verifySessionCookie!=='function'||typeof db?.collection!=='function')throw new TypeError('Firebase Admin Auth et Firestore requis.');
  const databaseDoc=(collection,id)=>db.collection(collection).doc(id).get();
  async function verifySession(request){
@@ -25,11 +39,14 @@ function createFirebaseAdapter({auth,db,now=()=>Date.now(),maxAuthAgeMs=3600000}
   if(!cookie)return null;
   let token;
   try{token=await auth.verifySessionCookie(cookie,true);}catch{return null;}
-  const age=now()-token?.auth_time*1000;
-  if(!safeKey(token?.uid)||token?.frammanagerGlobalAdmin!==true||
-     !['phone','totp'].includes(token?.firebase?.sign_in_second_factor)||
-     !Number.isFinite(age)||age<0||age>maxAuthAgeMs)return null;
+  if(!verified(token,maxAuthAgeMs))return null;
   return {uid:token.uid,revoked:false,mfaVerified:true};
+ }
+ function verified(token,maxAge){
+  const age=now()-token?.auth_time*1000;
+  return safeKey(token?.uid)&&token?.frammanagerGlobalAdmin===true&&
+   ['phone','totp'].includes(token?.firebase?.sign_in_second_factor)&&
+   Number.isSafeInteger(token?.auth_time)&&Number.isFinite(age)&&age>=0&&age<=maxAge;
  }
  async function findAdminGrant(uid){
   if(!safeKey(uid))return;
@@ -46,6 +63,25 @@ function createFirebaseAdapter({auth,db,now=()=>Date.now(),maxAuthAgeMs=3600000}
     Number.isSafeInteger(d[key])&&d[key]>=0?[{label,value:d[key]}]:[]);
   return {available:rows.length>0,rows};
  }]));
- return createAdminHandler({verifySession,findAdminGrant,functions,now});
+ const handle=createAdminHandler({verifySession,findAdminGrant,functions,now});
+ return async request=>{
+  if(request.method!=='POST'||new URL(request.url).pathname!=='/api/admin/session'||!origin)return handle(request);
+  if(request.headers.get('origin')!==origin)return exchangeReply(403);
+  const token=/^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(request.headers.get('authorization')??'')?.[1];
+  if(!token||token.length>8192)return exchangeReply(403);
+  let identity;
+  try{identity=await auth.verifyIdToken(token,true);}catch{return exchangeReply(403);}
+  if(!verified(identity,Math.min(exchangeAgeMs,maxAuthAgeMs)))return exchangeReply(403);
+  try{
+   const grant=await findAdminGrant(identity.uid);
+   if(!grant||grant.role!=='super-admin'||grant.active!==true||grant.capabilities.length===0)return exchangeReply(403);
+   const lifetime=Math.min(cookieAgeMs,grant.expiresAt-now(),maxAuthAgeMs-(now()-identity.auth_time*1000));
+   // Firebase Admin accepts session cookies with a minimum lifetime of five minutes.
+   if(!Number.isSafeInteger(lifetime)||lifetime<5*60*1000)return exchangeReply(403);
+   const cookie=await auth.createSessionCookie(token,{expiresIn:lifetime});
+   if(typeof cookie!=='string'||!/^[A-Za-z0-9_.-]{1,8192}$/.test(cookie))return exchangeReply(503);
+   return exchangeReply(204,cookieName+'='+cookie+'; Max-Age='+Math.floor(lifetime/1000)+'; Path=/; HttpOnly; Secure; SameSite=Strict');
+  }catch{return exchangeReply(503);}
+ };
 }
 module.exports={createFirebaseAdapter,cookieName,sections};

@@ -25,7 +25,7 @@ function adapterFromEnv(env){
  if(env.FRAM_ADMIN_MODE!=='firebase'||!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(env.FRAM_ADMIN_FIREBASE_PROJECT_ID??''))throw new Error('Configurez explicitement le mode Firebase et son projet.');
  const {initializeApp,applicationDefault}=require('firebase-admin/app'),{getAuth}=require('firebase-admin/auth'),{getFirestore}=require('firebase-admin/firestore');
  const app=initializeApp({credential:applicationDefault(),projectId:env.FRAM_ADMIN_FIREBASE_PROJECT_ID},'frammanager-admin');
- return createFirebaseAdapter({auth:getAuth(app),db:getFirestore(app)});
+ return createFirebaseAdapter({auth:getAuth(app),db:getFirestore(app),sessionOrigin:env.FRAM_ADMIN_SESSION_ORIGIN});
 }
 if(require.main===module) {
  const port=Number(process.env.PORT??8080);

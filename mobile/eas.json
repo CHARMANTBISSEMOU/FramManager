@@ -1,7 +1,27 @@
 {
-  "cli": {"appVersionSource":"local"},
+  "cli": {
+    "appVersionSource": "local"
+  },
   "build": {
-    "preview": {"distribution":"internal","channel":"preview","android":{"buildType":"apk"}},
-    "production": {"channel":"production"}
+    "preview": {
+      "distribution": "internal",
+      "channel": "preview",
+      "android": {
+        "buildType": "apk"
+      }
+    },
+    "production": {
+      "channel": "production"
+    },
+    "test-complet": {
+      "distribution": "internal",
+      "channel": "preview",
+      "environment": "preview",
+      "credentialsSource": "remote",
+      "android": {
+        "buildType": "apk",
+        "image": "latest"
+      }
+    }
   }
 }
