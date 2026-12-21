@@ -37,7 +37,7 @@ test('HTTP réel + DOM simulé : retour onglet, expiration et déconnexion effac
   const entry=await fetch(base+'/admin/');
   assert.equal(entry.status,200);
   const html=await entry.text();
-  const source=await (await fetch(new URL(html.match(/<script src="([^"]+)"/)[1],base+'/admin/'))).text();
+  const source=await (await fetch(new URL(html.match(/<script src="((?:\/admin\/|\/)?admin[.]js)"/)[1],base+'/admin/'))).text();
   async function newPage(){
    const nodes=Object.fromEntries([...html.matchAll(/ id="([^"]+)"/g)].map(m=>[m[1],new Element()]));
    const listeners={}, windowListeners={};let timer, waitMs, revision=0, metricArrived=false;
@@ -57,6 +57,7 @@ test('HTTP réel + DOM simulé : retour onglet, expiration et déconnexion effac
    await vm.runInNewContext(source,{document,Event,window:{addEventListener:(k,v)=>{windowListeners[k]=v;}},fetch:fetchWithCookie,
     performance:{now:()=>0},setTimeout:(fn,ms)=>{timer=fn;waitMs=ms;return ++revision;},
     clearTimeout:()=>{timer=undefined;}});
+   await waitFor(()=>nodes.areas.children.length>0);
    async function show(){nodes.areas.children[0].click();await waitFor(()=>!nodes.details.hidden);assert.equal(nodes.rows.children[1].textContent,'3');}
    return {nodes,show,metricArrived:()=>metricArrived,expiry:()=>{assert.equal(waitMs,700000);timer();},visibility:hidden=>{document.hidden=hidden;listeners.visibilitychange();}};
   }

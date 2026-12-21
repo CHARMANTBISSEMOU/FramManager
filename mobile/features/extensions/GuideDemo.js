@@ -6,7 +6,7 @@ import GuidePreview from './GuidePreview';
 import GuideQuestions from './GuideQuestions';
 const {STEPS,move}=require('./guide-demo.cjs');
 
-export default function GuideDemo({close,Narration}){
+export default function GuideDemo({close,Narration,reportProblem}){
  const [step,setStep]=useState(0);
  const current=STEPS[step], last=step===STEPS.length-1;
  return <View style={{gap:10}}>
@@ -20,6 +20,7 @@ export default function GuideDemo({close,Narration}){
   </View>
   {!last&&<Action compact mode="quiet" label="Quitter le guide" onPress={close}/>}
   <GuideQuestions/>
+  {reportProblem&&<Action mode="outline" label="Signaler un problème" onPress={reportProblem}/>}
   <View style={ui.box}>
    <Text style={ui.muted}>Aperçu de l’application · Données fictives</Text>
    <GuidePreview key={current.id} step={current}/>

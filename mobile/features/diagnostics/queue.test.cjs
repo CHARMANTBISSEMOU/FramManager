@@ -1,0 +1,58 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const q=require('./queue.cjs');
+const sample={event:'sync-conflict',surface:'mobile',release:'preview'};
+test('données fermées, rien sans opt-in et aucun adaptateur par défaut',async()=>{
+ const queue=q.createQueue();
+ assert.equal(queue.add('u',sample),false);
+ queue.bind('u',1);assert.equal(queue.add('u',sample),false);
+ queue.bind('u',true);assert.equal(queue.add('u',{...sample,uid:'private'}),false);
+ assert.equal(queue.add('u',{...sample,event:'secret'}),false);
+ assert.equal(queue.add('u',{...sample,get release(){throw Error('pas lu');}}),false);
+ assert.equal(queue.add('u',sample),true);
+ assert.equal(queue.size('u'),1);assert.equal(queue.prepare('u'),null);
+ assert.equal(await queue.confirm('u',{count:1}),false);
+});
+test('lots et file bornés, envoi confirmé exact sans données brutes, aucune réémission',async()=>{
+ const calls=[];
+ const queue=q.createQueue({transport:async(...x)=>{calls.push(x);return true;}});
+ queue.bind('u',true);
+ for(let i=0;i<100;i++)queue.add('u',sample);
+ assert.equal(queue.size('u'),q.maxQueue);
+ const ticket=queue.prepare('u');assert.deepEqual(ticket,{count:q.maxBatch});
+ assert.equal(await queue.confirm('u',{...ticket}),false);
+ assert.equal(await queue.confirm('v',ticket),false);
+ assert.deepEqual(calls,[]);
+ assert.equal(await queue.confirm('u',ticket),true);
+ assert.deepEqual(calls[0][0],Array(q.maxBatch).fill(sample));
+ assert.equal(calls[0][1].expectedUid,'u');
+ assert.equal(queue.size('u'),q.maxQueue-q.maxBatch);
+ assert.equal(await queue.confirm('u',ticket),false);
+});
+test('consentement révoqué : supprime tout y compris après retour du même compte',async()=>{
+ let complete,signal;
+ const queue=q.createQueue({transport:(_,{signal:s})=>{signal=s;return new Promise(resolve=>{complete=resolve;});}});
+ queue.bind('owner',true);
+ queue.add('owner',sample);const ticket=queue.prepare('owner');
+ const pending=queue.confirm('owner',ticket);
+ queue.bind('owner',false);
+ assert.equal(signal.aborted,true);
+ assert.equal(queue.add('owner',sample),false);
+ queue.bind('other',true);queue.add('other',sample);
+ complete(true);assert.equal(await pending,false);
+ assert.equal(queue.size('other'),1);
+ queue.bind('owner',true);
+ assert.equal(queue.size('owner'),0);
+ assert.equal(await queue.confirm('owner',ticket),false);
+});
+test('échec hors ligne et saturation invalident le ticket sans renvoyer automatiquement',async()=>{
+ let calls=0;
+ const queue=q.createQueue({transport:async()=>{calls++;throw Error('hors ligne');}});
+ queue.bind('u',true);queue.add('u',sample);
+ const offline=queue.prepare('u');
+ assert.equal(await queue.confirm('u',offline),false);
+ assert.equal(await queue.confirm('u',offline),false);assert.equal(calls,1);
+ const pending=queue.prepare('u');
+ for(let i=0;i<q.maxQueue;i++)queue.add('u',sample);
+ assert.equal(await queue.confirm('u',pending),false);assert.equal(calls,1);
+});

@@ -5,3 +5,12 @@
 #admin-login input,#admin-login select{min-width:0;box-sizing:border-box;font:inherit;padding:.55rem;border:1px solid #637084;border-radius:.4rem;background:#fff;color:#182b44}
 #admin-login label{font-weight:600}
 #admin-login form button{margin-top:.35rem}
+
+#private-admin-controls{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin-bottom:1rem}
+#private-admin button,#private-admin select,#private-admin textarea{font:inherit}
+#private-admin select{min-width:0;padding:.6rem}
+#private-admin-content article{border-bottom:1px solid #b2c7ba;padding:.6rem 0}
+#private-admin-content article p{margin:.4rem 0}
+#private-admin-content form{display:grid;gap:.55rem;margin-top:1rem;max-width:45rem}
+#private-admin-content textarea{box-sizing:border-box;width:100%;padding:.6rem}
+#private-admin-content .admin-ticket-message{white-space:pre-wrap;overflow-wrap:anywhere}

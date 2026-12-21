@@ -1,14 +1,15 @@
 'use strict';
 const {createAdminHandler}=require('./server.cjs');
 const sections=Object.freeze({
- activity:{active24h:'Comptes actifs sur 24 h',signIns24h:'Connexions sur 24 h'},
- organisations:{functional:'Entreprises fonctionnelles',registered:'Entreprises inscrites'},
+ activity:{active24h:'Comptes actifs sur 24 h',active7d:'Comptes actifs sur 7 jours',active30d:'Comptes actifs sur 30 jours',active365d:'Comptes actifs sur 365 jours',signIns24h:'Connexions sur 24 h'},
+ organisations:{functional:'Entreprises fonctionnelles',registered:'Entreprises inscrites',farms:'Fermes enregistrées',activeFarms:'Fermes actives',bands:'Bandes enregistrées',activeBands:'Bandes actives'},
  users:{active:'Comptes actifs',disabled:'Comptes désactivés'},
- versions:{reportingDevices:'Appareils ayant remonté une version',upToDateDevices:'Appareils à jour'},
+ versions:{reportingDevices:'Appareils ayant remonté une version',upToDateDevices:'Appareils à jour',otherVersionDevices:'Appareils sur une autre version'},
  settings:{scopesConfigured:'Périmètres configurés',overridesApplied:'Dérogations appliquées'},
  rules:{activeGlobalGrants:'Habilitations globales actives',reviewsPending:'Revues en attente'},
  audit:{successful7d:'Opérations réussies sur 7 jours',denied7d:'Opérations refusées sur 7 jours'},
 });
+const privateCapabilities=new Set(['tickets','tickets.reply','tickets.manage']);
 const safeKey=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(x);
 const cookieName='__Host-frammanager_admin';
 function getCookie(request) {
@@ -28,7 +29,7 @@ function exactOrigin(origin){
  if(u.protocol!=='https:'||u.origin!==origin)throw new TypeError('Origine HTTPS exacte requise.');
  return origin;
 }
-function createFirebaseAdapter({auth,db,now=()=>Date.now(),maxAuthAgeMs=3600000,sessionOrigin}={}){
+function createFirebaseAdapter({auth,db,now=()=>Date.now(),maxAuthAgeMs=3600000,sessionOrigin,ticketStore,auditStore,diagnostics}={}){
  const origin=sessionOrigin===undefined?null:exactOrigin(sessionOrigin);
  if(origin&&(typeof auth?.verifyIdToken!=='function'||typeof auth?.createSessionCookie!=='function'))
   throw new TypeError('Firebase Admin Auth doit prendre en charge la création des sessions.');
@@ -56,7 +57,7 @@ function createFirebaseAdapter({auth,db,now=()=>Date.now(),maxAuthAgeMs=3600000,
   if(!d||d.uid!==uid||typeof d.expiresAt?.toMillis!=='function')return;
   const expiry=d.expiresAt.toMillis();
   if(!Number.isFinite(expiry)||expiry<=now())return;
-  return {uid,role:d.role,active:d.active,expiresAt:expiry,capabilities:Array.isArray(d.capabilities)?d.capabilities.filter(id=>Object.hasOwn(sections,id)):[]};
+  return {uid,role:d.role,active:d.active,expiresAt:expiry,capabilities:Array.isArray(d.capabilities)?d.capabilities.filter(id=>Object.hasOwn(sections,id)||privateCapabilities.has(id)||(diagnostics&&id==='diagnostics')):[]};
  }
  const functions=Object.fromEntries(Object.entries(sections).map(([id,fields])=>[id,async()=>{
   const d=(await databaseDoc('frammanagerAdminProjections',id)).data();
@@ -65,7 +66,8 @@ function createFirebaseAdapter({auth,db,now=()=>Date.now(),maxAuthAgeMs=3600000,
     Number.isSafeInteger(d[key])&&d[key]>=0?[{label,value:d[key]}]:[]);
   return {available:rows.length>0,rows};
  }]));
- const handle=createAdminHandler({verifySession,findAdminGrant,functions,now});
+ if(diagnostics)functions.diagnostics=diagnostics.dashboard;
+ const handle=createAdminHandler({verifySession,findAdminGrant,functions,now,ticketStore,auditStore,sessionOrigin:origin,diagnosticsPdf:diagnostics?.pdf});
  return async request=>{
   const route=new URL(request.url).pathname;
   if(request.method!=='POST'||!['/api/admin/session','/api/admin/logout'].includes(route)||!origin)return handle(request);

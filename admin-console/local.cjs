@@ -1,15 +1,17 @@
 'use strict';
 const http=require('node:http'), fs=require('node:fs/promises'), fsSync=require('node:fs'), path=require('node:path');
+const {Readable}=require('node:stream');
+const {needsAdminBody}=require('./private-operations.cjs');
 const {createAdminHandler}=require('./server.cjs');
 const {createFirebaseAdapter}=require('./firebase-adapter.cjs');
-const staticFiles=new Map([['/',['index.html','text/html']],['/admin/',['index.html','text/html']],['/admin.js',['admin.js','text/javascript']],['/admin/admin.js',['admin.js','text/javascript']],['/admin.css',['admin.css','text/css']],['/admin/admin.css',['admin.css','text/css']]]);
+const staticFiles=new Map([['/activity-chart.js',['activity-chart.js','text/javascript']],['/admin/activity-chart.js',['activity-chart.js','text/javascript']],['/activity-chart.css',['activity-chart.css','text/css']],['/admin/activity-chart.css',['activity-chart.css','text/css']],['/private-admin.js',['private-admin.js','text/javascript']],['/',['index.html','text/html']],['/admin/',['index.html','text/html']],['/admin.js',['admin.js','text/javascript']],['/admin/admin.js',['admin.js','text/javascript']],['/admin.css',['admin.css','text/css']],['/admin/admin.css',['admin.css','text/css']]]);
 const security={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"};
 const publicBundle=path.join(__dirname,'public','admin-login.bundle.js');
 const loginSecurity={...security,'Content-Security-Policy':security['Content-Security-Policy'].replace("connect-src 'self'","connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com")};
 function startServer({adminApi,adminLogin}={}){
  if(adminLogin&&!adminApi)throw new Error('L’API serveur est requise pour la connexion MFA.');
  const handle=adminApi??createAdminHandler({verifySession:()=>null,findAdminGrant:()=>null});
- return http.createServer(async(req,res)=>{
+ return http.createServer({requestTimeout:20000,headersTimeout:12000,connectionsCheckingInterval:1000},async(req,res)=>{
   try{
    const url=new URL(req.url,'http://localhost');
    if(url.pathname==='/api/admin/login-config'){
@@ -22,8 +24,15 @@ function startServer({adminApi,adminLogin}={}){
     res.writeHead(200,{...security,'Content-Type':'text/javascript; charset=utf-8'});res.end(bundle);return;
    }
    if(url.pathname.startsWith('/api/admin/')){
-    const r=await handle(new Request('http://localhost'+url.pathname+url.search,{method:req.method,headers:req.headers}));
-    res.writeHead(r.status,Object.fromEntries(r.headers));res.end(await r.text());return;
+    const hasBody=req.method==='POST'&&needsAdminBody(url.pathname);
+    const request=new Request('http://localhost'+url.pathname+url.search,{
+     method:req.method,headers:req.headers,...(hasBody?{body:Readable.toWeb(req),duplex:'half'}:{})
+    });
+    const r=await handle(request);
+    const responseHeaders=Object.fromEntries(r.headers);
+    // Quand le corps n’a pas été lu intégralement (refus, taille excessive), ne pas réutiliser la connexion.
+    if(hasBody&&!req.readableEnded)responseHeaders.Connection='close';
+    res.writeHead(r.status,responseHeaders);res.end(Buffer.from(await r.arrayBuffer()));return;
    }
    const file=staticFiles.get(url.pathname);
    if(!file||req.method!=='GET'){res.writeHead(file?405:404,security);res.end();return;}
@@ -39,7 +48,11 @@ function adapterFromEnv(env){
  if(env.FRAM_ADMIN_MODE!=='firebase'||!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(env.FRAM_ADMIN_FIREBASE_PROJECT_ID??''))throw new Error('Configurez explicitement le mode Firebase et son projet.');
  const {initializeApp,applicationDefault}=require('firebase-admin/app'),{getAuth}=require('firebase-admin/auth'),{getFirestore}=require('firebase-admin/firestore');
  const app=initializeApp({credential:applicationDefault(),projectId:env.FRAM_ADMIN_FIREBASE_PROJECT_ID},'frammanager-admin');
- return createFirebaseAdapter({auth:getAuth(app),db:getFirestore(app),sessionOrigin:env.FRAM_ADMIN_SESSION_ORIGIN});
+ const db=getFirestore(app);
+ const ticketStore=env.FRAM_ADMIN_SUPPORT==='on'?require('./support-store.cjs').createSupportStore(db):undefined;
+ const auditStore=ticketStore?{list:ticketStore.listAudit}:undefined;
+ const diagnostics=env.FRAM_ADMIN_DIAGNOSTICS==='on'?require('./support-diagnostics.cjs').createDiagnosticsReport(db):undefined;
+ return createFirebaseAdapter({auth:getAuth(app),db,sessionOrigin:env.FRAM_ADMIN_SESSION_ORIGIN,ticketStore,auditStore,diagnostics});
 }
 function loginConfigFromEnv(env,{bundleExists=()=>fsSync.existsSync(publicBundle)}={}){
  if(!env.FRAM_ADMIN_WEB_LOGIN||env.FRAM_ADMIN_WEB_LOGIN==='off')return undefined;

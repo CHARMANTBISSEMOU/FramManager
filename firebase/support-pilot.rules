@@ -1,0 +1,102 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Snapshots private to a verified Firebase account, never granted by an organisation role.
+    match /backupVaults/{uid} {
+      function owner() {
+        return request.auth != null && request.auth.uid == uid
+          && request.auth.token.email_verified == true;
+      }
+      function validHead() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['format', 'revision', 'count', 'localFiles', 'savedAt'])
+          && d.format == 1 && d.revision is int && d.revision >= 1
+          && d.count is int && d.count >= 1 && d.count <= 12
+          && d.localFiles is int && d.localFiles >= 0 && d.localFiles <= 1200000
+          && d.savedAt is string && d.savedAt.size() <= 40;
+      }
+      allow get: if owner();
+      allow create: if owner() && validHead() && request.resource.data.revision == 1;
+      allow update: if owner() && validHead() && request.resource.data.revision == resource.data.revision + 1;
+      match /pieces/{slot} {
+        function nextHead() {
+          return getAfter(/databases/$(database)/documents/backupVaults/$(uid)).data;
+        }
+        allow get: if owner();
+        allow create, update: if owner() && slot.matches('p(0[0-9]|1[01])')
+          && request.resource.data.keys().hasOnly(['revision', 'index', 'body'])
+          && request.resource.data.revision == nextHead().revision
+          && request.resource.data.index is int && request.resource.data.index >= 0
+          && request.resource.data.index < nextHead().count
+          && request.resource.data.body is string && request.resource.data.body.size() > 0
+          && request.resource.data.body.size() <= 100000;
+        allow delete: if owner() && resource.data.index >= nextHead().count;
+      }
+    }
+    // Support séparé des sauvegardes : auteur vérifié uniquement, serveur pour le support.
+    function supportIdentity() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function supportId(id) {
+      return id is string && id.matches('^[a-f0-9]{32}$');
+    }
+    function supportContext(d) {
+      return !('context' in d) || (d.context is map
+        && d.context.keys().hasOnly(['route','version','operation','code'])
+        && d.context.keys().hasAll(['route','version','operation','code'])
+        && d.context.route in ['guide','parametres']
+        && d.context.version is string
+        && d.context.version.matches('^[0-9]{1,4}[.][0-9]{1,4}[.][0-9]{1,4}$')
+        && d.context.operation == 'signalement' && d.context.code == 'non_classe');
+    }
+    function supportRate(ticketId, messageId) {
+      let p = /databases/$(database)/documents/frammanagerSupportRate/$(request.auth.uid);
+      let d = getAfter(p).data;
+      return d.sentAt == request.time && d.ticketId == ticketId && d.messageId == messageId;
+    }
+    match /frammanagerSupportRate/{uid} {
+      function validRate() {
+        let d = request.resource.data;
+        let p = /databases/$(database)/documents/frammanagerSupportTickets/$(d.ticketId)/messages/$(d.messageId);
+        return supportIdentity() && request.auth.uid == uid
+          && d.keys().hasOnly(['ticketId','messageId','sentAt'])
+          && supportId(d.ticketId) && supportId(d.messageId)
+          && d.sentAt == request.time && !exists(p)
+          && getAfter(p).data.createdAt == request.time;
+      }
+      allow create: if validRate();
+      allow update: if validRate() && resource.data.sentAt + duration.value(5, 's') <= request.time;
+    }
+    match /frammanagerSupportTickets/{ticketId} {
+      function ticketPath() {
+        return /databases/$(database)/documents/frammanagerSupportTickets/$(ticketId);
+      }
+      function ownTicket(d) {
+        return supportIdentity() && d.ownerUid == request.auth.uid;
+      }
+      function validateTicket(d) {
+        return supportId(ticketId) && ownTicket(d)
+          && d.keys().hasOnly(['ownerUid','subject','status','createdAt','context'])
+          && d.subject is string && d.subject.size() >= 3 && d.subject.size() <= 120
+          && d.status == 'open' && d.createdAt == request.time
+          && supportContext(d) && supportRate(ticketId,ticketId)
+          && getAfter(/databases/$(database)/documents/frammanagerSupportTickets/$(ticketId)/messages/$(ticketId)).data.createdAt == request.time;
+      }
+      allow get: if ownTicket(resource.data);
+      allow list: if request.query.limit != null && request.query.limit <= 100 && ownTicket(resource.data);
+      allow create: if validateTicket(request.resource.data);
+      match /messages/{messageId} {
+        allow get: if ownTicket(get(ticketPath()).data);
+        allow list: if request.query.limit != null && request.query.limit <= 100 && ownTicket(get(ticketPath()).data);
+        allow create: if supportId(messageId) && ownTicket(getAfter(ticketPath()).data)
+          && getAfter(ticketPath()).data.status == 'open'
+          && request.resource.data.keys().hasOnly(['author','text','createdAt'])
+          && request.resource.data.author == 'user'
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.text is string && request.resource.data.text.size() >= 1
+          && request.resource.data.text.size() <= 2000 && supportRate(ticketId,messageId);
+      }
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}

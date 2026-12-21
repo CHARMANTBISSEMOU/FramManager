@@ -10,16 +10,11 @@
     "test": "node --test *.test.cjs *.test.mjs",
     "build:login": "esbuild login/browser.mjs --bundle --minify --platform=browser --format=esm --target=es2020 --legal-comments=eof --outfile=public/admin-login.bundle.js"
   },
-  "peerDependencies": {
-    "firebase-admin": "^13.0.0"
-  },
-  "peerDependenciesMeta": {
-    "firebase-admin": {
-      "optional": true
-    }
-  },
   "devDependencies": {
     "esbuild": "0.28.2",
     "firebase": "12.19.0"
+  },
+  "optionalDependencies": {
+    "firebase-admin": "13.10.0"
   }
 }

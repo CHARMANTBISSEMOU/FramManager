@@ -101,6 +101,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
    {!cloudUser&&cloudAccountReady?<Action mode="outline" label="Connexion" onPress={()=>go({name:'cloud-account'})}/>:null}
    <Section>Aide</Section>
    <Action mode="outline" label="Suivre le guide" onPress={()=>go({name:'guide-demo'})}/>
+   <Action mode="outline" label="Mes signalements" onPress={()=>go({name:'support-home',from:'parametres'})}/>
    <Section>Données</Section>
    <View style={ui.box} accessibilityLiveRegion="polite">
     <Text style={[ui.tileTitle,{color:sync.synced?'#17643C':'#9C2424'}]}>{sync.synced?'✓ Synchronisées':'× Non synchronisées'}</Text>

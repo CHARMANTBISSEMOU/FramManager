@@ -3,6 +3,7 @@ import {Modal, View} from 'react-native';
 import {Text} from '../layout/AppText';
 import NavigationAssistant from './NavigationAssistant';
 import GuideDemo from './GuideDemo';
+import SupportScreen from '../support/SupportScreen';
 import {Action,ui} from '../access/chrome';
 const a=require('../access/model.cjs'),assistant=require('./assistant.cjs');
 const {GUIDE_ROUTE,canOffer,markWelcome}=require('./guide-demo.cjs');
@@ -18,7 +19,9 @@ export default function Extensions({state,route,commit,go,back,GuideNarration,ch
   // sans cliquer. Ne modifie que la préférence locale, jamais les données métier.
   commit(markWelcome).catch(()=>{});
  },[state,route,commit]);
- if(route.name===GUIDE_ROUTE)return <GuideDemo Narration={GuideNarration} close={back??(()=>go({name:'settings'}))}/>;
+ if(route.name===GUIDE_ROUTE)return <GuideDemo Narration={GuideNarration}
+   close={back??(()=>go({name:'settings'}))} reportProblem={()=>go({name:'support-new',from:'guide'})}/>;
+ if(['support-home','support-new','support-thread'].includes(route.name))return <SupportScreen route={route} go={go}/>;
 
  const org=a.orgOf(state,route.orgId),farm=org?.farms.find(x=>x.id===route.farmId),band=farm?.bands.find(x=>x.id===route.bandId);
  const readable=route.bandId?a.canBand(org,state.session,farm,band):route.farmId?a.canFarm(org,state.session,farm):route.orgId?!!a.memberOf(org,state.session):true;

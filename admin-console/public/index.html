@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>FramManager · Console d’administration</title><link rel="stylesheet" href="admin.css"><script src="admin.js" defer></script><!--ADMIN_LOGIN_MODULE--></head>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>FramManager · Console d’administration</title><link rel="stylesheet" href="admin.css"><link rel="stylesheet" href="activity-chart.css"><script src="activity-chart.js" defer></script><script src="/private-admin.js" defer></script><script src="admin.js" defer></script><!--ADMIN_LOGIN_MODULE--></head>
 <body><header><p>FramManager</p><h1>Console de super-administration</h1></header><main><p id="status" role="status">Vérification de l’accès…</p><button type="button" id="logout" hidden>Se déconnecter</button><section id="admin-login" aria-labelledby="admin-login-title" hidden>
 <h2 id="admin-login-title">Connexion administrateur</h2>
 <p>Réservé aux comptes habilités avec un authentificateur déjà configuré.</p>
@@ -14,4 +14,6 @@
 <label for="admin-code">Code à 6 chiffres</label><input id="admin-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required>
 <button id="admin-totp-submit" type="submit">Vérifier le code</button>
 <button id="admin-totp-cancel" type="button">Revenir à la connexion</button>
-</form></section><section id="areas" aria-label="Fonctions de la console" hidden></section><section id="details" aria-labelledby="detail-title" hidden><h2 id="detail-title"></h2><dl id="rows"></dl></section></main></body></html>
+</form></section><section id="areas" aria-label="Fonctions de la console" hidden></section><section id="details" aria-labelledby="detail-title" hidden><h2 id="detail-title"></h2><div id="activity-chart"></div><div id="diagnostics-export"></div><dl id="rows"></dl></section><section id="private-admin" aria-labelledby="private-admin-title" hidden><h2 id="private-admin-title"></h2>
+<p id="private-admin-message" role="status"></p><div id="private-admin-controls"></div><div id="private-admin-content"></div>
+</section></main></body></html>

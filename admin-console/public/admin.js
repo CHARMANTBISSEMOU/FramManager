@@ -1,22 +1,23 @@
 'use strict';
 const groups = {
  activity:'Activité et connexions', organisations:'Entreprises fonctionnelles', users:'Utilisateurs',
- versions:'Versions de l’application', settings:'Réglages appliqués', rules:'Règles d’accès', audit:'Journal administrateur',
+ versions:'Versions de l’application', settings:'Réglages appliqués', rules:'Règles d’accès', audit:'Journal administrateur', tickets:'Assistance privée', diagnostics:'Diagnostics techniques',
 };
 const $=id=>document.getElementById(id);
-const clear=()=>{$('details').hidden=true;$('detail-title').textContent='';$('rows').replaceChildren();};
+const clear=()=>{window.FramAdminPrivate?.clear();$('details').hidden=true;$('detail-title').textContent='';$('rows').replaceChildren();$('activity-chart')?.replaceChildren();$('diagnostics-export')?.replaceChildren();};
+let scopes=new Set();
 let sequence=0, timer, usable=false, leaving=false, logoutRequested=false, loggedOut=false;
 function canShowLogin(available){
  document.documentElement.dataset.adminLogin=available?'available':'locked';
  document.dispatchEvent(new Event('fram-admin-login-state'));
 }
 function lock(message,{canLogout=false,canLogin=false}={}){
- sequence++;clearTimeout(timer);usable=false;clear();
+ sequence++;scopes=new Set();clearTimeout(timer);usable=false;clear();
  $('areas').hidden=true;$('areas').replaceChildren();
  $('logout').hidden=!canLogout;$('status').textContent=message;canShowLogin(canLogin);
 }
-async function call(name,method='GET'){
- const response=await fetch('/api/admin/'+name,{method,credentials:'same-origin',cache:'no-store',redirect:'error'});
+async function call(name,method='GET',payload){
+ const response=await fetch('/api/admin/'+name,{method,credentials:'same-origin',cache:'no-store',redirect:'error',...(payload?{headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}:{})});
  if(!response.ok)throw Object.assign(new Error('Accès indisponible.'),{status:response.status});
  return response;
 }
@@ -24,7 +25,14 @@ const read=async name=>(await call(name)).json();
 async function show(id){
  if(!usable||document.hidden)return;
  const requestId=++sequence;
- clear();$('status').textContent='Chargement…';
+ clear();
+ if(window.FramAdminPrivate&&(id==='tickets'||(id==='audit'&&scopes.has('audit.events')))){
+  $('status').textContent='Console autorisée.';
+  window.FramAdminPrivate.open(id,{read,write:async (name,payload)=>(await call(name,'POST',payload)).json(),capabilities:scopes,
+   onDenied:()=>{if(requestId===sequence)lock('Votre accès n’est plus autorisé.',{canLogout:true,canLogin:true});}});
+  return;
+ }
+ $('status').textContent='Chargement…';
  try{
   const {data}=await read(id);
   if(requestId!==sequence||!usable||document.hidden)return;
@@ -34,6 +42,13 @@ async function show(id){
    if(typeof row?.label!=='string'||!['string','number'].includes(typeof row?.value))continue;
    const dt=document.createElement('dt'),dd=document.createElement('dd');
    dt.textContent=row.label;dd.textContent=String(row.value);$('rows').append(dt,dd);
+  }
+  if(id==='activity'&&window.FramActivityChart&&$('activity-chart'))
+   $('activity-chart').replaceChildren(window.FramActivityChart.renderActivityChart(document,data.rows));
+  if(id==='diagnostics'&&data.available!==false&&$('diagnostics-export')){
+   const link=document.createElement('a');
+   link.href='/api/admin/diagnostics/report';link.textContent='Télécharger la synthèse PDF';
+   $('diagnostics-export').append(link);
   }
   $('details').hidden=false;
   if(data.available===false){$('status').textContent='Indicateurs non alimentés. Aucun chiffre disponible.';return;}
@@ -55,8 +70,10 @@ async function start(){
   if(!Array.isArray(capabilities)||!Number.isFinite(validForMs))throw new Error();
   const remaining=validForMs-(performance.now()-started);
   if(remaining<=0){lock('Votre session a expiré.',{canLogout:true,canLogin:true});return;}
+  scopes=new Set(capabilities);
   for(const [id,label] of Object.entries(groups)){
-   const button=document.createElement('button');button.type='button';button.disabled=!capabilities.includes(id);
+   if(id==='tickets'&&!scopes.has('tickets'))continue;
+   const button=document.createElement('button');button.type='button';button.disabled=!scopes.has(id)&&!(id==='audit'&&scopes.has('audit.events'));
    button.textContent=label+(button.disabled?' · Non habilité ou non raccordé':'');
    button.addEventListener('click',()=>show(id));$('areas').append(button);
   }

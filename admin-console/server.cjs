@@ -1,4 +1,5 @@
 'use strict';
+const {createPrivateOperations,routeFor}=require('./private-operations.cjs');
 
 const headers = {
  'Content-Type': 'application/json; charset=utf-8',
@@ -9,24 +10,53 @@ const headers = {
 const response=(status,value)=>new Response(JSON.stringify(value),{status,headers});
 const denied=()=>response(403,{error:'Accès non autorisé.'});
 
-function createAdminHandler({verifySession,findAdminGrant,functions={},now=Date.now}={}) {
+async function authorizeAdmin({request,verifySession,findAdminGrant,now=Date.now}){
+ const session=await verifySession(request);
+ if(!session||typeof session.uid!=='string'||!session.uid||session.revoked!==false||session.mfaVerified!==true)return null;
+ const grant=await findAdminGrant(session.uid);
+ if(grant?.uid!==session.uid||grant.active!==true||grant.role!=='super-admin'||!Array.isArray(grant.capabilities))return null;
+ const verifiedAt=now();
+ if(grant.expiresAt!=null&&(!Number.isFinite(grant.expiresAt)||grant.expiresAt<=verifiedAt))return null;
+ if(session.expiresAt!=null&&(!Number.isFinite(session.expiresAt)||session.expiresAt<=verifiedAt))return null;
+ const scopes=new Set(grant.capabilities);
+ return {uid:session.uid,has:id=>scopes.has(id),verifiedAt,endsAt:Math.min(grant.expiresAt??Infinity,session.expiresAt??Infinity)};
+}
+
+function createAdminHandler({verifySession,findAdminGrant,functions={},ticketStore,auditStore,sessionOrigin,diagnosticsPdf,now=Date.now}={}) {
  if(typeof verifySession!=='function'||typeof findAdminGrant!=='function')throw new TypeError('Vérification serveur et registre d’habilitations obligatoires.');
+ const operations=createPrivateOperations({ticketStore,auditStore,sessionOrigin,now});
+ const verify=request=>authorizeAdmin({request,verifySession,findAdminGrant,now});
  return async function handle(request) {
   try {
-   const path=new URL(request.url).pathname;
-   if(request.method!=='GET')return response(405,{error:'Méthode non autorisée.'});
-   // Les seules entrées d'identité sont celles de la session vérifiée par le serveur.
-   const session=await verifySession(request);
-   if(!session||typeof session.uid!=='string'||!session.uid||session.revoked!==false||session.mfaVerified!==true)return denied();
-   const grant=await findAdminGrant(session.uid);
-   if(grant?.uid!==session.uid||grant.active!==true||grant.role!=='super-admin'||!Array.isArray(grant.capabilities))return denied();
-   const verifiedAt=now();
-   if(grant.expiresAt!=null&&(!Number.isFinite(grant.expiresAt)||grant.expiresAt<=verifiedAt))return denied();
-   if(session.expiresAt!=null&&(!Number.isFinite(session.expiresAt)||session.expiresAt<=verifiedAt))return denied();
-   const can=(id)=>Object.hasOwn(functions,id)&&grant.capabilities.includes(id);
+   const url=new URL(request.url),path=url.pathname,operation=routeFor(path);
+   if(request.method!==(operation?.method??'GET'))return response(405,{error:'Méthode non autorisée.'});
+   // Seule une identité revérifiée par le serveur détermine l’auteur d’une action.
+   const session=await verify(request);
+   if(!session)return denied();
+   if(path==='/api/admin/diagnostics/report'){
+    if(!session.has('diagnostics')||typeof diagnosticsPdf!=='function')return denied();
+    if(url.search)return response(400,{error:'Demande non valide.'});
+    const data=await diagnosticsPdf();
+    if(data===null)return response(404,{error:'Aucun diagnostic récent disponible.'});
+    const current=await verify(request);
+    if(!current||current.uid!==session.uid||!current.has('diagnostics'))return denied();
+    if(!Buffer.isBuffer(data)||data.length>2000000)throw new Error('Rapport invalide.');
+    return new Response(data,{headers:{...headers,'Content-Type':'application/pdf','Content-Disposition':'attachment; filename="FramManager-diagnostic.pdf"'}});
+   }
+   if(operation){
+    const [status,result]=await operations.run(request,url,operation,{...session,stillAuthorized:async scopes=>{
+     const current=await verify(request);
+     return !!current&&current.uid===session.uid&&scopes.every(id=>current.has(id));
+    }});
+    return response(status,result);
+   }
+   const can=(id)=>Object.hasOwn(functions,id)&&session.has(id);
    if(path==='/api/admin/session'){
-    const endsAt=Math.min(grant.expiresAt??Infinity,session.expiresAt??Infinity);
-    return response(200,{capabilities:Object.keys(functions).filter(can),...(Number.isFinite(endsAt)?{validForMs:endsAt-verifiedAt}:{})});
+    const capabilities=new Set(Object.keys(functions).filter(can));
+    for(const id of operations.available){
+     if(session.has(id)&&(!id.startsWith('tickets.')||session.has('tickets')))capabilities.add(id==='audit'?'audit.events':id);
+    }
+    return response(200,{capabilities:[...capabilities],...(Number.isFinite(session.endsAt)?{validForMs:session.endsAt-session.verifiedAt}:{})});
    }
    const match=/^\/api\/admin\/([a-z][a-z0-9-]{0,59})$/.exec(path);
    if(!match)return response(404,{error:'Page introuvable.'});
@@ -45,4 +75,4 @@ function createAdminHandler({verifySession,findAdminGrant,functions={},now=Date.
   }
  };
 }
-module.exports={createAdminHandler};
+module.exports={createAdminHandler,authorizeAdmin};
