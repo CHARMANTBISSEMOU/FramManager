@@ -1,5 +1,6 @@
 import PortableBackup from '../portableBackup/PortableBackup';
 import NativeAdmin,{nativeAdminReady} from '../support/NativeAdmin';
+import WorkspaceReset from '../workspaceReset/WorkspaceReset';
 import CloudAccount,{cloudAccountReady} from '../cloudBackup/CloudAccount';
 import PushPreferences from '../notifications/PushPreferences';
 import {signOutWithNotifications} from '../notifications/runtime';
@@ -119,6 +120,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
    <Section>Données</Section>
    <Tile title="Export et import des données" detail="Fichier JSON portable · hors ligne" onPress={()=>go({name:'portable-backup'})}/>
    <SyncStatus state={state} user={cloudUser}/>
+   <Action mode="danger" label="Réinitialiser mes données" onPress={()=>go({name:'workspace-reset'})}/>
    {cloudUser&&cloudAccountReady?<Action mode="outline" label="Ouvrir la synchronisation" onPress={()=>go({name:'cloud-account'})}/>:null}
    {nativeAdminReady?<Action mode="outline" label="Super-administration · Signalements" onPress={()=>setAdminOpen(true)}/>:null}
    {adminConsoleUrl&&state.session?<><Section>Administration</Section>
@@ -129,6 +131,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
    {logoutError&&<Text accessibilityRole="alert" style={ui.error}>{logoutError}</Text>}
   </>;
  }
+ if(name==='workspace-reset')return <WorkspaceReset state={state} commit={commit} go={go} reset={reset}/>;
  if(name==='portable-backup')return <PortableBackup state={state} commit={commit}/>;
  if(name==='cloud-account')return <CloudAccount state={state} commit={commit}/>;
  if(name==='account')return <>

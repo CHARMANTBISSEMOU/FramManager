@@ -48,7 +48,7 @@ function unpack(envelope,parts){
  return validate(decoded);
 }
 function pristine(s){
- return s?.schema===1&&s.session==null&&s.localProfile==null&&
+ return s?.schema===1&&!s.cloudResetPending&&s.session==null&&s.localProfile==null&&
    Array.isArray(s.organisations)&&!s.organisations.length&&Array.isArray(s.requests)&&!s.requests.length&&
    (s.feedStores?.length??0)===0&&(s.moduleLinkRequests?.length??0)===0;
 }
