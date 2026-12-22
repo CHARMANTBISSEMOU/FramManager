@@ -213,7 +213,9 @@ const cite = (x) =>
 function validate(result, candidates) {
   if (
     !result ||
-    Object.keys(result).some((k) => !["evidence", "follow"].includes(k)) ||
+    Object.keys(result).some(
+      (k) => !["evidence", "follow", "plan"].includes(k),
+    ) ||
     !Array.isArray(result.evidence) ||
     !result.evidence.length ||
     result.evidence.length > 3
@@ -232,6 +234,7 @@ function validate(result, candidates) {
     !list.some((c) => c.id === result.follow)
   )
     throw Error("Source contradictoire");
+  require("./sensitivity.cjs").validate(result.plan, list);
   return list;
 }
 function evidence(list) {

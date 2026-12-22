@@ -150,7 +150,8 @@ const targets = {
   revenue: "Recettes (FCFA)",
   margin: "Marge (FCFA)",
 };
-function freeze(q) {
+function freeze(quote) {
+  const q = { ...quote, kg: quote.sacks == null ? null : quote.sacks * 50 };
   if (!Object.keys(targets).every((k) => Number.isFinite(q[k])))
     throw Error("Calculez un devis complet.");
   return Object.fromEntries(Object.keys(targets).map((k) => [k, q[k]]));

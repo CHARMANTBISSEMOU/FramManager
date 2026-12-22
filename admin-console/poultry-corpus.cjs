@@ -6,7 +6,7 @@ function laboratory({ secret, enabled = false, now = Date.now }) {
     throw Error("Collecte désactivée");
   const db = new DatabaseSync(":memory:");
   db.exec(
-    "CREATE TABLE agreements (site TEXT PRIMARY KEY, actor TEXT, at INTEGER); CREATE TABLE samples (site TEXT, flock TEXT, period TEXT, mortality REAL, conversion REAL, PRIMARY KEY(site,flock)); CREATE TABLE audit (event TEXT, at INTEGER); CREATE TABLE released (period TEXT PRIMARY KEY, payload TEXT)",
+    "CREATE TABLE agreements (site TEXT PRIMARY KEY, actor TEXT, at INTEGER); CREATE TABLE samples (company TEXT, site TEXT, flock TEXT, period TEXT, mortality REAL, conversion REAL, PRIMARY KEY(site,flock)); CREATE TABLE audit (event TEXT, at INTEGER); CREATE TABLE released (period TEXT PRIMARY KEY, payload TEXT)",
   );
   const hash = (...args) =>
     createHmac("sha256", secret).update(JSON.stringify(args)).digest("hex");
@@ -26,6 +26,7 @@ function laboratory({ secret, enabled = false, now = Date.now }) {
         "period",
         "mortality",
         "conversion",
+        "closedAt",
         "closed",
         "approved",
         "trash",
@@ -73,6 +74,17 @@ function laboratory({ secret, enabled = false, now = Date.now }) {
     }
     if (!/^20\d{2}-Q[1-4]$/.test(b.period)) reject();
     if (action === "submit") {
+      const closed = new Date(b.closedAt);
+      if (
+        !Number.isSafeInteger(b.closedAt) ||
+        b.closedAt < row.at ||
+        b.closedAt > now() ||
+        b.period !==
+          closed.getUTCFullYear() +
+            "-Q" +
+            (1 + Math.floor(closed.getUTCMonth() / 3))
+      )
+        reject();
       if (
         !user.owner ||
         !b.band ||
@@ -87,8 +99,15 @@ function laboratory({ secret, enabled = false, now = Date.now }) {
       )
         reject();
       const result = db
-        .prepare("INSERT OR IGNORE INTO samples VALUES(?,?,?,?,?)")
-        .run(site, hash(site, b.band), b.period, b.mortality, b.conversion);
+        .prepare("INSERT OR IGNORE INTO samples VALUES(?,?,?,?,?,?)")
+        .run(
+          hash("company", b.org),
+          site,
+          hash(site, b.band),
+          b.period,
+          b.mortality,
+          b.conversion,
+        );
       log(action);
       return { ok: true, added: !!result.changes };
     }
@@ -99,7 +118,7 @@ function laboratory({ secret, enabled = false, now = Date.now }) {
       return JSON.parse(previous.payload ?? "null") ?? { insufficient: true };
     const values = db
       .prepare(
-        "SELECT site,avg(mortality) AS m,avg(conversion) AS c FROM samples WHERE period=? GROUP BY site",
+        "SELECT company,avg(mortality) AS m,avg(conversion) AS c FROM samples WHERE period=? GROUP BY company",
       )
       .all(b.period);
     if (values.length < 10) return { insufficient: true };

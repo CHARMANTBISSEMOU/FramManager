@@ -102,7 +102,9 @@ test("index documentaire versionné, abstention et contradiction", () => {
   );
 });
 test("corpus fictif, refus, déduplication, seuil, retrait et suppression de publication", () => {
+  let clock = Date.UTC(2025, 0, 1);
   const lab = laboratory({
+    now: () => clock,
     enabled: true,
     secret: require("node:crypto").randomBytes(32),
   });
@@ -116,6 +118,7 @@ test("corpus fictif, refus, déduplication, seuil, retrait et suppression de pub
       band: "A",
       mortality: i,
       conversion: 1.8,
+      closedAt: clock,
       closed: true,
       approved: true,
       trash: false,
@@ -128,6 +131,7 @@ test("corpus fictif, refus, déduplication, seuil, retrait et suppression de pub
       enterprise: true,
     });
     for (const change of [
+      { closedAt: clock - 1 },
       { trash: true },
       { mortality: null },
       { name: "privé" },
@@ -148,4 +152,27 @@ test("corpus fictif, refus, déduplication, seuil, retrait et suppression de pub
       .insufficient,
   );
   lab.close();
+});
+test("le modèle choisit le calcul, seuls les scénarios locaux le chiffrent", async (t) => {
+  const question = "Avec +10 % sur l’aliment, que reste-t-il ?";
+  const plan = { tool: "feedPrice" };
+  const reply = { ...kb.evidence([kb.cards[1]]), plan };
+  const { send } = await start(t, async (payload) => {
+    assert.ok(!JSON.stringify(payload).includes("1155000"));
+    return reply;
+  });
+  const remote = await send({ ...request, question });
+  const scenarios = [{ slot: "A", margin: 730000, food: 1155000 }];
+  const result = respond({ question, remote, scenarios });
+  assert.match(result.facts[0].replace(/\s/g, ""), /614500/);
+  assert.match(
+    respond({ question: "Et si le prix change ?", remote, scenarios }).facts[0],
+    /variation signée/,
+  );
+  for (const invalid of [
+    { tool: "salePrice" },
+    { tool: "feedPrice", amount: 55 },
+    { tool: "prescrire" },
+  ])
+    assert.throws(() => kb.validate({ ...reply, plan: invalid }, kb.cards));
 });

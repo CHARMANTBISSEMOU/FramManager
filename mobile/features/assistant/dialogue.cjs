@@ -50,7 +50,12 @@ function respond({
     ? kb.validate(remote, kb.cards)
     : candidates.slice(0, 2);
   const q = scenarios.find((x) => x.slot === slot);
-  const facts = [];
+  const facts = require("./sensitivity.cjs").analyse(
+    remote?.plan,
+    question,
+    scenarios,
+    format,
+  );
   if (band) {
     try {
       const r = actual(band);

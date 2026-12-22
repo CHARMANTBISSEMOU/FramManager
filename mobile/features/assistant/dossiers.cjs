@@ -257,3 +257,13 @@ async function beforeReset(storage, state) {
   }
 }
 module.exports.beforeReset = beforeReset;
+
+module.exports.canExport = function (state, key) {
+  if (!allowed(state, key)) return false;
+  const a = require("../access/model.cjs");
+  return a.can(
+    a.orgOf(state, address(key).org),
+    state.session,
+    "band.result.export",
+  );
+};

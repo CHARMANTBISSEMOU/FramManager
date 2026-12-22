@@ -61,7 +61,7 @@ test("historique révisable et rapprochement du budget figé", () => {
     timeline(b, d).map((x) => x.gmq),
     [null, 50],
   );
-  const q = { sold: 10, revenue: 200, margin: 100, kg: 20 };
+  const q = { sold: 10, revenue: 200, margin: 100, kg: 18, sacks: 0.4 };
   const target = freeze(q);
   q.kg = 40;
   assert.equal(target.kg, 20);

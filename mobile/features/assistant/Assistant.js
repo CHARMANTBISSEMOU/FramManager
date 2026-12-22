@@ -459,6 +459,7 @@ function Study({ scope }) {
       </Note>
       {ready && (
         <Export
+          file={scope.key}
           title="Devis prévisionnel"
           lines={[
             "Simulation locale v3 • hypothèses à confirmer • FCFA",
@@ -722,6 +723,7 @@ function Consult({ band: b, file, inventory, today }) {
       ))}
       {data.history.length > 0 && (
         <Export
+          file={file}
           title="Suivi vétérinaire"
           lines={[
             b.name,
@@ -871,16 +873,29 @@ function Market({ bands, form, change }) {
     </>
   );
 }
-function Export({ title, lines }) {
+function Export({ file, title, lines }) {
+  const { state } = React.useContext(Workspace);
+  const current = React.useRef(null);
+  React.useLayoutEffect(() => {
+    current.current = state;
+    return () => {
+      current.current = null;
+    };
+  }, [state, file]);
+  const allowed = () =>
+    current.current && files.canExport(current.current, file);
   const [message, tell] = useState("");
+  if (!files.canExport(state, file)) return null;
   async function share() {
     try {
       const Print = require("expo-print"),
         Sharing = require("expo-sharing");
-      if (!(await Sharing.isAvailableAsync())) throw Error();
+      if (!allowed() || !(await Sharing.isAvailableAsync()) || !allowed())
+        throw Error();
       const { uri } = await Print.printToFileAsync({
         html: html(title, lines),
       });
+      if (!allowed()) throw Error();
       await Sharing.shareAsync(uri, {
         mimeType: "application/pdf",
         UTI: "com.adobe.pdf",
@@ -1448,7 +1463,13 @@ function BandDetail({ b, scope, q, value, max, filter }) {
           {lines.map((line, i) => (
             <Note key={i}>{line}</Note>
           ))}
-          {!error && <Export title={"Bilan • " + b.name} lines={lines} />}
+          {!error && (
+            <Export
+              file={JSON.stringify([scope.key, "measurements", b.id])}
+              title={"Bilan • " + b.name}
+              lines={lines}
+            />
+          )}
         </>
       )}
       <Note>{status}</Note>

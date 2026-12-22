@@ -45,6 +45,16 @@ function load(file) {
         isAvailableAsync: async () => true,
         shareAsync: async () => shared++,
       };
+    if (id.endsWith("cloudBackup/services"))
+      return {
+        cloudServices: {
+          auth: {
+            getSessionVersion: () => 1,
+            getCurrentUser: () => ({ emailVerified: true }),
+            getIdToken: async () => "fiction",
+          },
+        },
+      };
     if (id === "react") return React;
     if (id === "expo-sqlite/kv-store") return storage;
     if (id.endsWith(".cjs")) return local(id);
@@ -123,7 +133,7 @@ const press = (label) =>
   act(async () => {
     const p = control("Action", label);
     assert.ok(p && !p.disabled, label);
-    p.onPress();
+    await p.onPress();
   });
 const fill = (label, value) =>
   act(async () => control("Field", label).onChangeText(value));
@@ -287,6 +297,7 @@ async function run() {
   await press("Effacer ce dossier local");
   await press("Confirmer l’effacement du dossier");
   assert.equal(control("Action", "Reprendre la consultation"), undefined);
+  await verifyRemote();
   state.session = "intrus";
   await mount("../inventory/Inventory", "inventory-list");
   assert.equal(control("Action", "Vétérinaire IA"), undefined);
@@ -298,3 +309,46 @@ run().catch((e) => {
   console.error(e);
   process.exitCode = 1;
 });
+
+async function verifyRemote() {
+  const { createService } = require("../../../admin-console/poultry.cjs");
+  const kb = require("./knowledge.cjs");
+  let offline = false;
+  const server = createService({
+    verify: async (token) =>
+      token === "fiction" ? { uid: "fixture", email_verified: true } : null,
+    authorize: async (_, s) =>
+      s.org === "o" && s.farm === "f" && s.band === "b",
+    generate: async () => (offline ? {} : kb.evidence([kb.cards[0]])),
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const fetchOriginal = global.fetch;
+  process.env.EXPO_PUBLIC_FRAM_POULTRY_URL = "https://fixture.invalid";
+  global.fetch = (url, opts) => {
+    assert.equal(url, "https://fixture.invalid/v1/dialogue");
+    return fetchOriginal(
+      "http://127.0.0.1:" + server.address().port + "/v1/dialogue",
+      opts,
+    );
+  };
+  try {
+    await mount("../access/AccessScreens", "farm");
+    await press("Assistant expert avicole");
+    await press("Discuter de Lot fictif");
+    await fill("Votre message", "Ma trésorerie suffit-elle ?");
+    await press("Autoriser cet envoi au service IA");
+    assert.match(JSON.stringify(root.toJSON()), /Sélection IA contrôlée/);
+    offline = true;
+    await fill("Votre message", "Quel budget ?");
+    await press("Autoriser cet envoi au service IA");
+    assert.match(JSON.stringify(root.toJSON()), /Recherche locale conservée/);
+    offline = false;
+    await press("Réessayer avec le service");
+    assert.equal(control("Action", "Réessayer avec le service"), undefined);
+  } finally {
+    delete process.env.EXPO_PUBLIC_FRAM_POULTRY_URL;
+    global.fetch = fetchOriginal;
+    server.closeAllConnections();
+    server.close();
+  }
+}
