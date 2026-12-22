@@ -3,13 +3,13 @@ import {Text} from '../layout/AppText';
 import {Action,Field,ui} from '../access/chrome';
 import {Choice} from '../PeriodFields';
 const vet=require('./conditionnement.cjs');
-const stock=require('./model.cjs');
+const stock=require('./model.cjs'),categories=require('./categories.cjs');
 export const measureName=unit=>({g:'gramme',ml:'millilitre'}[unit]??unit);
 export const qtyFormat=new Intl.NumberFormat('fr-FR',{maximumFractionDigits:3});
 export const priceFormat=new Intl.NumberFormat('fr-FR',{maximumFractionDigits:9});
 const bulkLabel='En vrac / quantité directe',packLabel='Par contenants';
 
-export default function VetProductFields({value,onChange,editing,legacy,toggleLegacy,profileOnly=false}){
+export default function VetProductFields({value,onChange,editing,legacy,toggleLegacy,profileOnly=false,categoryItems=[]}){
  const field=(key,value)=>onChange(current=>({...current,[key]:value}));
  const packed=editing||value.purchaseMode==='package';
  let preview=null,conflict=null;
@@ -17,10 +17,11 @@ export default function VetProductFields({value,onChange,editing,legacy,toggleLe
  const receipt=preview?.receipt;
  return <>
   <Field label="Nom du produit" value={value.name} onChangeText={v=>field('name',v)} maxLength={90}/>
+  <Choice label="Catégorie (facultative)" value={value.category||'Sans catégorie'} items={['Sans catégorie',...categories.choices([...categoryItems,{category:value.category}])]} onChange={v=>field('category',v==='Sans catégorie'?'':v)} createLabel="Créer une catégorie" onCreate={async v=>categories.category(v)}/>
   {toggleLegacy&&<Action mode="quiet" label={legacy?'Définir un conditionnement':'Garder l’ancienne unité'} onPress={toggleLegacy}/>}
   {!legacy&&<>
    {!editing&&<Choice label="Mode d’achat" value={packed?packLabel:bulkLabel} items={[bulkLabel,packLabel]} onChange={v=>field('purchaseMode',v===packLabel?'package':'bulk')}/>}
-   <Choice label="Unité de mesure" value={value.measure} items={editing?vet.measures:['g','kg','ml']} onChange={v=>field('measure',v)}/>
+   <Choice label="Unité de mesure" value={value.measure} items={editing?vet.measures:vet.purchaseMeasures} onChange={v=>field('measure',v)}/>
    {packed&&<>
     <Choice label="Conditionnement d’achat" value={value.type} items={vet.packages} onChange={v=>field('type',v)}/>
     <Field label={'Contenance par '+value.type+' ('+value.measure+')'} value={value.capacity} onChangeText={v=>field('capacity',v)} keyboardType="decimal-pad" maxLength={14}/>

@@ -11,7 +11,7 @@ jobs:
     params:
       platform: android
       channel: preview
-      message: "Renommer une entreprise après sa création"
+      message: "Pharmacie : catégories, achat en g kg ml L, prix automatique des rapports et chauffage"
     hooks:
       before_update:
         - run: |
