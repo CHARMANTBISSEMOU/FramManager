@@ -1,0 +1,35 @@
+diff --git a/mobile/features/inventory/Inventory.js b/mobile/features/inventory/Inventory.js
+index cd9e6de..cc64bc6 100644
+--- a/mobile/features/inventory/Inventory.js
++++ b/mobile/features/inventory/Inventory.js
+@@ -0,0 +1 @@
++import Assistant from '../assistant/Assistant';
+@@ -29 +30 @@ export default function Inventory({state,route,go,back,commit}){
+-  ...vet.blankForm,...current.packaging,name:current.name,category:current.category??'',
++  ...vet.blankForm,...require('./profile.cjs').profile(current),...current.packaging,name:current.name,
+@@ -57,0 +59 @@ export default function Inventory({state,route,go,back,commit}){
++    <Assistant vet commit={commit} state={state} orgId={orgId} farmId={farmId}/>
+diff --git a/mobile/features/inventory/VetProductFields.js b/mobile/features/inventory/VetProductFields.js
+index 5a3e8a6..67ea084 100644
+--- a/mobile/features/inventory/VetProductFields.js
++++ b/mobile/features/inventory/VetProductFields.js
+@@ -13,0 +14 @@ export default function VetProductFields({value,onChange,editing,legacy,toggleLe
++ const [expanded,expand]=React.useState(false),{fields}=require("./profile.cjs");
+@@ -20,0 +22,2 @@ export default function VetProductFields({value,onChange,editing,legacy,toggleLe
++  <Action mode="quiet" label={(expanded?"Masquer":"Afficher")+" les informations vétérinaires (facultatif)"} onPress={()=>expand(!expanded)}/>
++  {expanded&&<><Text style={ui.muted}>Déclaration non vérifiée. Une notice ne remplace pas une prescription.</Text>{Object.entries(fields).map(([k,label])=><Field key={k} label={label} value={value[k]??""} maxLength={600} onChangeText={v=>field(k,v)}/>)}</>}
+diff --git a/mobile/features/inventory/model.cjs b/mobile/features/inventory/model.cjs
+index 81f3cea..af1b038 100644
+--- a/mobile/features/inventory/model.cjs
++++ b/mobile/features/inventory/model.cjs
+@@ -1,0 +2 @@
++const {revise}=require('./profile.cjs');
+@@ -112 +113 @@ function createVetProduct(state,orgId,farmId,input){
+-   return {...data,items:[...data.items,{id,name,category:categories.canonical(input.category,data.items),unit:values.unit,...(values.packaging?{packaging:values.packaging}:{}),archived:false,prices}],movements};
++   return {...data,items:[...data.items,{id,name,...revise({},input,recordedAt),category:categories.canonical(input.category,data.items),unit:values.unit,...(values.packaging?{packaging:values.packaging}:{}),archived:false,prices}],movements};
+@@ -128 +129 @@ function createVetProduct(state,orgId,farmId,input){
+-  return {...data,items:[...data.items,{id,name,category:categories.canonical(input.category,data.items),unit:packaging.measure,packaging,archived:false,prices}],movements};
++  return {...data,items:[...data.items,{id,name,...revise({},input,recordedAt),category:categories.canonical(input.category,data.items),unit:packaging.measure,packaging,archived:false,prices}],movements};
+@@ -153 +154 @@ function editVetProduct(state,orgId,farmId,itemId,input){
+-  return {...data,items:data.items.map(x=>x.id===itemId?{...x,name,category:input.category===undefined?(x.category??''):categories.canonical(input.category,data.items),unit,...(unit!==item.unit?{legacyUnit:item.legacyUnit??item.unit}:{}),...(packaging?{packaging}:{}),prices}:x)};
++  return {...data,items:data.items.map(x=>x.id===itemId?{...x,...revise(item,input,new Date().toISOString()),name,category:input.category===undefined?(x.category??""):categories.canonical(input.category,data.items),unit,...(unit!==item.unit?{legacyUnit:item.legacyUnit??item.unit}:{}),...(packaging?{packaging}:{}),prices}:x)};
