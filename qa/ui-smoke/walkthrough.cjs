@@ -37,6 +37,13 @@ function has(s){assert(root.root.findAllByType('Text').some(n=>text(n).includes(
 function choose(label){const list=root.root.findAllByType('Pressable');return list.find(n=>n.props.accessibilityLabel===label)||list.find(n=>n.findAllByType('Text').some(t=>text(t)===label));}
 async function tap(label){const n=choose(label);assert(n,'Bouton absent : '+label+' / '+root.root.findAllByType('Pressable').map(x=>x.props.accessibilityLabel||text(x.findAllByType('Text')[0])).join(', '));assert.notEqual(n.props.disabled,true,'Bouton désactivé : '+label);await act(async()=>{await n.props.onPress();await timeout();});}
 async function input(label,value){const n=root.root.findAllByType('TextInput').find(x=>x.props.accessibilityLabel===label);assert(n,'Champ absent : '+label);await act(async()=>n.props.onChangeText(value));}
+function insideBlueForm(label,color='#E3F2FD'){
+ const field=root.root.findAllByType('TextInput').find(x=>x.props.accessibilityLabel===label);
+ assert(field,'Champ absent : '+label);
+ let node=field.parent;
+ while(node){if(flatten(node.props.style).backgroundColor===color)return;node=node.parent;}
+ assert.fail('Fond bleu clair absent autour de '+label);
+}
 const back=()=>tap('Retour');
 async function toggle(label,value){const n=root.root.findAllByType('Switch').find(x=>x.props.accessibilityLabel===label);assert(n,'Interrupteur absent : '+label);await act(async()=>{await n.props.onValueChange(value);await timeout();});}
 async function follow(label,target){await tap(label);has(target); await back();}
@@ -119,8 +126,9 @@ async function follow(label,target){await tap(label);has(target); await back();}
  await tap('Entreprise essai');await tap('Ferme essai');await tap('Bande essai');await tap('Rapports');await tap('Saisir des rapports');
  const open=root.root.findAllByType('Pressable').find(n=>n.findAllByType('Text').some(t=>text(t).startsWith('Ouvrir les ')));assert(open);
  await act(async()=>{await open.props.onPress();await timeout();});
- await tap('Chauffage');await tap('Type de chauffage');await tap('Gaz');await input('Quantité','2');await input('Prix unitaire','2000');has('Total chauffage du jour');
- await tap('＋ Ajouter une ligne');await tap('Créer dans la pharmacie');await input('Nom du produit','Produit liquide');
+ assert(!root.root.findAllByType('TextInput').some(x=>x.props.accessibilityLabel==='Quantité'));
+ await tap('Chauffage');insideBlueForm('Quantité');await tap('Type de chauffage');await tap('Gaz');await input('Quantité','2');await input('Prix unitaire','2000');has('Total chauffage du jour');
+ await tap('＋ Ajouter une ligne');insideBlueForm('Quantité consommée (g ou ml)');await tap('Créer dans la pharmacie');insideBlueForm('Nom du produit','#D6EBFA');await input('Nom du produit','Produit liquide');
  await tap('Catégorie (facultative)');await tap('Vitamines');await tap('Unité de mesure');await tap('L');await input('Quantité directe (L, facultatif)','2');
  await tap('Créer et utiliser');await input('Quantité consommée (ml)','100');
  assert(!root.root.findAllByType('TextInput').some(x=>String(x.props.accessibilityLabel).startsWith('Prix par ')));

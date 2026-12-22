@@ -9,7 +9,7 @@ export const qtyFormat=new Intl.NumberFormat('fr-FR',{maximumFractionDigits:3});
 export const priceFormat=new Intl.NumberFormat('fr-FR',{maximumFractionDigits:9});
 const bulkLabel='En vrac / quantité directe',packLabel='Par contenants';
 
-export default function VetProductFields({value,onChange,editing,legacy,toggleLegacy,profileOnly=false,categoryItems=[]}){
+export default function VetProductFields({value,onChange,editing,legacy,toggleLegacy,profileOnly=false,categoryItems=[],inlineFormStyle}){
  const field=(key,value)=>onChange(current=>({...current,[key]:value}));
  const packed=editing||value.purchaseMode==='package';
  let preview=null,conflict=null;
@@ -17,7 +17,7 @@ export default function VetProductFields({value,onChange,editing,legacy,toggleLe
  const receipt=preview?.receipt;
  return <>
   <Field label="Nom du produit" value={value.name} onChangeText={v=>field('name',v)} maxLength={90}/>
-  <Choice label="Catégorie (facultative)" value={value.category||'Sans catégorie'} items={['Sans catégorie',...categories.choices([...categoryItems,{category:value.category}])]} onChange={v=>field('category',v==='Sans catégorie'?'':v)} createLabel="Créer une catégorie" onCreate={async v=>categories.category(v)}/>
+  <Choice label="Catégorie (facultative)" value={value.category||'Sans catégorie'} items={['Sans catégorie',...categories.choices([...categoryItems,{category:value.category}])]} onChange={v=>field('category',v==='Sans catégorie'?'':v)} createLabel="Créer une catégorie" inlineFormStyle={inlineFormStyle} onCreate={async v=>categories.category(v)}/>
   {toggleLegacy&&<Action mode="quiet" label={legacy?'Définir un conditionnement':'Garder l’ancienne unité'} onPress={toggleLegacy}/>}
   {!legacy&&<>
    {!editing&&<Choice label="Mode d’achat" value={packed?packLabel:bulkLabel} items={[bulkLabel,packLabel]} onChange={v=>field('purchaseMode',v===packLabel?'package':'bulk')}/>}

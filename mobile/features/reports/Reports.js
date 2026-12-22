@@ -8,6 +8,9 @@ import {Choice,PeriodFields} from '../PeriodFields';
 import VetProductFields from '../inventory/VetProductFields';
 const vet=require('../inventory/conditionnement.cjs');
 const m=require('./model.cjs'), a=require('../access/model.cjs'), pharmacy=require('./pharmacy.cjs'), stock=require('../inventory/model.cjs'), settings=require('../bandSettings/model.cjs');
+// Keep inline forms visually distinct from the report and their white input fields.
+const reportForm={backgroundColor:'#E3F2FD',borderColor:'#A5CBE8'};
+const nestedReportForm={backgroundColor:'#D6EBFA',borderColor:'#A5CBE8'};
 const n=new Intl.NumberFormat('fr-FR');
 const cash=x=>x==null?'Non valorisé':n.format(x)+' FCFA';
 const key=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
@@ -134,22 +137,22 @@ export default function Reports({state,route,go,back,commit}){
      <Field label="Aliment consommé (sacs)" value={draft.sacks} onChangeText={v=>update('sacks',v)} keyboardType="decimal-pad"/>
      {!!draft.sacks&&<Text style={ui.muted}>{(feedItem?feedItem.name+' · ':'')+(rate?.price!=null?cash(rate.price)+' / sac':'Prix à compléter dans les paramètres de la bande')}</Text>}
      <Tile title="Chauffage" detail={[draft.fuel?.type,m.heatingTotal(draft)!==null?cash(m.heatingTotal(draft)):null].filter(Boolean).join(' · ')} onPress={()=>setHeatingOpen(!heatingOpen)}/>
-     {heatingOpen&&<View style={ui.box}><Choice label="Type de chauffage" value={draft.fuel?.type} items={['Bois','Charbon','Gaz']} onChange={type=>update('fuel',{...latest.current.fuel,type})}/>
+     {heatingOpen&&<View style={[ui.box,reportForm]}><Choice label="Type de chauffage" value={draft.fuel?.type} items={['Bois','Charbon','Gaz']} onChange={type=>update('fuel',{...latest.current.fuel,type})}/>
       <Field label="Quantité" value={draft.fuel?.quantity??''} onChangeText={quantity=>update('fuel',{...latest.current.fuel,quantity})} keyboardType="decimal-pad"/>
       <Field label="Prix unitaire" value={draft.fuel?.price??''} onChangeText={price=>update('fuel',{...latest.current.fuel,price})} keyboardType="number-pad"/>
       <Text accessibilityLiveRegion="polite" style={ui.tileTitle}>Total chauffage du jour : {m.heatingTotal(draft)===null?'À calculer':cash(m.heatingTotal(draft))}</Text>
       <Action compact mode="quiet" label="Effacer le chauffage" onPress={()=>{const next={...latest.current,heating:'',fuel:null};latest.current=next;draw(next);fix(x=>m.saveDraft(x,entryDate,next));}}/>
      </View>}
      <View style={ui.box}><Text style={ui.tileTitle}>Produits vétérinaires</Text>
-      {draft.products.map((row,i)=><View key={row.id} style={{gap:5}}>
+      {draft.products.map((row,i)=><View key={row.id} style={[ui.box,reportForm]}>
        <Choice label={'Produit '+(i+1)} value={row.name} items={vetChoices.map(x=>x.name)}
-        onCreate={!vetEnabled?newCatalogItem('vetProducts'):undefined} createLabel="Créer un produit vétérinaire"
+        onCreate={!vetEnabled?newCatalogItem('vetProducts'):undefined} inlineFormStyle={nestedReportForm} createLabel="Créer un produit vétérinaire"
         onChange={name=>vetPatch(row.id,x=>pharmacy.select(x,vetChoices.find(v=>v.name===name)??{name},d))}/>
        {row.catalogId?<Text style={ui.muted}>{vetEnabled?'Catalogue de cette ferme · '+row.unit:'Catalogue désactivé · aucun mouvement de stock'}</Text>:
         <Field label="Nom du produit (saisie ponctuelle)" value={row.name} maxLength={90} onChangeText={name=>vetPatch(row.id,x=>({...x,name}))}/>}
        {canAddVet&&addingVet!==row.id&&<Action compact mode="quiet" label="Créer dans la pharmacie" onPress={()=>{setAddingVet(row.id);setVetForm({...vet.blankForm,name:row.name});setVetBoughtOn(entryDate);}}/>}
-       {canAddVet&&addingVet===row.id&&<View style={ui.box}>
-        <VetProductFields value={vetForm} onChange={setVetForm} categoryItems={vetData?.items??[]}/>
+       {canAddVet&&addingVet===row.id&&<View style={[ui.box,nestedReportForm]}>
+        <VetProductFields value={vetForm} onChange={setVetForm} categoryItems={vetData?.items??[]} inlineFormStyle={reportForm}/>
         <Field label="Date d’achat (AAAA-MM-JJ)" value={vetBoughtOn} onChangeText={setVetBoughtOn} maxLength={10}/>
         <Text style={ui.muted}>Indiquez la date réelle de l’achat. Si le prix manque, complétez-le plus tard dans la Pharmacie.</Text>
         <Action compact label="Créer et utiliser" disabled={vetBusy} onPress={addVet}/>
