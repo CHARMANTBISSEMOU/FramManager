@@ -1555,7 +1555,7 @@ function formulaLines(selection) {
   if (!selection?.recipe) return [];
   const { recipe, phases } = selection;
   return [
-    recipe.name + " • stock enregistré au " + recipe.date,
+    recipe.name + " • " + (recipe.priceOnly ? "Prix au sac, composition inconnue" : "stock enregistré au " + recipe.date),
     ...recipe.ingredients.map(
       (x) => x.name + " • " + (x.amount ?? "—") + " FCFA / " + x.packKg + " kg",
     ),
@@ -1610,7 +1610,7 @@ function FormulaPicker({ form, change, tariffs }) {
             />
             {!t.compatible && (
               <Note>
-                Composition historique non vérifiable, calcul suspendu.
+                {t.priceOnly ? "Prix au sac par âge, composition inconnue : prévision en sacs seulement." : "Composition historique non vérifiable, calcul suspendu."}
               </Note>
             )}
           </React.Fragment>
@@ -1620,9 +1620,8 @@ function FormulaPicker({ form, change, tariffs }) {
         <>
           <Text>{formulaLines(selected).join("\n")}</Text>
           <Note>
-            Tarif figé au démarrage. Les stocks sont déduits une fois par
-            ingrédient.{" "}
-            {selected.recipe.legacy
+            Tarif figé au démarrage. {selected.recipe.priceOnly ? "Le calcul utilise les prix au sac, sans inventer les ingrédients." : "Les stocks sont déduits une fois par ingrédient."}{" "}
+            {selected.recipe.legacy && !selected.recipe.priceOnly
               ? "Composition reconstituée depuis la recette actuelle, à confirmer."
               : ""}{" "}
             {!form.plan

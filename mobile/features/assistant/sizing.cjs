@@ -118,7 +118,7 @@ function sizing(input) {
         left: (p.stock + bags * p.pack - used) / 1000,
       };
     });
-    const purchases = input.recipe
+    const purchases = input.recipe && !input.recipe.priceOnly
       ? require("./formula.cjs").procurement(input.recipe, detail)
       : null;
     if (purchases) buy = purchases.reduce((sum, x) => sum + x.cost, 0);

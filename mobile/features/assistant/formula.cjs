@@ -19,6 +19,9 @@ function current(store, formula, date) {
     code +
     " du " +
     effectiveDate;
+  // A price-only tariff is a valid quote reference, not a known composition.
+  if(!recipe && !inputs.length)return {name,date,code,effectiveDate,ingredients:[],legacy:true,priceOnly:true,compatible:false,stages:totals.map(x=>({...x,quantities:null}))};
+  if(!recipe)return null;
   const calculated = recipes.valueRecipe(
     recipe,
     Object.fromEntries(inputs.map((x) => [x.id, x.amount])),
@@ -118,7 +121,7 @@ function manual(form) {
     detail,
     food: detail.reduce((a, x) => a + x.expense, 0),
     feed: detail.reduce((a, x) => a + x.kg, 0).toFixed(3),
-    purchases: procurement(recipe, detail),
+    purchases: recipe.priceOnly ? null : procurement(recipe, detail),
   };
 }
 module.exports.manual = manual;

@@ -67,3 +67,13 @@ test("Belgo, inventaire par unité partagé entre phases sans écriture", () => 
     [],
   );
 });
+
+test("tarif de bande repris dans le Magasin : le devis calcule les sacs, sans inventer une composition",()=>{
+ const start="2026-01-01";
+ const store={id:"s",owner:"s",name:"Magasin",formulas:[{id:"f",name:"Ancien tarif",versions:[],priceStages:[{id:"j",name:"Tous âges",from:1,to:null,amount:8000}]}],tariffs:[{id:"t",formulaId:"f",code:3,formulaName:"Ancien tarif",effectiveDate:start,inputs:[],totals:[{id:"j",name:"Tous âges",from:1,to:null,amount:8000}]}]};
+ const state={session:"s",organisations:[],feedStores:[store]};
+ const t=tariffs(state,"o","f",start)[0];assert.equal(t.priceOnly,true);
+ const blend=select(t);blend.phases[0].grams="3000";
+ const q=quote({blend,start,initial:100});assert.equal(q.food,48000);assert.equal(q.sacks,6);assert.equal(q.blend.purchases,null);
+ assert.deepEqual(tariffs({...state,session:"intrus"},"o","f",start),[]);
+});

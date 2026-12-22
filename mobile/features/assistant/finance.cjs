@@ -53,7 +53,7 @@ function tariffs(state, orgId, farmId, date) {
   }
   for (const store of feed.mine(state))
     for (const formula of store.formulas) {
-      if (formula.recipe) {
+      if (formula.recipe || formula.priceStages || (store.tariffs??[]).some(t=>t.formulaId===formula.id)) {
         const row = require("./formula.cjs").current(store, formula, date);
         if (row) rows.push(row);
         continue;

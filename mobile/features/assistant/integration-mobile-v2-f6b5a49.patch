@@ -1,0 +1,59 @@
+diff --git a/mobile/features/inventory/Inventory.js b/mobile/features/inventory/Inventory.js
+index a73eb90..f5df604 100644
+--- a/mobile/features/inventory/Inventory.js
++++ b/mobile/features/inventory/Inventory.js
+@@ -0,0 +1 @@
++import Assistant from '../assistant/Assistant';
+@@ -33 +34 @@ export default function Inventory({state,route,go,back,commit}){
+-  ...vet.blankForm,...current.packaging,name:current.name,category:current.category??'',
++  ...vet.blankForm,...require('./profile.cjs').profile(current),...current.packaging,name:current.name,
+@@ -61,0 +63 @@ export default function Inventory({state,route,go,back,commit}){
++    <Assistant vet commit={commit} state={state} orgId={orgId} farmId={farmId}/>
+diff --git a/mobile/features/inventory/VetProductFields.js b/mobile/features/inventory/VetProductFields.js
+index 67a8f87..2d5a113 100644
+--- a/mobile/features/inventory/VetProductFields.js
++++ b/mobile/features/inventory/VetProductFields.js
+@@ -12,0 +13 @@ export default function VetProductFields({value,onChange,editing,legacy,toggleLe
++ const [expanded,expand]=React.useState(false),{fields}=require('./profile.cjs');
+@@ -20,0 +22,2 @@ export default function VetProductFields({value,onChange,editing,legacy,toggleLe
++  <Action mode="quiet" label={(expanded?"Masquer":"Afficher")+" les informations vétérinaires (facultatif)"} onPress={()=>expand(!expanded)}/>
++  {expanded&&<><Text style={ui.muted}>Déclaration non vérifiée. Une notice ne remplace pas une prescription.</Text>{Object.entries(fields).map(([k,label])=><Field key={k} label={label} value={value[k]??""} maxLength={600} onChangeText={v=>field(k,v)}/>)}</>}
+diff --git a/mobile/features/inventory/model.cjs b/mobile/features/inventory/model.cjs
+index 64fa16a..6ec67b6 100644
+--- a/mobile/features/inventory/model.cjs
++++ b/mobile/features/inventory/model.cjs
+@@ -1,0 +2 @@
++const {revise}=require('./profile.cjs');
+@@ -112 +113 @@ function createVetProduct(state,orgId,farmId,input){
+-   return {...data,items:[...data.items,{id,name,category:categories.canonical(input.category,data.items),unit:values.unit,...(values.packaging?{packaging:values.packaging}:{}),archived:false,prices}],movements};
++   return {...data,items:[...data.items,{id,name,...revise({},input,recordedAt),category:categories.canonical(input.category,data.items),unit:values.unit,...(values.packaging?{packaging:values.packaging}:{}),archived:false,prices}],movements};
+@@ -128 +129 @@ function createVetProduct(state,orgId,farmId,input){
+-  return {...data,items:[...data.items,{id,name,category:categories.canonical(input.category,data.items),unit:packaging.measure,packaging,archived:false,prices}],movements};
++  return {...data,items:[...data.items,{id,name,...revise({},input,recordedAt),category:categories.canonical(input.category,data.items),unit:packaging.measure,packaging,archived:false,prices}],movements};
+@@ -153 +154 @@ function editVetProduct(state,orgId,farmId,itemId,input){
+-  return {...data,items:data.items.map(x=>x.id===itemId?{...x,name,category:input.category===undefined?(x.category??''):categories.canonical(input.category,data.items),unit,...(unit!==item.unit?{legacyUnit:item.legacyUnit??item.unit}:{}),...(packaging?{packaging}:{}),prices}:x)};
++  return {...data,items:data.items.map(x=>x.id===itemId?{...x,...revise(item,input,new Date().toISOString()),name,category:input.category===undefined?(x.category??''):categories.canonical(input.category,data.items),unit,...(unit!==item.unit?{legacyUnit:item.legacyUnit??item.unit}:{}),...(packaging?{packaging}:{}),prices}:x)};
+diff --git a/qa/ui-smoke/walkthrough.cjs b/qa/ui-smoke/walkthrough.cjs
+index be3bd0e..8702eea 100644
+--- a/qa/ui-smoke/walkthrough.cjs
++++ b/qa/ui-smoke/walkthrough.cjs
+@@ -10 +10 @@ const rn={
+- StyleSheet:{create:v=>v,flatten,hairlineWidth:1},Platform:{OS:'android',select:o=>o.android??o.default},useWindowDimensions:()=>({width:360,height:720,scale:2,fontScale:1}),
++ StyleSheet:{create:v=>v,flatten,hairlineWidth:1},Platform:{OS:'android',select:o=>o.android??o.default},useWindowDimensions:()=>({width:Number(process.env.FRAM_TEST_WIDTH)||360,height:Number(process.env.FRAM_TEST_HEIGHT)||720,scale:2,fontScale:1}),
+@@ -12 +12 @@ const rn={
+- Alert:{alert:title=>{lastAlert=title;}},UIManager:{},findNodeHandle:()=>null,Dimensions:{get:()=>({width:360,height:720})}
++ Alert:{alert:title=>{lastAlert=title;}},UIManager:{},findNodeHandle:()=>null,Dimensions:{get:()=>({width:Number(process.env.FRAM_TEST_WIDTH)||360,height:Number(process.env.FRAM_TEST_HEIGHT)||720})}
+@@ -15 +15,3 @@ rn.TextInput.State={currentlyFocusedInput:()=>null};
+-const mocks={'react-native':rn,'react-native-safe-area-context':rn,'expo-status-bar':rn,'expo-sqlite/kv-store':{getItem:async()=>raw,setItem:async(_,x)=>raw=x},'expo-updates':{isEnabled:false},
++const files=new Map();
++const kv={getItem:async k=>k==='frammanager-v2-local-state-v1'?raw:files.get(k)??null,setItem:async(k,x)=>{files.set(k,x);if(k==='frammanager-v2-local-state-v1')raw=x;}};
++const mocks={'react-native':rn,'react-native-safe-area-context':rn,'expo-status-bar':rn,'expo-sqlite/kv-store':kv,'expo-updates':{isEnabled:false},
+@@ -85,0 +88,8 @@ async function follow(label,target){await tap(label);has(target); await back();}
++ const original=raw;
++ await tap('Assistant expert avicole');await tap('Calculer l’effectif selon mon budget');
++ const {labels,phaseLabels}=require('../../mobile/features/assistant/sizing.cjs');
++ for(const [k,v] of Object.entries({capital:140000,reserve:10000,capacity:150,weight:2,fixed:10000,equipment:5000,depreciation:1000,chick:400,unit:100,loss:5}))await input(labels[k],String(v));
++ await tap('Étape suivante');
++ for(const [k,v] of Object.entries({grams:3000,pack:50,amount:10000}))await input(phaseLabels[k],String(v));
++ has('100 poussins');await tap('Enregistrer les scénarios');await tap('Fermer • Assistant expert avicole');
++ assert.deepEqual(JSON.parse(raw).organisations,JSON.parse(original).organisations);
