@@ -11,6 +11,7 @@ export default function Conversation({
   scenarios,
   useFile,
   goTo,
+  interview,
   remoteClient,
 }) {
   const [id, select] = useState(null);
@@ -30,7 +31,16 @@ export default function Conversation({
       <Thread
         key={key}
         file={key}
-        {...{ scope, band, slot, scenarios, useFile, goTo, remoteClient }}
+        {...{
+          scope,
+          band,
+          slot,
+          scenarios,
+          interview,
+          useFile,
+          goTo,
+          remoteClient,
+        }}
       />
     </>
   );
@@ -43,6 +53,7 @@ function Thread({
   scenarios,
   useFile,
   goTo,
+  interview,
   remoteClient,
 }) {
   const [question, type] = useState(""),
@@ -77,7 +88,7 @@ function Thread({
             org,
             farm,
             band: band?.id,
-            history,
+            history: history.filter((m) => m.slot === slot),
             signal: controller.signal,
           });
         } catch {
@@ -108,13 +119,24 @@ function Thread({
       </Text>
       {history.map((m, i) => (
         <React.Fragment key={i}>
-          <Section>{m.question}</Section>
+          <Section>
+            {m.slot ? "[" + m.slot + "] " : ""}
+            {m.question}
+          </Section>
+          {m.lesson && (
+            <>
+              <Text>Explication IA • {m.lesson.explanation}</Text>
+              <Text>Hypothèse à vérifier • {m.lesson.assumption}</Text>
+            </>
+          )}
           <Text style={ui.muted}>
             {m.at} • {m.mode}
           </Text>
+          {!!m.facts.length && <Text>Observations et calculs locaux</Text>}
           {m.facts.map((x, j) => (
             <Text key={j}>{x}</Text>
           ))}
+          {!!m.refs.length && <Text>Références documentaires</Text>}
           {m.refs.map((x) => (
             <React.Fragment key={x.id}>
               <Text>{x.claim}</Text>
@@ -128,6 +150,15 @@ function Thread({
         <Button
           label={"Approfondir • " + history.at(-1).section}
           onPress={() => goTo(history.at(-1).section)}
+        />
+      )}
+      {interview && (
+        <Interview
+          key={slot}
+          {...interview}
+          slot={slot}
+          pending={pending}
+          q={scenarios.find((s) => s.slot === slot)}
         />
       )}
       <Field
@@ -162,6 +193,18 @@ function Thread({
           )}
         </>
       )}
+      {available && history.some((x) => x.slot === slot && x.lesson) && (
+        <Button
+          disabled={pending || !ready}
+          label="Autoriser une reformulation plus simple"
+          onPress={() =>
+            send(
+              true,
+              "Expliquez plus simplement le dernier point avec une autre question pratique.",
+            )
+          }
+        />
+      )}
       {pending && (
         <Button
           label="Annuler la recherche"
@@ -175,6 +218,100 @@ function Thread({
         {info} {status}
       </Text>
       {privacy}
+    </>
+  );
+}
+
+function Interview({ form, slot, choose, confirm, ready, status, pending, q }) {
+  const [open, toggle] = useState(false),
+    [text, type] = useState(""),
+    [message, tell] = useState("");
+  const steps = require("./interview.cjs").steps(form);
+  const step = steps.find((s) => s.value == null || s.value === "");
+  const disabled = pending || !ready;
+  async function accept() {
+    try {
+      const next = step.apply(text);
+      if (await confirm(next)) {
+        type("");
+        tell("");
+      }
+    } catch (e) {
+      tell(e.message);
+    }
+  }
+  return (
+    <>
+      <Button
+        label={
+          open
+            ? "Fermer les questions du devis"
+            : "Reprendre le devis dans le fil • " + slot
+        }
+        onPress={() => toggle(!open)}
+      />
+      {open && (
+        <>
+          <Text>
+            Chaque confirmation enregistre les scénarios du dossier local, y
+            compris les modifications en cours. Aucun changement de stock, de
+            rapport ou de tarif.
+          </Text>
+          {["A", "B", "C"]
+            .filter((x) => x !== slot)
+            .map((x) => (
+              <Button
+                key={x}
+                disabled={disabled}
+                label={"Continuer avec le devis " + x}
+                onPress={() => choose(x)}
+              />
+            ))}
+          {!form.plan && (
+            <Button
+              disabled={disabled}
+              label="Partir du budget et des places"
+              onPress={() =>
+                confirm({ ...form, plan: form.savedPlan ?? { phases: [{}] } })
+              }
+            />
+          )}
+          {steps
+            .filter((s) => s.value != null && s.value !== "")
+            .map((s, i) => (
+              <Text key={i}>
+                {s.label} • {s.value}
+              </Text>
+            ))}
+          {step ? (
+            <>
+              <Section>
+                Pour le devis {slot}, quelle valeur retenir pour « {step.label}{" "}
+                » ?
+              </Section>
+              {!!step.why && <Text>{step.why}</Text>}
+              <Field
+                label={"Réponse • " + step.label}
+                value={text}
+                onChangeText={type}
+                maxLength={32}
+              />
+              <Button
+                label={"Confirmer dans le devis " + slot}
+                disabled={disabled || !text.trim()}
+                onPress={accept}
+              />
+            </>
+          ) : (
+            <Text>
+              {q?.error ||
+                "Étapes renseignées. Vérifiez les hypothèses et les échéances dans le devis."}
+            </Text>
+          )}
+          {q?.margin != null && <Text>Marge simulée • {q.margin} FCFA</Text>}
+          <Text>{message || status}</Text>
+        </>
+      )}
     </>
   );
 }

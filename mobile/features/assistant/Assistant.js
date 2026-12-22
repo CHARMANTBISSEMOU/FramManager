@@ -316,7 +316,7 @@ function Study({ scope }) {
   const comparison = require("./dialogue.cjs").compare(scenarios);
   const form = data[slot],
     q = evaluate(form);
-  const change = (value) => {
+  const prepare = (value) => {
     if (value.price !== form.price && value.marketSource === form.marketSource)
       value.marketSource = "";
     if (value.end !== form.end && form.marketSource) {
@@ -325,13 +325,23 @@ function Study({ scope }) {
     }
     if (value.rate !== form.rate && value.fromMix === form.fromMix)
       value.fromMix = false;
-    set({ ...data, [slot]: value });
+    return { ...data, [slot]: value };
+  };
+  const change = (value) => {
+    set(prepare(value));
     tell("Modifications à enregistrer.");
   };
   return (
     <>
       <Conversation
         {...{ scope, slot, scenarios, useFile }}
+        interview={{
+          form,
+          choose,
+          ready,
+          status,
+          confirm: (value) => save(prepare(value)),
+        }}
         goTo={(section) =>
           move(
             section === "Aliment"

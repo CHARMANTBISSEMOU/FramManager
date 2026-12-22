@@ -240,3 +240,36 @@ test("circuit HTTP de consentement, redémarrage, audit et révocation", async (
   assert.ok(!fs.readFileSync(options.path).includes("fixture-owner"));
   assert.throws(() => laboratory({ ...options, secret: Buffer.alloc(32) }));
 });
+test("leçon contextualisée, refus hors thème, chiffre inventé et prudence clinique", async (t) => {
+  const card = kb.cards[0];
+  const lesson = {
+    explanation: "Les paiements diminuent la trésorerie avant les ventes.",
+    assumption: "Une partie du stock reste à payer.",
+    question: "Quand prévoyez-vous les paiements et les ventes ?",
+  };
+  const reply = { ...kb.evidence([card]), lesson };
+  const { send } = await start(t, async () => reply);
+  assert.equal(
+    (await send({ ...request, question: "Quelle trésorerie prévoir ?" })).lesson
+      .question,
+    lesson.question,
+  );
+  await assert.rejects(
+    send({ ...request, question: "Quelle est la capitale du Japon ?" }),
+  );
+  await assert.rejects(
+    send({
+      ...request,
+      question: "Quel traitement pour ma bande et quel budget ?",
+    }),
+  );
+  for (const explanation of [
+    "Les ventes et la trésorerie garantissent 500 FCFA.",
+    "Les paiements et les ventes nécessitent un antibiotique.",
+    "Le soleil se couche.",
+  ])
+    assert.throws(() =>
+      kb.validate({ ...reply, lesson: { ...lesson, explanation } }, kb.cards),
+    );
+  assert.throws(() => kb.validate({ unsupported: true, lesson }, kb.cards));
+});

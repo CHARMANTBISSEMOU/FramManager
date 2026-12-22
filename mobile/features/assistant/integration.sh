@@ -2,7 +2,7 @@
 # Generate a detached QA copy. No switch or update on either source branch.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-target=f0f58f05567639abe2f2ca89fe23c1046276008a
+target=c68f57463a38f8466dc4f13aa5caf20a4595b75e
 git cat-file -e "$target^{commit}"
 work=$(mktemp -d)
 git worktree add --detach "$work/check" HEAD

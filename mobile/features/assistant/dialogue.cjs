@@ -45,7 +45,10 @@ function respond({
   band,
   remote,
 }) {
+  history = history.filter((turn) => !turn.slot || turn.slot === slot);
   const candidates = kb.search(question, history);
+  if (remote?.lesson && kb.clinical(question))
+    throw Error("Orientation clinique locale uniquement");
   const sources = remote
     ? kb.validate(remote, kb.cards)
     : candidates.slice(0, 2);
@@ -56,7 +59,7 @@ function respond({
     scenarios,
     format,
   );
-  if (band) {
+  if (band && sources.length) {
     try {
       const r = actual(band);
       facts.push(
@@ -93,11 +96,38 @@ function respond({
     if (scenarios.filter((s) => s.margin != null).length > 1)
       facts.push(compare(scenarios));
   }
+  if (kb.clinical(question))
+    facts.unshift(
+      "Demandez un avis vétérinaire. En cas de détresse ou de mortalité brutale, contactez immédiatement un vétérinaire et ouvrez la consultation en Pharmacie.",
+    );
+  if (q?.timeline && ids.includes("cost")) {
+    const { minimum, need, withReserve } = q.timeline;
+    facts.push(
+      "Le " +
+        minimum.day +
+        ", le solde descend à " +
+        format(minimum.balance) +
+        " FCFA. " +
+        (need > 0 && q.margin > 0
+          ? "Les recettes attendues arrivent trop tard pour financer tous les paiements, même avec une marge positive. "
+          : "") +
+        "Pour préserver la réserve, il faut financer " +
+        format(withReserve) +
+        " FCFA.",
+    );
+  }
   const follow = sources.find((x) => x.id === remote?.follow) ?? sources[0];
   return {
     question,
+    slot,
+    lessonSource: remote?.follow,
+    lesson: remote?.lesson,
     at: new Date().toISOString(),
-    mode: remote ? "Sélection IA contrôlée" : "Recherche documentaire locale",
+    mode: remote?.unsupported
+      ? "Hors du référentiel"
+      : remote
+        ? "Sélection IA contrôlée"
+        : "Recherche documentaire locale",
     facts,
     refs: sources.map((x) => ({
       id: x.id,
@@ -106,10 +136,11 @@ function respond({
       citation: kb.cite(x),
     })),
     follow:
-      q?.missing?.length && ids.includes("cost")
+      remote?.lesson?.question ??
+      (q?.missing?.length && ids.includes("cost")
         ? "Quelle valeur retenir pour « " + q.missing[0] + " » ?"
         : (follow?.follow ??
-          "Je manque de références pertinentes. Précisez la souche, le marché, l’alimentation ou le bâtiment."),
+          "Je manque de références pertinentes. Précisez la souche, le marché, l’alimentation ou le bâtiment.")),
     section: follow?.section,
   };
 }

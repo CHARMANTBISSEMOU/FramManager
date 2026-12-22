@@ -74,6 +74,7 @@ function valid(key, data) {
           m.question.length <= 500 &&
           Array.isArray(m.facts) &&
           Array.isArray(m.refs) &&
+          (!m.lesson || safeLesson(m)) &&
           m.refs.every((r) =>
             require("./knowledge.cjs").cards.some(
               (c) =>
@@ -267,3 +268,18 @@ module.exports.canExport = function (state, key) {
     "band.result.export",
   );
 };
+
+function safeLesson(m) {
+  try {
+    const kb = require("./knowledge.cjs");
+    if (kb.clinical(m.question)) return false;
+    kb.checkLesson(
+      m.lesson,
+      m.refs.map((r) => kb.cards.find((c) => c.id === r.id)),
+      m.lessonSource,
+    );
+    return m.follow === m.lesson.question;
+  } catch {
+    return false;
+  }
+}

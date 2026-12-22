@@ -323,7 +323,24 @@ async function verifyRemote() {
       token === "fiction" ? { uid: "fixture", email_verified: true } : null,
     authorize: async (_, s) =>
       s.org === "o" && s.farm === "f" && s.band === "b",
-    generate: async () => (offline ? {} : kb.evidence([kb.cards[0]])),
+    generate: async ({ question, previous }) => {
+      if (offline) return {};
+      if (question.includes("astronomie")) return { unsupported: true };
+      const again = question.includes("simplement");
+      if (again) assert.ok(previous.includes("cost"));
+      return {
+        ...kb.evidence([kb.cards[0]]),
+        lesson: {
+          explanation: again
+            ? "Les charges réduisent la marge tandis que les paiements réduisent la trésorerie."
+            : "Un achat peut réduire la trésorerie avant que le stock soit consommé.",
+          assumption: "Le stock serait payé avant les ventes.",
+          question: again
+            ? "Quand les paiements précèdent-ils les ventes ?"
+            : "Quelle part du stock reste à payer avant les ventes ?",
+        },
+      };
+    },
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const fetchOriginal = global.fetch;
@@ -342,6 +359,12 @@ async function verifyRemote() {
     await fill("Votre message", "Ma trésorerie suffit-elle ?");
     await press("Autoriser cet envoi au service IA");
     assert.match(JSON.stringify(root.toJSON()), /Sélection IA contrôlée/);
+    assert.match(JSON.stringify(root.toJSON()), /Hypothèse à vérifier/);
+    await press("Autoriser une reformulation plus simple");
+    assert.match(JSON.stringify(root.toJSON()), /Quand les paiements/);
+    await fill("Votre message", "Et pour une question sur l’astronomie ?");
+    await press("Autoriser cet envoi au service IA");
+    assert.match(JSON.stringify(root.toJSON()), /Hors du référentiel/);
     offline = true;
     await fill("Votre message", "Quel budget ?");
     await press("Autoriser cet envoi au service IA");
@@ -349,6 +372,19 @@ async function verifyRemote() {
     offline = false;
     await press("Réessayer avec le service");
     assert.equal(control("Action", "Réessayer avec le service"), undefined);
+    await press("Reprendre le devis dans le fil • A");
+    await press("Continuer avec le devis C");
+    await press("Reprendre le devis dans le fil • C");
+    await press("Partir du budget et des places");
+    await fill("Réponse • Budget disponible (FCFA)", "2100000");
+    await press("Confirmer dans le devis C");
+    await press("Fermer • Assistant expert avicole");
+    await press("Assistant expert avicole");
+    await press("Reprendre le devis dans le fil • A");
+    await press("Continuer avec le devis C");
+    await press("Reprendre le devis dans le fil • C");
+    assert.ok(control("Field", "Réponse • Réserve à conserver (FCFA)"));
+    assert.match(JSON.stringify(root.toJSON()), /2100000/);
   } finally {
     delete process.env.EXPO_PUBLIC_FRAM_POULTRY_URL;
     global.fetch = fetchOriginal;

@@ -91,6 +91,56 @@ const cards = [
     "Disposez-vous de la notice exacte et du protocole validé pour cette bande ?",
     "Consultation",
   ],
+  [
+    "records",
+    "Cobb • Broiler Management Guide, registres p. 91–93",
+    "2021",
+    "https://www.cobbgenetics.com/assets/Cobb-Files/4d0dd628b7/Broiler-Guide_English-2021-min.pdf",
+    "registre bâtiment relevés pesées eau effectif rapport quotidien",
+    "Dater les relevés par bâtiment et par âge. Pour comparer la consommation, garder la même unité et préciser le nombre de sujets présents.",
+    "Quel jour et quel bâtiment couvre votre relevé ?",
+    "Bâtiment",
+  ],
+  [
+    "calendar",
+    "FIDA • PEA-Jeunes II Cameroun, annexe 9 §127–128",
+    "2025",
+    "https://webapps.ifad.org/members/eb/144/docs/french/EB-2025-144-R-5-Rapport-de-conception.pdf#page=502",
+    "commercialisation fêtes pâques noël commande collecteur acheteur délai",
+    "Les scénarios de commercialisation autour des fêtes dépendent des collecteurs et de l’approvisionnement. Vérifier les commandes avant de prévoir le calendrier de vente.",
+    "À quelle date les acheteurs se sont-ils engagés ?",
+    "Marché",
+  ],
+  [
+    "field",
+    "Teguia et al. • Nutrition et élevages de chair au Cameroun",
+    "2004",
+    "https://lrrd.cipav.org.co/lrrd16/1/tegu161.htm",
+    "douala élevages conversion croissance mortalité alimentation coût",
+    "Comparer la conversion alimentaire et les pertes en plus du poids final. Les coûts observés dans ces élevages sont historiques et doivent être remplacés par des prix locaux datés.",
+    "Disposez-vous d’un prix récent pour chaque ingrédient utilisé ?",
+    "Aliment",
+  ],
+  [
+    "tracking",
+    "Animals • Biosécurité en élevage de chair, Nord et Adamaoua",
+    "2025",
+    "https://pmc.ncbi.nlm.nih.gov/articles/PMC12189605/",
+    "biosécurité suivi phase âge observations hygiène",
+    "Consigner les pratiques de biosécurité et les observations aux différents âges de la bande. Une différence entre phases ne suffit pas à attribuer un effet à une intervention.",
+    "À quel âge le changement a-t-il été constaté ?",
+    "Prévention",
+  ],
+  [
+    "business",
+    "FAO • Products and profit from poultry, p. 15–18 et 39",
+    "2011/2012",
+    "https://www.fao.org/fileadmin/user_upload/slm_agronoticias/2012/06-15/Publicacion1.pdf",
+    "transport frais commercialisation rentabilité débouchés livraison charges",
+    "Comparer le produit des ventes aux coûts de production et de commercialisation. Un débouché plus rémunérateur peut aussi entraîner des frais de livraison supplémentaires.",
+    "Qui prend en charge le transport jusqu’au client ?",
+    "Marché",
+  ],
 ].map(([id, title, date, url, topics, summary, follow, section]) => ({
   id,
   title,
@@ -103,7 +153,9 @@ const cards = [
   revision,
   status: "documentaire",
   clinical: false,
-  region: ["market", "cm"].includes(id) ? "CM" : "international",
+  region: ["market", "cm", "field", "calendar", "tracking"].includes(id)
+    ? "CM"
+    : "international",
 }));
 const words = (s) => [
   ...new Set(
@@ -211,10 +263,12 @@ function search(question, history = [], sources = cards) {
 const cite = (x) =>
   x.title + " (" + x.date + ", v" + x.revision + ") • " + x.url;
 function validate(result, candidates) {
+  if (result?.unsupported === true && Object.keys(result).length === 1)
+    return [];
   if (
     !result ||
     Object.keys(result).some(
-      (k) => !["evidence", "follow", "plan"].includes(k),
+      (k) => !["evidence", "follow", "plan", "lesson"].includes(k),
     ) ||
     !Array.isArray(result.evidence) ||
     !result.evidence.length ||
@@ -235,6 +289,8 @@ function validate(result, candidates) {
   )
     throw Error("Source contradictoire");
   require("./sensitivity.cjs").validate(result.plan, list);
+  if (result.lesson !== undefined)
+    checkLesson(result.lesson, list, result.follow);
   return list;
 }
 function evidence(list) {
@@ -248,3 +304,37 @@ function evidence(list) {
   };
 }
 module.exports = { cards, update, search, validate, evidence, cite, revision };
+
+function clinical(text) {
+  return /sant[eé]|malad|\bmort|respir|m[eé]dic|gu[eé]ri|v[eé]t[eé]rin|ordonn|vaccin|prescri|diarr|dose|antib|traitement|diagnost|sympt[oô]|contagi|posologi|pathog|infect|d[eé]sinfect|inject|administr|parasite|grippe|virus|vermif|rem[eè]de/i.test(
+    text,
+  );
+}
+function checkLesson(lesson, list, follow) {
+  const card = list.find((x) => x.id === follow);
+  if (
+    !card ||
+    list.some((c) => ["medicine", "health", "tracking", "cm"].includes(c.id)) ||
+    !lesson ||
+    Object.keys(lesson).sort().join() !== "assumption,explanation,question"
+  )
+    throw Error("Explication non autorisée");
+  const terms = words(card.topics + " " + card.summary);
+  for (const [key, value] of Object.entries(lesson)) {
+    if (
+      typeof value !== "string" ||
+      value.length < 12 ||
+      value.length > 420 ||
+      !/^[\p{L} ,.’'()?!-]+$/u.test(value) ||
+      clinical(value) ||
+      /garanti|certainement|toujours|jamais|obligatoire|assurément|ignorez|mot de passe|téléphone|adresse|clé secrète/i.test(
+        value,
+      ) ||
+      words(value).filter((w) => terms.includes(w)).length <
+        (key === "explanation" ? 2 : 1)
+    )
+      throw Error("Explication non étayée");
+  }
+  if (!lesson.question.endsWith("?")) throw Error("Question absente");
+}
+Object.assign(module.exports, { clinical, checkLesson });
