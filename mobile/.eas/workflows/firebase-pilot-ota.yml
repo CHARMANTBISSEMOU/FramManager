@@ -11,7 +11,7 @@ jobs:
     params:
       platform: android
       channel: preview
-      message: "Pharmacie : rectifier quantité et prix d’un achat ou d’un mouvement"
+      message: "Magasin : anciens prix préremplis et coût du sac par âge"
     hooks:
       before_update:
         - run: |

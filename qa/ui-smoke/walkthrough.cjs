@@ -102,6 +102,13 @@ async function follow(label,target){await tap(label);has(target); await back();}
  const store=require(dir+'/features/feed/model.cjs'),saved=JSON.parse(raw), flock=saved.organisations[0].farms[0].bands[0];
  const recent=new Date();const ym=[recent.getFullYear(),String(recent.getMonth()+1).padStart(2,'0'),String(recent.getDate()).padStart(2,'0')].join('-');
  assert.equal(store.reference(saved,flock,recent.toISOString().slice(0,10)>ym?recent.toISOString().slice(0,10):ym)?.price,7500);
+ await back();has('Choisissez la recette à tarifer');await tap('Formule essai');
+ has('Prix repris du tarif 1');has('Coût du sac de 50 kg par âge');
+ assert.equal(root.root.findAllByType('TextInput').find(x=>x.props.accessibilityLabel==='Maïs · FCFA pour 1 kg').props.value,'150');
+ has('7 500 FCFA / sac');await input('Maïs · FCFA pour 1 kg','160');has('8 000 FCFA / sac');
+ await toggle('Entreprise essai',true);await toggle('Bande essai',true);await tap('Vérifier le tarif');await tap('Confirmer et appliquer');has('Tarif 2');has('8 000 FCFA / sac');
+ const repriced=JSON.parse(raw);
+ assert.equal(store.reference(repriced,repriced.organisations[0].farms[0].bands[0],ym)?.price,8000);
  await back();has('Choisissez la recette à tarifer');await back(); await follow('Historique des tarifs','Historique');await follow('Renseigner le prix d’un aliment acheté','Prix');
  await act(async()=>root.unmount()); await render(); has('Entreprise essai'); assert.equal(JSON.parse(raw).organisations[0].farms[0].bands[0].name,'Bande essai');
  await tap('Entreprise essai');await tap('Modules');await toggle('Pharmacie',true);
