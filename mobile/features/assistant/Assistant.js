@@ -20,6 +20,7 @@ const {
 } = require("./advice.cjs");
 const stock = require("../inventory/model.cjs");
 const { profile, fields } = require("../inventory/profile.cjs");
+const { market, html } = require("./period.cjs");
 const format = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
 const n = (x) => (x == null ? "—" : format.format(x));
 const Note = ({ children }) => <Text style={ui.muted}>{children}</Text>;
@@ -160,6 +161,8 @@ function Study({ scope }) {
   const form = data[slot],
     q = evaluate(form);
   const change = (value) => {
+    if (value.price !== form.price && value.marketSource === form.marketSource)
+      value.marketSource = "";
     set({ ...data, [slot]: value });
     tell("Modifications à enregistrer.");
   };
@@ -187,6 +190,9 @@ function Study({ scope }) {
             {step + 1}/3 • {groups[step][0]}
           </Section>
           <Inputs labels={groups[step][1]} form={form} change={change} />
+          {step === 2 && (
+            <Market bands={scope.bands} form={form} change={change} />
+          )}
           {step > 0 && (
             <Button label="Étape précédente" onPress={() => move(step - 1)} />
           )}
@@ -213,6 +219,26 @@ function Study({ scope }) {
         Trésorerie simplifiée avec un paiement initial et un encaissement
         différé. Vérifiez les écarts d’âge avant comparaison.
       </Note>
+      {ready && (
+        <Export
+          title="Devis prévisionnel"
+          lines={[
+            "Simulation locale v1 • hypothèses à confirmer • FCFA",
+            ...["A", "B"].flatMap((k) => [
+              k + " • " + (data[k].label || "Sans titre"),
+              data[k].source || "Tarifs à documenter",
+              data[k].marketSource || "",
+              ...groups.flatMap(([, labels]) =>
+                Object.entries(labels).map(
+                  ([key, label]) => label + " • " + (data[k][key] || "—"),
+                ),
+              ),
+              summary(evaluate(data[k])),
+            ]),
+            references.economy,
+          ]}
+        />
+      )}
       <Section>Avant, pendant ou après la bande</Section>
       <Field
         label="Question libre"
@@ -393,6 +419,25 @@ function Consult({ band: b, file }) {
           {x.assessment.message}
         </Text>
       ))}
+      {data.history.length > 0 && (
+        <Export
+          title="Suivi vétérinaire"
+          lines={[
+            b.name,
+            "Observations déclarées • aucune prescription automatique",
+            ...data.history.flatMap((x) => [
+              x.at,
+              ...Object.entries(questions).map(
+                ([k, label]) => label + " • " + (x.form[k] || "—"),
+              ),
+              x.assessment.marked.join(", "),
+              x.assessment.message,
+              x.assessment.hypothesis,
+              x.assessment.source,
+            ]),
+          ]}
+        />
+      )}
       <Section>Calendrier sanitaire</Section>
       {data.plans.map((x, i) => (
         <Text key={i}>
@@ -432,6 +477,75 @@ function Consult({ band: b, file }) {
           <Note>{status}</Note>
         </>
       )}
+    </>
+  );
+}
+
+function Market({ bands, form, change }) {
+  let data;
+  try {
+    data = market(bands, form.end);
+  } catch {
+    return <Note>Précisez la date de vente pour comparer le même mois.</Note>;
+  }
+  return (
+    <>
+      <Note>
+        Ventes locales du mois {form.end.slice(5, 7)} avant la date cible •{" "}
+        {data.count} bandes de chair soldées sur {data.years} années.{" "}
+        {data.median === null
+          ? "Historique insuffisant (minimum prudent de 3 bandes et 2 années)."
+          : "Médiane des prix nets moyens par bande, sans correction de poids, inflation ou fêtes. Ce prix reste incertain."}
+      </Note>
+      {data.median != null && (
+        <Button
+          label={"Utiliser " + n(data.median) + " FCFA par tête"}
+          onPress={() =>
+            change({
+              ...form,
+              price: String(data.median),
+              marketSource:
+                "Médiane locale du mois " +
+                form.end.slice(5, 7) +
+                " au " +
+                form.end +
+                " • " +
+                data.count +
+                " bandes • " +
+                data.median +
+                " FCFA/tête",
+            })
+          }
+        />
+      )}
+      {form.marketSource && <Note>{form.marketSource}</Note>}
+    </>
+  );
+}
+function Export({ title, lines }) {
+  const [message, tell] = useState("");
+  async function share() {
+    try {
+      const Print = require("expo-print"),
+        Sharing = require("expo-sharing");
+      if (!(await Sharing.isAvailableAsync())) throw Error();
+      const { uri } = await Print.printToFileAsync({
+        html: html(title, lines),
+      });
+      await Sharing.shareAsync(uri, {
+        mimeType: "application/pdf",
+        UTI: "com.adobe.pdf",
+        dialogTitle: title,
+      });
+      tell("");
+    } catch {
+      tell("PDF indisponible sur cet appareil.");
+    }
+  }
+  return (
+    <>
+      <Button label={"Partager le PDF • " + title} onPress={share} />
+      {!!message && <Note>{message}</Note>}
     </>
   );
 }

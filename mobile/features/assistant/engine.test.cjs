@@ -59,3 +59,26 @@ test("droits et corbeille", () => {
   assert.equal(context({ ...state, session: "x" }, "o", "f"), null);
   assert.equal(context(state, "o", "f", true), null);
 });
+const { market, html } = require("./period.cjs");
+test("mois comparable, sans extrapolation de données trop rares", () => {
+  const sale = (date, net) => ({
+    type: "Poulets de chair",
+    archived: true,
+    live: 0,
+    salesRecords: { day: { date, net, quantity: 10 } },
+  });
+  const bands = [
+    sale("2024-02-01", 30000),
+    sale("2025-02-02", 34000),
+    sale("2025-02-03", 36000),
+    sale("2025-01-01", 10),
+    { ...sale("2024-02-02", 1000), live: 1 },
+  ];
+  assert.deepEqual(market(bands, "2026-02-12"), {
+    count: 3,
+    years: 2,
+    median: 3400,
+  });
+  assert.equal(market(bands.slice(1), "2026-02-12").median, null);
+  assert.doesNotMatch(html("<img>", ["<script>"]), /<img|<script/);
+});
