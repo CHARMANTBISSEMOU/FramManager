@@ -27,7 +27,7 @@ export default function ModuleHub({state,route,go}){
   <View style={{width:44,height:44,borderRadius:14,alignItems:'center',justifyContent:'center',backgroundColor:colors.soft}}><ModuleIcon kind={kind} size={25} color={colors.navy}/></View>
   <Intro title={label} caption={kind==='feed'?'Retrouvez vos formules, tarifs et stocks d’aliments.':'Retrouvez les produits vétérinaires et les mouvements de stock.'}/>
   {kind==='feed'&&<><Section>Mes magasins</Section>
-   {stores.map(s=><Tile key={s.id} tint title={s.name} detail="Formules, achats, inventaire, tarifs et prévisions" onPress={()=>go({name:'feed-store',subject:s.id})}/>)}
+   {stores.map(s=><Tile key={s.id} tint title={s.name} detail="Formules, achats, inventaire, tarifs et prévisions" onPress={()=>go({name:'feed-store',subject:s.id,orgId:route.orgId,farmId:route.farmId,bandId:route.bandId})}/>)}
    <Action label="Créer un magasin" mode={stores.length?'outline':'primary'} onPress={()=>go({name:'feed-store-add'})}/>
   </>}
   {kind==='vet'&&<>
