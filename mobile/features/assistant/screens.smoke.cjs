@@ -114,6 +114,10 @@ const fill = (label, value) =>
 async function run() {
   await mount("../access/AccessScreens", "farm");
   await press("Assistant expert avicole");
+  await press("Mesures et bilan • Lot fictif");
+  await fill("Souche", "Exemple");
+  await press("Enregistrer les mesures");
+  await press("Fermer les mesures • Lot fictif");
   await press("Scénario B");
   await press("Calculer l’effectif selon mon budget");
   const { labels, phaseLabels } = require("./sizing.cjs");

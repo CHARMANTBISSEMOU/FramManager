@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { View } from "react-native";
 import Storage from "expo-sqlite/kv-store";
 import { Text } from "../layout/AppText";
 import { Action, Section, Field, ui } from "../access/chrome";
@@ -349,9 +350,7 @@ function Study({ scope }) {
       {!scope.bands.length && (
         <Note>Aucune bande avec les droits d’analyse requis.</Note>
       )}
-      {scope.bands.map((b) => (
-        <History key={b.id} band={b} q={q} />
-      ))}
+      <Comparisons scope={scope} q={q} />
       <Note>{references.economy}</Note>
     </>
   );
@@ -924,6 +923,150 @@ function Payments({ form, change }) {
         label="Fractionner les encaissements"
         onPress={() => replace([...rows, { incoming: true }])}
       />
+    </>
+  );
+}
+
+const measurements = require("./measures.cjs");
+function Comparisons({ scope, q }) {
+  const [filter, search] = useState(""),
+    [metric, choose] = useState("mortality");
+  const values = scope.bands.map((x) => {
+    try {
+      return actual(x)[metric];
+    } catch {
+      return null;
+    }
+  });
+  const max = Math.max(1, ...values.map((x) => Math.abs(x ?? 0)));
+  return (
+    <>
+      <Field
+        label="Filtrer par bande, souche, bâtiment, formule ou saison"
+        value={filter}
+        onChangeText={search}
+      />
+      {Object.entries({
+        mortality: "Mortalité (%)",
+        kg: "Aliment (kg)",
+        margin: "Marge (FCFA)",
+      }).map(([k, label]) => (
+        <Button
+          key={k}
+          label={(metric === k ? "✓ " : "") + label}
+          onPress={() => choose(k)}
+        />
+      ))}
+      <Note>
+        Barres proportionnelles à la plus grande valeur absolue accessible. Les
+        montants négatifs apparaissent en rouge. Vérifiez les âges, souches et
+        durées avant comparaison.
+      </Note>
+      {scope.bands.map((b, i) => (
+        <BandDetail
+          key={b.id}
+          value={values[i]}
+          max={max}
+          b={b}
+          scope={scope}
+          q={q}
+          metric={metric}
+          filter={filter}
+        />
+      ))}
+    </>
+  );
+}
+function BandDetail({ b, scope, q, value, max, filter }) {
+  const [open, toggle] = useState(false);
+  const { data, set, status, tell, ready, save } = useFile(
+    JSON.stringify([scope.key, "measurements", b.id]),
+    {},
+  );
+  const tags = data;
+  if (
+    !open &&
+    ![b.name, tags.strain, tags.building, tags.formula, tags.season].some((x) =>
+      x?.toLowerCase().includes(filter.trim().toLowerCase()),
+    )
+  )
+    return null;
+  let result, error;
+  try {
+    result = measurements.metrics(b, data);
+  } catch (e) {
+    error = e.message;
+  }
+  return (
+    <>
+      <History band={b} q={q} />
+      {value != null && (
+        <View
+          style={{ height: 8, backgroundColor: "#e0e9ee", borderRadius: 4 }}
+        >
+          <View
+            style={{
+              height: 8,
+              borderRadius: 4,
+              width: (100 * Math.abs(value)) / max + "%",
+              backgroundColor: value < 0 ? "#b03532" : "#167565",
+            }}
+          />
+        </View>
+      )}
+      <Note>
+        {[data.strain, data.building, data.formula, data.season]
+          .filter(Boolean)
+          .join(" • ")}
+      </Note>
+      {result && (
+        <Text>
+          Ventes du {result.first ?? "—"} au {result.last ?? "—"} • viabilité{" "}
+          {n(result.viability)} % • IC {n(result.ic)} • coût aliment{" "}
+          {n(result.feedCost)} FCFA/kg vendu • IEP {n(result.index)}
+          {"\n"}Pesée du {data.date || "—"} • {n(result.count)} sujets • moyenne{" "}
+          {n(result.mean)} g • GMQ {n(result.gmq)} g/j • uniformité{" "}
+          {n(result.uniform)} % • CV {n(result.cv)} %{"\n"}Eau/aliment{" "}
+          {n(result.water)} L/kg • densité {n(result.density)} kg/m²
+        </Text>
+      )}
+      <Button
+        label={
+          (open ? "Fermer les mesures • " : "Mesures et bilan • ") + b.name
+        }
+        onPress={() => toggle(!open)}
+      />
+      {open && ready && (
+        <>
+          <Note>
+            Mesures facultatives de ce dossier uniquement. La nouvelle fiche
+            remplace la précédente. Le rapport de la bande reste inchangé. Le
+            tiret signale une donnée absente ou une méthode inapplicable.
+          </Note>
+          <Inputs
+            labels={measurements.fields}
+            form={data}
+            change={(x) => {
+              set(x);
+              tell("Modifications à enregistrer.");
+            }}
+          />
+          <Button
+            label={
+              (data.noTransfers ? "✓ " : "") +
+              "Je confirme l’absence de transferts et de réformes"
+            }
+            onPress={() => set({ ...data, noTransfers: !data.noTransfers })}
+          />
+          {error && <Text>{error}</Text>}
+          <Action
+            disabled={!!error}
+            label="Enregistrer les mesures"
+            onPress={() => save(data)}
+          />
+        </>
+      )}
+      <Note>{status}</Note>
     </>
   );
 }
