@@ -1,0 +1,59 @@
+# Recette fonctionnelle de l’assistant avicole
+
+Code applicatif contrôlé à `513c49d`, script d’intégration à `ac45120`. Données fictives. « Testé » désigne le périmètre exact de la troisième colonne. « Partiel » distingue les fonctions utilisables de leurs limites. « Externe » indique une validation, une infrastructure ou des essais réels absents. Aucun feu vert de production.
+
+| Fonction | État | Preuve et limite |
+|---|---|---|
+| Entrées Ferme et Pharmacie | Testé | App.js dans qa/ui-smoke/walkthrough.cjs et écrans montés dans screens.smoke.cjs |
+| Accès utilisateur, entreprise, ferme, bande et corbeille | Testé | engine.test, dossiers.test et parcours corbeille. Les droits économiques et cliniques sont distincts |
+| Discussion française, reprise et sélection de bande | Testé | screens.smoke ouvre et retrouve le fil de la bande sans le montrer dans le fil du projet |
+| Recherche locale et relances | Partiel | knowledge et dialogue classent les résumés selon les termes et le contexte récent. Pas de compréhension générale hors ligne |
+| Questions libres distantes | Partiel | Client JSX vers HTTP local, sélection structurée de passages et de calculs, refus et reprise. Aucune mesure de qualité sur modèle réel. Le service ne génère pas de texte clinique libre |
+| Données propres à la ferme | Testé | Contexte et calculs locaux. Le serveur n’interroge aucune sauvegarde. Test de non-transmission des montants dans poultry.test |
+| Authentification et droits du service | Partiel | Jeton, périmètre, quotas, contrôle après réponse, refus autre entreprise, ferme et bande dans le serveur simulé. Habilitations réelles et règles finales à vérifier |
+| Gemini, Grok et Cerebras | Partiel | Trois requêtes via providerTransport et réponses simulées. Coffre et permissions réels non exercés |
+| Absence de clé, panne, délai, annulation et reprise | Testé | poultry.test et screens.smoke. Repli local sur réponse non étayée |
+| Calculs demandés par le modèle | Partiel | Analyse locale de prix, marge et liquidité. Cas +10 % aliment donnant 614 500 FCFA. Variation explicite signée requise |
+| Projet guidé, choix et questions facultatives | Partiel | Guide et screens.smoke. Souche, couvoir, bâtiment, ambiance, énergie, appareil, prévention, marché. Les tableaux complexes restent en saisie structurée |
+| Effectif selon budget, bâtiment et débouché | Testé | sizing.test et parcours Ferme. Plafond simultané en places et kg/m², réserve, sacs entiers et variantes. Limite de densité à fournir par un professionnel |
+| Charges fixes et variables, matériel et amortissement | Testé | sizing.test et project.test distinguent décaissements et consommation. Chauffage et santé ajoutés sur choix explicite |
+| Chauffage et équipement | Partiel | Consommation et prix, énergie et appareil séparés. Pas de dimensionnement thermique ni de recommandation d’installation |
+| Formules A/B/C manuelles et Magasin | Testé | formula.test et App.js. Belgo J1–15 à 7 500 et finition à 7 125 FCFA par sac, code et date, aucune écriture de stock |
+| Ingrédients, conditionnements, achats et stock initial | Testé | Besoins cumulés, conversion kg et sacs, coût consommé et reliquat. Stock d’aliment fini manuel par phase. Aucune réservation |
+| Besoins par âge et qualité nutritionnelle | Partiel | Grammes par phase renseignés par l’éleveur. Pas de courbe de souche certifiée ni d’optimisation de ration |
+| Ventes par lots et crédit | Testé | project.test, prix par tête et kg, dates, acomptes, échéances et contrôles de poids |
+| Trésorerie, annulation et arrondis | Testé | A donne 305 000 FCFA de déficit et B garde 47 500 FCFA. Tableau du README, tests financiers et HTML exporté. Soldes de fin de journée |
+| Classement selon marge et financement | Testé | project.test, aucune sélection automatique si scénarios trop incomplets. Hypothèses constantes, aucun lien causal |
+| Saisonnalité locale | Partiel | period, tests de couverture. Prix médian, bornes observées et volume médian dès trois bandes sur deux années. Ni intervalle prédictif calibré ni modèle de fêtes mobiles |
+| Indicateurs et graphiques | Partiel | Mesures et bilan par bande, barres de ferme sur mortalité, kg, ventes, prix moyen, durée, marge et recettes. Recherche textuelle par tags et arrivée. Pas de tableau multi-fermes ni de filtres croisés indépendants |
+| Pesées, GMQ, uniformité, CV, IC, IEP, eau et densité | Testé | measures.test, séries par date, correction avec historique, comparabilité conditionnelle, poids manquant. Pas d’IEP si ventes multiples |
+| Transferts, réformes et disparus | Partiel | Rapprochement indépendant des ventes datées et sorties déclarées, refus des incohérences pour les ratios concernés. Aucun ajustement du registre métier |
+| Capital, dépenses, produits, températures et notes | Partiel | Bilan avec données existantes et observations complémentaires. Température et humidité historisées aux pesées, aucun capteur ni série journalière autonome |
+| Prévision figée, réalisé et conseils | Partiel | measures.test, quatre écarts sur bande soldée, pistes de contrôle et export. Un objectif figé par dossier, aucune attribution causale |
+| Catégorie pharmacie libre ou absente | Testé | profile.test et intégration f0f58f0. Limite partagée de 90 caractères, refus au-delà, aucun raccourcissement silencieux |
+| Composition, posologie, usage, retrait, source | Testé | Versionnement de déclarations facultatives à l’édition sans réécriture des prix. Posologie exclue de la réponse clinique |
+| Achats kg/g/L/ml, prix manquant puis valorisation et chauffage total | Testé en combinaison | Régression de la copie f0f58f0. Ces changements du chantier mobile ne sont pas intégrés à la branche de l’assistant |
+| Recherche de produit et disponibilité | Partiel | Recherche par nom, présentation de famille, stock, prix et péremption. Pas de registre de notices certifiées ou de comparaison de substitutions |
+| Consultation et alerte hors ligne | Testé | advice.test et screens.smoke, dernière bande, pesées autorisées, événements et produits, questions successives, signes, urgence, reprise et suivi |
+| Orientation préclinique | Partiel | Ambiance, alimentation et maladie à examiner, évolution et baisse de consommation contextualisées. Seuil prudent non validé, pas de diagnostic différentiel clinique certifié |
+| Photos | Partiel | Sélection et retrait simulés, affichage temporaire. Aucune conservation dans le dossier, analyse d’image ou pièce jointe PDF |
+| Calendrier, contrôle des dates et manque à acheter | Partiel | advice.test et supply. Échéance sur accord déclaré, prix et stock instantanés, péremption. Pas de vérification de signature ni de réservation cumulée |
+| Notice vérifiée, protocole authentifié, examen vétérinaire | Externe | Revue professionnelle camerounaise et mécanisme de certification encore requis. Les saisies restent déclaratives |
+| Base de références | Partiel | Neuf fiches originales, édition, URL, thème, révision, validation structurelle, conflits explicitement signalés et abstention. Pas de contrôle automatique de vérité ou de mise à jour en ligne |
+| Corpus consenti | Partiel | SQLite en mémoire, HMAC, accord et retrait, refus des observations antérieures ou non approuvées, déduplication et exclusion de la corbeille déclarée. Tests synthétiques uniquement |
+| Agrégats de comparaison | Partiel | Dix entreprises fictives minimum, médianes trimestrielles, gel puis suppression au retrait. Pas d’accès brut mobile ni de restitution collective en production |
+| Collecte et apprentissage réels | Externe | Désactivés. Gouvernance, sécurité durable, validation juridique et consentements réels absents. Aucun entraînement de modèle |
+| SQLite, migration et reprise | Testé | dossiers.test, écriture échouée, reprise, suppression ciblée, changement de compte, réouverture et droits |
+| Export et restauration JSON, sauvegarde privée | Testé | Consentement par dossier et compte, export portable en espace vierge, transport cloud fictif. Les fichiers exportés doivent être protégés |
+| Réinitialisation globale | Testé en combinaison | Copie détachée avec reset mobile, reprise à froid et refus de mauvais compte. Aucun effacement réel |
+| PDF devis, suivi et bilan | Partiel | Génération HTML et partage simulés pour devis et suivi. Bilan testé au niveau des lignes. Contrôle du droit d’export. Impression, pagination et partage natifs à tester |
+| Téléphone et tablette | Partiel | App.js avec dimensions simulées 360 × 720 et 900 × 1 200. Aucun contrôle visuel physique, tactile ou clavier réel |
+| Compilation Android | Testé | Export Expo hors ligne du bundle Hermes de la branche. Aucun APK, Gradle, OTA ou test iOS |
+| Hébergement et recette terrain | Externe | Vérifier le pilote sur appareils, les droits, les sources et les résultats avec des professionnels avant autorisation |
+
+## Résultats reproductibles
+
+- Branche dédiée, 205 tests mobiles et 76 tests de console réussis.
+- Combinaison détachée, 215 tests mobiles réussis. Ce total inclut les tests de la branche.
+- Dans les deux copies, screens.smoke, les cinq parcours walkthrough et la seconde exécution du parcours principal en dimensions tablette ont réussi.
+- Les commandes et exemples sont dans [README](README.md). Les dépendances du pilote sont dans [ACTIVATION](ACTIVATION.md).

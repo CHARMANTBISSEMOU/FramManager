@@ -1,6 +1,8 @@
-# Assistant avicole local v2
+# Assistant avicole • recette du pilote
 
-Branche de travail `work/assistant-avicole`, issue de `work/mobile-v2` à `1a0133d`. Cette version est destinée à la recette avec des données fictives. Aucun déploiement, changement Firebase ou fournisseur distant.
+[Tableau de recette par fonction](RECETTE.md) · [Parcours isolé et activation ultérieure](ACTIVATION.md)
+
+Branche de travail `work/assistant-avicole`, issue de `work/mobile-v2` à `1a0133d`. Cette version est destinée à la recette avec des données fictives. Aucun déploiement ni changement Firebase. Service distant désactivé.
 
 ## Essai sur appareil de développement
 
@@ -36,7 +38,7 @@ Dans Ferme → Assistant expert avicole → Projet, choisir « Calculer l’effe
 - Le maximum est le plus grand entier qui satisfait simultanément le budget, les places libres et le débouché facultatif. Recherche dichotomique jusqu’à un million de sujets. La surface utile multipliée par la limite en kg/m² puis divisée par le poids cible donne une deuxième capacité arrondie vers le bas. L’utilisateur doit fournir cette limite validée. Tous les poussins sont comptés pour le bâtiment. Les ventes prévues sont arrondies vers le bas après application de la part non vendue. Ce calcul n’atteste ni la conformité du bâtiment ni la rentabilité.
 - Les variantes à 90 % et 75 % du maximum sont des points de comparaison modifiables. Une sélection devenue excessive bloque le devis de ce scénario jusqu’à correction. Laisser l’effectif vide pour suivre le maximum. Le mode manuel ne vérifie pas la capacité.
 - Chaque phase utilise des grammes par sujet initial, une masse par sac et un tarif. Les achats sont arrondis au sac supérieur par phase. La charge consommée est arrondie au franc par phase. La trésorerie finance les achats et le matériel. Le résultat inclut la consommation et l’amortissement. Les charges détaillées viennent **en plus** des charges fixes et unitaires. La réserve est indisponible pour le dimensionnement, mais reste dans le solde bancaire présenté.
-- Les prix du magasin personnel et du stock de la ferme sont proposés à la date de début selon les droits. Après copie, vérifier la masse du sac et le tarif, notamment en cas de changement de date. Pour un aliment acheté saisi manuellement, le stock affiché reste informatif et le calcul suppose tous les sacs à acheter. Pour une recette Magasin, le stock des ingrédients est déduit selon la méthode ci-dessous. Dans les deux cas le dimensionnement suppose les dépenses financées avant les ventes.
+- Les prix du magasin personnel et du stock de la ferme sont proposés à la date de début selon les droits. Après copie, vérifier la masse du sac et le tarif, notamment en cas de changement de date. Pour un aliment acheté saisi manuellement, renseigner le stock initial en kg par phase pour le déduire des achats. Un champ vide ne déduit rien. Pour une recette Magasin, le stock des ingrédients est déduit selon la méthode ci-dessous. Dans les deux cas le dimensionnement suppose les dépenses financées avant les ventes.
 - À la dernière étape, tester les paiements échelonnés et les ventes à crédit. Le calcul refuse une somme de tranches supérieure au total. Le PDF reprend les hypothèses du scénario en cours, y compris les données non encore enregistrées.
 
 ## Magasin → Ferme → Assistant → Aliment
@@ -65,7 +67,7 @@ L’acompte est une fraction des ventes. Le supprimer rétablit le reliquat et l
 
 ## Mesures et bilan
 
-Dans le comparatif de la ferme, ouvrir les mesures d’une bande. La fiche locale facultative est séparée des rapports. Les filtres utilisent la souche, la formule, la saison et le bâtiment déclarés. Les barres comparent la mortalité enregistrée, la consommation ou la marge. Les pesées individuelles en grammes donnent moyenne, uniformité à ±10 % et CV de population. Le GMQ est calculé depuis la moyenne précédente. Eau et aliment doivent porter sur le même jour. La densité utilise la dernière journée de la bande. IC et coût alimentaire par kg exigent une bande soldée et un poids total vendu. Pour l’IEP, le calcul exige en plus une seule vente le jour de clôture et la confirmation d’absence de transferts et réformes.
+Dans le comparatif de la ferme, ouvrir les mesures d’une bande. La fiche locale facultative est séparée des rapports. Les filtres utilisent la souche, la formule, la saison et le bâtiment déclarés. Les barres comparent mortalité, durée, consommation, prix, ventes, recettes et marge. Enregistrer chaque pesée avec sa date. Figer le devis choisi avant la campagne pour rapprocher les volumes, recettes et marges à la clôture. Les pesées individuelles en grammes donnent moyenne, uniformité à ±10 % et CV de population. Le GMQ est calculé depuis la moyenne précédente. Eau et aliment doivent porter sur le même jour. La densité utilise la dernière journée de la bande. IC et coût alimentaire par kg exigent une bande soldée et un poids total vendu. Pour l’IEP, le calcul exige en plus une seule vente le jour de clôture et la confirmation d’absence de transferts et réformes.
 
 Le calendrier sanitaire accepte un produit et une quantité totale déjà établis par le vétérinaire. Le stock et le prix au jour de saisie produisent une estimation isolée par événement. Une péremption absente ou douteuse empêche de déduire un stock positif. Aucun cumul de réservations, commande ou calcul de dose.
 
@@ -76,7 +78,7 @@ Le calendrier sanitaire accepte un produit et une quantité totale déjà établ
 - Le mois de vente sert à proposer la médiane des prix moyens nets de chaque bande de chair soldée avant la date cible, parmi ses ventes du même mois calendaire. Seuil exploratoire choisi pour la recette de trois bandes sur deux années distinctes, sans garantie statistique. Aucun ajustement saisonnier, de souche ou de poids. L’utilisateur doit accepter le prix. Coûts et ventes prévus sont distincts des flux de trésorerie. Les tranches saisies sont déduites des totaux. Le reliquat est payé au démarrage ou encaissé à la date de vente augmentée du délai. Le moteur accepte plusieurs mouvements et calcule le déficit en fin de journée.
 - `inventory.vet.items[].category` vaut « Non classé » par défaut en lecture, sans migration destructive. `vetVersions` contient les déclarations successives datées. Composition, notice, indications, retrait, péremption et source sont des textes facultatifs. Leur contenu suit le stockage et les sauvegardes existantes du catalogue. Ni leur authenticité ni les dates de péremption par lot ne sont garanties. La posologie reste consultable en édition et ne sert à aucun calcul.
 - Dossiers dans la clé métier SQLite, section facultative `assistantFiles` version 1. Les adresses `poultry-v1` distinguent profil, entreprise, ferme et bande. Les données persistent sur cet appareil. Le cloisonnement applicatif ne chiffre pas le disque. Prévoir effacement, politique de conservation et contrôle des sauvegardes avant utilisation réelle. L’historique de consultation est chronologique par bande. Le PDF de suivi reprend toutes ses entrées sauvegardées. Les PDF utilisent le cache local Expo et la feuille de partage du système.
-- Réponses par mots-clés, aucun modèle génératif. L’orientation locale privilégie la prudence, y compris pour toute mortalité positive des trois derniers rapports. Elle peut suralerter ou manquer un signe. Le calendrier consigne des échéances sans notification, prescription ni substitution. Aucun protocole clinique intégré.
+- Recherche documentaire et discussion sauvegardée par ferme ou bande. Le service facultatif sélectionne des sources et des opérations bornées. L’orientation locale privilégie la prudence, y compris pour toute mortalité positive des trois derniers rapports. Elle peut suralerter ou manquer un signe. Le calendrier consigne des échéances sans notification, prescription ni substitution. Aucun protocole clinique intégré.
 
 ## Références et validation
 
@@ -87,16 +89,7 @@ Repères vérifiés par lecture ciblée le 22 décembre 2026, révision document
 - Le module `dossiers.cjs` vérifie à la lecture et à l’écriture les droits courants. À l’ouverture, les anciennes clés autorisées sont copiées avant suppression. Si l’écriture échoue, les clés restent récupérables à la prochaine ouverture. Les clés invalides ou inaccessibles ne sont pas importées. Un échec de nettoyage ne réintroduit pas un dossier supprimé.
 - Après enregistrement, l’inclusion dans un export portable et dans la sauvegarde privée se règle séparément pour chaque dossier. Les deux options sont désactivées par défaut. La seconde exige un compte déjà lié par un reçu de sauvegarde. L’autorisation est liée à son UID. Le fichier JSON portable est lisible et restaure le profil sur un espace vierge. Le protéger comme les PDF. Révoquer l’option ou effacer le dossier local ne détruit pas les copies externes. Une nouvelle sauvegarde vérifiée est nécessaire pour remplacer une ancienne copie privée.
 - Le bouton d’effacement confirmé cible uniquement le dossier affiché. Pour l’étude il couvre A/B/C ensemble, pour le vétérinaire il couvre toutes les consultations et le calendrier de la bande. Les mesures ont leur propre dossier. Un changement de profil ou la perte d’accès exclut ces données des projections.
-- La fonction de réinitialisation complète reste sur le chantier principal. Pour reproduire la combinaison testée, depuis la racine avec les commits disponibles, appliquer uniquement dans une copie détachée le delta du correctif. Conserver les contrôles de `pristine` sur les dossiers et `cloudResetPending`, le passage de l’UID à `pack/unpack`, le verrou de mutation et le nettoyage `beforeReset` lors du remplacement vérifié. L’écran final devra mentionner explicitement les dossiers locaux. Les anciens exports indépendants restent hors du périmètre.
-
-```sh
-git worktree add --detach /tmp/fram-reset-test HEAD
-git diff 1a0133d 492451c8216631752a914ab6d946bcbcd2d1c300 > /tmp/fram-reset-test.patch
-cd /tmp/fram-reset-test
-git apply --3way /tmp/fram-reset-test.patch
-cd mobile
-node --test features/*/*.test.cjs
-```
+- Le reset global appartient au chantier mobile. Dans une copie détachée, le script integration.sh applique le delta de 1a0133d vers f0f58f0. Il reprend les cinq fichiers de pharmacie et rapport concernés depuis la version mobile, puis applique les adaptations de profil et d’écran dans integration-f0f58f0.patch. Le parcours vérifie le libellé mobile « Sans catégorie ». Ne pas appliquer ce raccordement à une autre révision sans revue.
 
 ## Vérification automatisée
 
@@ -111,8 +104,13 @@ for test in ../qa/ui-smoke/*walkthrough.cjs; do NODE_PATH=/tmp/fram-ui/node_modu
 
 Le test de parcours monte AccessScreens et Inventory, avec composants natifs, impression et partage simulés et SQLite en mémoire. React Test Renderer est déprécié. Ce test ne valide ni le rendu Android, ni Metro, ni le PDF natif.
 
-Contrôle sur le code 4208d63 avec 199 tests sur la branche et 203 dans la combinaison locale, dont la réouverture après reset. Le parcours App.js crée Belgo depuis les formulaires du Magasin. Le parcours dédié vérifie aussi l’acompte, son retrait et le contenu du PDF simulé. Le transport Firestore des tests est fictif. Compilation du bundle Android Hermes avec `EXPO_OFFLINE=1 EXPO_NO_TELEMETRY=1 CI=1 node_modules/.bin/expo export --platform android --output-dir /tmp/assistant-android --max-workers 2` depuis mobile après `npm ci --ignore-scripts`. Aucun build natif Gradle, APK ou déploiement. Le SDK Android manque dans cet environnement.
+Pour tester également la combinaison, le commit f0f58f0 doit être disponible dans le dépôt. Depuis mobile, avec Git et Bash sous Linux, lancer les commandes suivantes.
 
-## Travaux ultérieurs
+```sh
+NODE_PATH=/tmp/fram-ui/node_modules FRAM_TEST_WIDTH=900 FRAM_TEST_HEIGHT=1200 node ../qa/ui-smoke/walkthrough.cjs
+NODE_PATH=/tmp/fram-ui/node_modules bash features/assistant/integration.sh
+(cd ../admin-console && npm ci --ignore-scripts && npm test)
+EXPO_OFFLINE=1 EXPO_NO_TELEMETRY=1 CI=1 node_modules/.bin/expo export --platform android --output-dir /tmp/assistant-android --max-workers 2
+```
 
-Restent à traiter les courbes validées par souche, les séries de pesées multiples, la modélisation des transferts et réformes, les ventes échelonnées par lot avec poids et prix différents, le stock initial des aliments finis, les prévisions saisonnières avancées, l’authentification des protocoles, les pièces jointes et la revue des droits. Les dossiers restent locaux et la sauvegarde est explicite. Le point d’extension `topicHint` accepte seulement trois thèmes fixes et renvoie une valeur autorisée ou rien. Il n’est pas branché à l’interface. Avant tout raccordement, développer un service authentifié côté serveur, protéger les secrets, vérifier droits et consentements, tester les pannes et faire valider les contenus. Aucune collecte collective ni activation en production. Refaire les tests après rapprochement avec la future version mobile sur une branche d’intégration autorisée.
+La dernière commande exige les dépendances mobiles déjà installées. Le script d’intégration affiche le chemin du worktree temporaire et le conserve pour inspection. Aucun changement de branche, aucune fusion. Le parcours App.js crée Belgo depuis le Magasin. Le parcours dédié couvre aussi le service HTTP en boucle locale, l’acompte, son retrait, le contenu du PDF simulé et la consultation avec photo temporaire. Aucun appel à une IA réelle. Voir la matrice de recette pour les limites.
