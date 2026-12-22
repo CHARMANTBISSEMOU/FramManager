@@ -115,10 +115,13 @@ const groups = [
   ],
 ];
 function quote(form) {
+  const plan = require("./sizing.cjs").resolvePlan(form);
+  if (plan) form = plan.values;
   const missing = [],
     v = {};
   for (const [, fields] of groups)
     for (const [key, label] of Object.entries(fields)) {
+      if (plan && key === "rate") continue;
       const date = ["start", "end"].includes(key);
       const x = date
         ? form[key]?.trim() || null
@@ -147,7 +150,11 @@ function quote(form) {
     throw Error("Vente attendue après le début.");
   if (initial && sold > initial) throw Error("Ventes supérieures aux entrées.");
   if (delay > 3650) throw Error("Vérifiez le délai de paiement.");
-  const food = feed != null && rate != null ? Math.round(feed * rate) : null;
+  const food = plan
+    ? plan.row.food
+    : feed != null && rate != null
+      ? Math.round(feed * rate)
+      : null;
   const cost = food != null && other != null ? food + other : null;
   const revenue = sold != null && price != null ? sold * price : null;
   const margin = cost != null && revenue != null ? revenue - cost : null;
@@ -165,6 +172,7 @@ function quote(form) {
         )
       : null;
   return {
+    plan: plan?.row,
     missing,
     days: start && end ? (stamp(end) - stamp(start)) / 86400000 + 1 : null,
     sacks: feed == null ? null : feed / 50,
