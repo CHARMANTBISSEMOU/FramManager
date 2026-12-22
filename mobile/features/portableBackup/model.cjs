@@ -1,4 +1,5 @@
 'use strict';
+const dossiers=require('../assistant/dossiers.cjs');
 const {pristine}=require('../cloudBackup/model.cjs');
 const {memberOf}=require('../access/model.cjs');
 const FORMAT='frammanager-portable-backup', VERSION=1, LIMIT_BYTES=12*1024*1024;
@@ -41,7 +42,7 @@ const bandValid=b=>named(b)&&validDate(b.arrivalDate)&&typeof b.type==='string'&
  dateMap(b.saleDrafts,rows=>Array.isArray(rows)&&rows.every(plain));
 const inventoryValid=inventory=>inventory===undefined||(plain(inventory)&&Object.values(inventory).every(x=>plain(x)&&unique(x.items)&&x.items.every(i=>named(i)&&Array.isArray(i.prices)&&i.prices.every(plain))&&Array.isArray(x.movements)&&x.movements.every(plain)));
 function validate(s){
- requireThat(exactKeys(s,['schema','session','localProfile','organisations','requests','feedStores','moduleLinkRequests'])&&s.schema===1&&
+ requireThat(exactKeys(s,['schema','session','localProfile','organisations','requests','feedStores','moduleLinkRequests','assistantFiles'])&&s.schema===1&&
   exactKeys(s.localProfile,['id','name'])&&/^local-[a-z0-9-]{8,64}$/.test(s.localProfile.id??'')&&typeof s.localProfile.name==='string'&&s.localProfile.name.trim().length>=2&&s.localProfile.name.length<=70&&s.session===s.localProfile.id);
  requireThat(unique(s.organisations)&&unique(s.feedStores)&&Array.isArray(s.requests)&&!s.requests.length&&unique(s.moduleLinkRequests));
  for(const o of s.organisations){
@@ -57,7 +58,7 @@ function validate(s){
  const hasOrg=x=>s.organisations.some(o=>o.id===x?.orgId&&(!x.farmId||o.farms.some(f=>f.id===x.farmId)));
  for(const link of s.moduleLinkRequests)requireThat(link.senderId===s.session&&link.recipientId===s.session&&hasOrg(link.target)&&(['pending','accepted','cancelled','refused'].includes(link.status))&&
    (link.kind==='feed'?s.feedStores.some(x=>x.id===link.source?.storeId):link.kind==='vet'&&hasOrg(link.source)));
- safeTree(s);return s;
+ safeTree(s);dossiers.validate(s,"portable");return s;
 }
 function exportFile(state,at=new Date().toISOString()){
  requireThat(state?.schema===1&&state.session===state.localProfile?.id&&!!state.session,'Ouvrez votre espace local pour exporter.');
@@ -71,7 +72,7 @@ function exportFile(state,at=new Date().toISOString()){
   const {companyChat,...business}=o;
   return {...business,published:false,invitations:[],members:[{id:state.session,name:state.localProfile.name,role:'owner',active:true,farms:[],bands:[]}]};
  });
- const candidate={schema:1,session:state.session,localProfile:{id:state.session,name:state.localProfile.name},organisations,requests:[],feedStores:state.feedStores??[],
+ const candidate={...dossiers.project(state,"portable"),schema:1,session:state.session,localProfile:{id:state.session,name:state.localProfile.name},organisations,requests:[],feedStores:state.feedStores??[],
   moduleLinkRequests:(state.moduleLinkRequests??[]).filter(x=>{const keep=x.senderId===state.session&&x.recipientId===state.session;if(!keep)omission.liaisons++;return keep;})};
  const data=JSON.parse(JSON.stringify(candidate,(k,v)=>{
   if(secret.test(k))return undefined;

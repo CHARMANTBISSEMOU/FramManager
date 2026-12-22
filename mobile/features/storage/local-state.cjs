@@ -14,6 +14,7 @@ function createLocalState(storage){
      const decoded=JSON.parse(raw);
      if(decoded?.schema!==1||!Array.isArray(decoded.organisations)||!Array.isArray(decoded.requests))throw new Error('Format local inconnu.');
      current=restoreLocalProfile(decoded);
+    try{current=await require('../assistant/dossiers.cjs').migrate(storage,current,key);}catch{/* Keep the business workspace available; legacy keys remain for retry. */}
     }
     ready=true;
     return current;
@@ -27,6 +28,7 @@ function createLocalState(storage){
    if(!ready)throw new Error(unavailable);
    const changed=update(current);
    if(changed===current)return changed;
+   if(current.cloudResetPending&&!changed.cloudResetPending&&!changed.organisations?.length&&changed.cloudBackupMeta?.verifiedAt)await require("../assistant/dossiers.cjs").beforeReset(storage,current);
    const next=snapshotChanged(current,changed)?{...changed,backupMutation:mutationOf(current)+1}:changed;
    try{await storage.setItem(key,JSON.stringify(next));}
    catch{throw new Error('L’enregistrement local a échoué. Vos modifications n’ont pas été validées.');}

@@ -33,6 +33,8 @@ function orient(form, band) {
     .map((k) => questions[k]);
   return {
     urgent,
+    basis:
+      "Signal de prudence local v2, non validé cliniquement. Une mortalité positive dans un des trois derniers rapports suffit à déclencher une alerte. Aucun diagnostic.",
     marked,
     missing,
     source: references.health,

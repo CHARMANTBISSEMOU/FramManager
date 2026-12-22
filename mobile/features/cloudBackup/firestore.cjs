@@ -52,7 +52,7 @@ function createFirestoreBackup({projectId,auth,fetchImpl=globalThis.fetch,now=()
  const slot=i=>'/pieces/p'+String(i).padStart(2,'0');
  async function status(){const s=await who(),h=await head(s);return h?{uid:s.uid,...h}:null;}
  async function save(state,expectedRevision,expectedUid){
-  const s=await who(expectedUid), next=m.pack(state), h=await head(s);
+  const s=await who(expectedUid), next=m.pack(state,expectedUid), h=await head(s);
   if((h?.revision??null)!==expectedRevision)throw failure('conflict');
   const revision=(h?.revision??0)+1, savedAt=now();
   if(!Number.isSafeInteger(revision)||!Number.isFinite(Date.parse(savedAt)))throw failure('invalid');
@@ -85,12 +85,12 @@ function createFirestoreBackup({projectId,auth,fetchImpl=globalThis.fetch,now=()
   })));
   const check=await head(s);
   if(check?.updateTime!==h.updateTime)throw failure('conflict');
-  let snapshot;try{snapshot=m.unpack(h,parts);}catch{throw failure('invalid');}
+  let snapshot;try{snapshot=m.unpack(h,parts,s.uid);}catch{throw failure('invalid');}
   return {state:snapshot,parts,meta:{uid:s.uid,revision:h.revision,savedAt:h.savedAt,localFiles:h.localFiles,verifiedAt:now()}};
  }
  async function read(expectedUid){const snapshot=await readSnapshot(await who(expectedUid));if(!snapshot)return null;return {state:snapshot.state,meta:snapshot.meta};}
  async function verify(state,expectedUid){
-  const s=await who(expectedUid),local=m.pack(state),remote=await readSnapshot(s);
+  const s=await who(expectedUid),local=m.pack(state,expectedUid),remote=await readSnapshot(s);
   if(!remote)return {matched:false,reason:'missing'};
   if(!sameParts(remote.parts,local.parts))return {matched:false,reason:'different',revision:remote.meta.revision};
   return {matched:true,meta:remote.meta};

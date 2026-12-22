@@ -88,7 +88,9 @@ async function follow(label,target){await tap(label);has(target); await back();}
  await input(labels.capacity,'70');
  has('70 poussins');
  await tap('Fermer • Assistant expert avicole');
- assert.equal(raw,original,'Le calcul ne doit pas modifier les données métier');
+ const {assistantFiles,backupMutation,...afterStudy}=JSON.parse(raw);
+ assert.equal(assistantFiles.rows.length,1);
+ assert.deepEqual(afterStudy.organisations,JSON.parse(original).organisations,'Aucun stock ou registre modifié');
  await follow('Archives','Aucune bande archivée');await follow('Accès à la ferme','Propriétaire');await follow('Paramètres de la ferme','Types d’aliment');
  await tap('＋ Nouvelle bande');await input('Nom de la bande','Bande essai');await input('Nombre de sujets reçus','100');await tap('Créer la bande');has('Bande essai');has('100 sujets');
  await follow('Rapports','Rapports');await follow('Ventes','Ventes');await follow('Dépenses','Dépenses');await follow('Résultat','Résultat');await follow('Paramètres de la bande','Paramètres');

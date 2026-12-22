@@ -1,4 +1,6 @@
-const React = require("react"),
+const React = require("node:module").createRequire(
+    require.resolve("react-test-renderer"),
+  )("react"),
   renderer = require("react-test-renderer"),
   { act } = React;
 const { DatabaseSync } = require("node:sqlite"),
@@ -75,7 +77,7 @@ const band = {
   archivedAt: "2026-01-03",
 };
 const farm = { id: "f", name: "Essai", preferences: {}, bands: [band] };
-const state = {
+let state = {
   session: "s",
   organisations: [
     {
@@ -96,6 +98,12 @@ async function mount(file, name) {
     root = renderer.create(
       React.createElement(component, {
         state,
+        commit: async (update) => {
+          const next = update(state);
+          await storage.setItem("business", JSON.stringify(next));
+          Object.assign(state, JSON.parse(await storage.getItem("business")));
+          return state;
+        },
         route: { orgId: "o", farmId: "f", kind: "vet", name },
       }),
     );

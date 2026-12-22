@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { View } from "react-native";
-import Storage from "expo-sqlite/kv-store";
+const files = require("./dossiers.cjs");
+const Workspace = React.createContext(null);
 import { Text } from "../layout/AppText";
 import { Action, Section, Field, ui } from "../access/chrome";
 const {
@@ -45,7 +46,9 @@ class Boundary extends React.Component {
 export default function Assistant(props) {
   return (
     <Boundary>
-      <Entry {...props} />
+      <Workspace.Provider value={props}>
+        <Entry {...props} />
+      </Workspace.Provider>
     </Boundary>
   );
 }
@@ -78,38 +81,82 @@ function Entry({ state, orgId, farmId, vet = false }) {
   );
 }
 function useFile(key, initial) {
-  const [data, set] = useState(initial),
+  const { state, commit } = React.useContext(Workspace);
+  const row = files.read(state, key);
+  const [data, set] = useState(() => ({ ...initial, ...row?.data })),
     [status, tell] = useState(""),
-    [ready, enable] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    Storage.getItem(key)
-      .then((raw) => {
-        if (!alive) return;
-        if (raw) set({ ...initial, ...JSON.parse(raw) });
-        enable(true);
-      })
-      .catch(() => {
-        if (alive) tell("Lecture impossible. Sauvegarde suspendue.");
-      });
-    return () => {
-      alive = false;
-    };
-  }, [key]);
-  async function save(value) {
+    [ready, enable] = useState(true),
+    [confirm, ask] = useState(false);
+  async function run(action) {
     if (!ready) return;
     enable(false);
     try {
-      await Storage.setItem(key, JSON.stringify(value));
-      set(value);
-      tell("Enregistré sur cet appareil.");
+      await commit((current) => files.change(current, key, action));
+      if (action.type === "save") set(action.data);
+      if (action.type === "delete") set(initial);
+      tell(
+        action.type === "delete"
+          ? "Dossier local effacé."
+          : "Enregistré sur cet appareil.",
+      );
+      ask(false);
     } catch {
-      tell("Échec de l’enregistrement. Réessayez.");
+      tell("Échec de l’enregistrement ou accès retiré.");
     } finally {
       enable(true);
     }
   }
-  return { data, set, save, ready, status, tell };
+  const privacy = row && (
+    <>
+      <Note>
+        Les options concernent ce dossier enregistré. Le fichier exporté est
+        lisible. Les copies déjà créées restent à protéger.
+      </Note>
+      <Button
+        disabled={!ready}
+        label={
+          row.portable
+            ? "Exclure de l’export JSON"
+            : "Inclure dans l’export JSON"
+        }
+        onPress={() => run({ type: "portable" })}
+      />
+      {(state.cloudBackupMeta?.uid || row.uid) && (
+        <Button
+          disabled={!ready}
+          label={
+            row.uid
+              ? "Exclure des prochaines sauvegardes privées"
+              : "Inclure dans la sauvegarde du compte lié"
+          }
+          onPress={() =>
+            run({ type: "cloud", uid: state.cloudBackupMeta?.uid })
+          }
+        />
+      )}
+      <Button
+        disabled={!ready}
+        label={confirm ? "Annuler l’effacement" : "Effacer ce dossier local"}
+        onPress={() => ask(!confirm)}
+      />
+      {confirm && (
+        <Button
+          disabled={!ready}
+          label="Confirmer l’effacement du dossier"
+          onPress={() => run({ type: "delete" })}
+        />
+      )}
+    </>
+  );
+  return {
+    data,
+    set,
+    save: (data) => run({ type: "save", data }),
+    ready,
+    status,
+    tell,
+    privacy,
+  };
 }
 function Inputs({ labels, form, change }) {
   return Object.entries(labels).map(([key, label]) => (
@@ -223,7 +270,7 @@ function inputLabels(form, step) {
     : labels;
 }
 function Study({ scope }) {
-  const { data, set, save, ready, status, tell } = useFile(scope.key, {
+  const { data, set, save, ready, status, tell, privacy } = useFile(scope.key, {
     A: {},
     B: {},
     C: {},
@@ -340,6 +387,7 @@ function Study({ scope }) {
         </>
       )}
       <Note>{status}</Note>
+      {privacy}
       <Section>Comparaison • calcul local v2</Section>
       {["A", "B", "C"]
         .filter((k) => k === slot || Object.keys(data[k]).length)
@@ -516,7 +564,7 @@ function Vet({ scope }) {
   );
 }
 function Consult({ band: b, file, inventory, today }) {
-  const { data, save, ready, status, tell } = useFile(file, {
+  const { data, save, ready, status, tell, privacy } = useFile(file, {
     history: [],
     plans: [],
   });
@@ -560,6 +608,7 @@ function Consult({ band: b, file, inventory, today }) {
           </Note>
         ))}
       <Text>{result.message}</Text>
+      <Note>{result.basis}</Note>
       {alerts.map((x) => (
         <Button
           key={x}
@@ -593,6 +642,7 @@ function Consult({ band: b, file, inventory, today }) {
         onPress={() => append(false)}
       />
       <Note>{status}</Note>
+      {privacy}
       {data.history.map((x) => (
         <Text key={x.at}>
           {x.at} • {x.form.symptoms} • {x.form.follow} • {x.form.confirmed} •{" "}
@@ -612,6 +662,7 @@ function Consult({ band: b, file, inventory, today }) {
               ),
               x.assessment.marked.join(", "),
               x.assessment.message,
+              x.assessment.basis ?? "Alerte locale non diagnostique",
               x.assessment.hypothesis,
               x.assessment.source,
             ]),
@@ -1163,7 +1214,7 @@ function Comparisons({ scope, q }) {
 }
 function BandDetail({ b, scope, q, value, max, filter }) {
   const [open, toggle] = useState(false);
-  const { data, set, status, tell, ready, save } = useFile(
+  const { data, set, status, tell, ready, save, privacy } = useFile(
     JSON.stringify([scope.key, "measurements", b.id]),
     {},
   );
@@ -1251,6 +1302,7 @@ function BandDetail({ b, scope, q, value, max, filter }) {
         </>
       )}
       <Note>{status}</Note>
+      {open && privacy}
     </>
   );
 }
