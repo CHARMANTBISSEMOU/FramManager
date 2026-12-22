@@ -1,23 +1,81 @@
 // Lab only. Project before persistence. No direct access from the phone.
 const { createHmac } = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
-function laboratory({ secret, enabled = false, now = Date.now }) {
+function laboratory({
+  secret,
+  enabled = false,
+  path = ":memory:",
+  now = Date.now,
+}) {
   if (!enabled || !Buffer.isBuffer(secret) || secret.length < 32)
     throw Error("Collecte désactivée");
-  const db = new DatabaseSync(":memory:");
+  const db = new DatabaseSync(path);
   db.exec(
-    "CREATE TABLE agreements (site TEXT PRIMARY KEY, actor TEXT, at INTEGER); CREATE TABLE samples (company TEXT, site TEXT, flock TEXT, period TEXT, mortality REAL, conversion REAL, PRIMARY KEY(site,flock)); CREATE TABLE audit (event TEXT, at INTEGER); CREATE TABLE released (period TEXT PRIMARY KEY, payload TEXT)",
+    "CREATE TABLE IF NOT EXISTS agreements (site TEXT PRIMARY KEY, actor TEXT, at INTEGER); CREATE TABLE IF NOT EXISTS samples (company TEXT, site TEXT, flock TEXT, period TEXT, mortality REAL, conversion REAL, PRIMARY KEY(site,flock)); CREATE TABLE IF NOT EXISTS audit (seq INTEGER PRIMARY KEY, site TEXT, actor TEXT, event TEXT, policy TEXT, at INTEGER, receipt TEXT UNIQUE); CREATE TABLE IF NOT EXISTS released (period TEXT PRIMARY KEY, payload TEXT)",
   );
   const hash = (...args) =>
     createHmac("sha256", secret).update(JSON.stringify(args)).digest("hex");
-  const log = (event) =>
-    db.prepare("INSERT INTO audit VALUES (?,?)").run(event, now());
+  db.exec(
+    "PRAGMA secure_delete=ON; CREATE TABLE IF NOT EXISTS metadata(k TEXT PRIMARY KEY)",
+  );
+  db.prepare(
+    "INSERT INTO metadata SELECT ? WHERE NOT EXISTS (SELECT 1 FROM metadata)",
+  ).run(hash("lab-v2"));
+  if (db.prepare("SELECT k FROM metadata").get().k !== hash("lab-v2")) {
+    db.close();
+    throw Error("Clé de laboratoire incompatible");
+  }
+  function audit() {
+    const rows = db.prepare("SELECT * FROM audit ORDER BY seq").all();
+    let prior = "";
+    for (const { seq, site, actor, event, policy, at, receipt } of rows) {
+      if (receipt !== hash(prior, seq, site, actor, event, policy, at))
+        throw Error("Journal incohérent");
+      prior = receipt;
+    }
+    return rows;
+  }
+  audit();
   const reject = () => {
     throw Object.assign(Error("Accès refusé"), { status: 403 });
   };
-  function run(action, user, b) {
+  function apply(action, user, b) {
+    if (
+      !user?.uid ||
+      !b.org ||
+      !b.farm ||
+      !["submit", "consent", "aggregate", "withdraw"].includes(action)
+    )
+      reject();
     const site = hash(b.org, b.farm),
       actor = hash(user.uid);
+    const log = (event) => {
+      const prior = db
+        .prepare("SELECT seq,receipt FROM audit ORDER BY seq DESC LIMIT 1")
+        .get();
+      const seq = (prior?.seq ?? 0) + 1,
+        at = now(),
+        policy = "lab-1";
+      const receipt = hash(
+        prior?.receipt ?? "",
+        seq,
+        site,
+        actor,
+        event,
+        policy,
+        at,
+      );
+      db.prepare("INSERT INTO audit VALUES(?,?,?,?,?,?,?)").run(
+        seq,
+        site,
+        actor,
+        event,
+        policy,
+        at,
+        receipt,
+      );
+      return receipt;
+    };
     const allowed = {
       consent: ["policy", "operator", "enterprise"],
       withdraw: [],
@@ -46,31 +104,21 @@ function laboratory({ secret, enabled = false, now = Date.now }) {
         b.enterprise !== true
       )
         reject();
-      db.prepare("INSERT OR IGNORE INTO agreements VALUES(?,?,?)").run(
-        site,
-        actor,
-        now(),
-      );
-      log(action);
-      return { ok: true };
+      const consent = db
+        .prepare("INSERT OR IGNORE INTO agreements VALUES(?,?,?)")
+        .run(site, actor, now());
+      if (!consent.changes) reject();
+      return { ok: true, receipt: log("consent:operator+enterprise") };
     }
     const row = db.prepare("SELECT * FROM agreements WHERE site=?").get(site);
     if (!row || row.actor !== actor) reject();
     if (action === "withdraw") {
-      db.exec("BEGIN");
-      try {
-        db.prepare(
-          "UPDATE released SET payload=NULL WHERE period IN (SELECT period FROM samples WHERE site=?)",
-        ).run(site);
-        db.prepare("DELETE FROM samples WHERE site=?").run(site);
-        db.prepare("DELETE FROM agreements WHERE site=?").run(site);
-        log(action);
-        db.exec("COMMIT");
-      } catch (e) {
-        db.exec("ROLLBACK");
-        throw e;
-      }
-      return { ok: true };
+      db.prepare(
+        "UPDATE released SET payload=NULL WHERE period IN (SELECT period FROM samples WHERE site=?)",
+      ).run(site);
+      db.prepare("DELETE FROM samples WHERE site=?").run(site);
+      db.prepare("DELETE FROM agreements WHERE site=?").run(site);
+      return { ok: true, receipt: log(action) };
     }
     if (!/^20\d{2}-Q[1-4]$/.test(b.period)) reject();
     if (action === "submit") {
@@ -108,8 +156,11 @@ function laboratory({ secret, enabled = false, now = Date.now }) {
           b.mortality,
           b.conversion,
         );
-      log(action);
-      return { ok: true, added: !!result.changes };
+      return {
+        ok: true,
+        added: !!result.changes,
+        receipt: log(result.changes ? "submit" : "duplicate"),
+      };
     }
     const previous = db
       .prepare("SELECT payload FROM released WHERE period=?")
@@ -144,6 +195,17 @@ function laboratory({ secret, enabled = false, now = Date.now }) {
     log(action);
     return result;
   }
-  return { run, close: () => db.close() };
+  function run(...args) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = apply(...args);
+      db.exec("COMMIT");
+      return result;
+    } catch (e) {
+      db.exec("ROLLBACK");
+      throw e;
+    }
+  }
+  return { run, audit, close: () => db.close() };
 }
 module.exports = { laboratory };

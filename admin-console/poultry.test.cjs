@@ -176,3 +176,67 @@ test("le modèle choisit le calcul, seuls les scénarios locaux le chiffrent", a
   ])
     assert.throws(() => kb.validate({ ...reply, plan: invalid }, kb.cards));
 });
+test("circuit HTTP de consentement, redémarrage, audit et révocation", async (t) => {
+  const fs = require("node:fs"),
+    dir = fs.mkdtempSync(
+      require("node:path").join(require("node:os").tmpdir(), "flock-test-"),
+    );
+  const options = {
+    enabled: true,
+    path: dir + "/lab.db",
+    secret: require("node:crypto").randomBytes(32),
+    now: () => Date.UTC(2025, 1, 1),
+  };
+  let lab = laboratory(options);
+  t.after(() => lab.close());
+  const { url } = await start(t, null, {
+    verify: async () => ({
+      uid: "fixture-owner",
+      owner: true,
+      email_verified: true,
+    }),
+    authorize: async (_, s) => s.org === "fiction" && s.farm === "fiction-farm",
+    corpus: { run: (...args) => lab.run(...args) },
+  });
+  const post = (action, data) =>
+    fetch(url + "/v1/" + action, {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer fixture",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ org: "fiction", farm: "fiction-farm", ...data }),
+    });
+  const sample = {
+    band: "fixture-band",
+    period: "2025-Q1",
+    closedAt: options.now(),
+    closed: true,
+    approved: true,
+    trash: false,
+    mortality: 3,
+    conversion: 1.8,
+  };
+  assert.equal((await post("observation", sample)).status, 403);
+  const agreement = await (
+    await post("consent", { policy: "lab-1", operator: true, enterprise: true })
+  ).json();
+  assert.ok(agreement.receipt);
+  lab.close();
+  lab = laboratory(options);
+  assert.equal((await (await post("observation", sample)).json()).added, true);
+  lab.close();
+  lab = laboratory(options);
+  assert.equal((await (await post("observation", sample)).json()).added, false);
+  assert.equal((await post("withdraw", {})).status, 200);
+  lab.close();
+  lab = laboratory(options);
+  assert.equal((await post("observation", sample)).status, 403);
+  assert.deepEqual(
+    lab.audit().map((x) => x.event),
+    ["consent:operator+enterprise", "submit", "duplicate", "withdraw"],
+  );
+  assert.equal(lab.audit()[0].receipt, agreement.receipt);
+  assert.ok(!fs.readFileSync(options.path).includes("fixture-owner"));
+  assert.throws(() => laboratory({ ...options, secret: Buffer.alloc(32) }));
+});
