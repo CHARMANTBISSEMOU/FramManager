@@ -471,13 +471,10 @@ function Study({ scope }) {
         <Export
           file={scope.key}
           title="Devis prévisionnel"
-          lines={[
-            "Simulation locale v3 • hypothèses à confirmer • FCFA",
-            comparison,
-            ...["A", "B", "C"]
+          lines={["Simulation locale v3 • hypothèses à confirmer • FCFA", comparison, references.economy]}
+          scenarios={["A", "B", "C"]
               .filter((k) => k === slot || Object.keys(data[k]).length)
-              .flatMap((k) => [
-                k + " • " + (data[k].label || "Sans titre"),
+              .map((k) => ({slot:k,label:data[k].label,form:data[k],result:evaluate(data[k]),lines:[
                 data[k].source || "Tarifs à documenter",
                 data[k].marketSource || "",
                 ...require("./project.cjs").lines(data[k].project),
@@ -515,9 +512,7 @@ function Study({ scope }) {
                   ),
                 ),
                 summary(evaluate(data[k])),
-              ]),
-            references.economy,
-          ]}
+              ]}))}
         />
       )}
       <Section>Avant, pendant ou après la bande</Section>
@@ -911,7 +906,7 @@ function Market({ bands, form, change }) {
     </>
   );
 }
-function Export({ file, title, lines }) {
+function Export({ file, title, lines, scenarios }) {
   const { state } = React.useContext(Workspace);
   const current = React.useRef(null);
   React.useLayoutEffect(() => {
@@ -931,7 +926,7 @@ function Export({ file, title, lines }) {
       if (!allowed() || !(await Sharing.isAvailableAsync()) || !allowed())
         throw Error();
       const { uri } = await Print.printToFileAsync({
-        html: html(title, lines),
+        html: html(title, lines, {meta:require("./pdf.cjs").metadata(current.current,file),scenarios}),
       });
       if (!allowed()) throw Error();
       await Sharing.shareAsync(uri, {

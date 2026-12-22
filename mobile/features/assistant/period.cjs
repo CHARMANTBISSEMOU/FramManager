@@ -47,18 +47,7 @@ function market(bands, end) {
     ),
   };
 }
-function html(title, lines) {
-  const escape = (s) =>
-    String(s)
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;");
-  return (
-    '<!doctype html><html lang="fr"><meta charset="utf-8"><style>body{font:15px/1.55 sans-serif;margin:36px;color:#18384b}p{white-space:pre-wrap;overflow-wrap:anywhere}</style><h1>' +
-    escape(title) +
-    "</h1>" +
-    lines.map((x) => "<p>" + escape(x) + "</p>").join("") +
-    "</html>"
-  );
+function html(title, lines, options) {
+  return require("./pdf.cjs").document(title,lines,options);
 }
 module.exports = { market, html };

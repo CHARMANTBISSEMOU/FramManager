@@ -58,3 +58,11 @@ Code applicatif contrôlé à `ca32410`, script d’intégration à `7dac7fc`. D
 - Combinaison détachée, 217 tests mobiles réussis. Ce total inclut les tests de la branche.
 - Dans les deux copies, screens.smoke, les cinq parcours walkthrough et la seconde exécution du parcours principal en dimensions tablette ont réussi.
 - Les commandes et exemples sont dans [README](README.md). Les dépendances du pilote sont dans [ACTIVATION](ACTIVATION.md).
+
+## Recette PDF complémentaire du 23 décembre
+
+Le devis utilise désormais des tableaux A4 séparant la comparaison, les quantités et prix, les achats par âge, les charges, les ventes et les échéances de trésorerie. Le logo FramManager est embarqué. La ferme, l'entreprise, éventuellement la bande et le responsable de l'export sont issus du périmètre autorisé ; les marges positives/négatives sont colorées. Les hypothèses et références sont conservées, les champs inconnus ne valent pas zéro. Les rapports vétérinaires et de bilan partagent le cadre graphique, sans changer les règles d'accès.
+
+Recette indépendante : deux scénarios de 1 000 sujets, A = charges 2 405 000 FCFA / recettes 3 135 000 / marge 730 000 / besoin 305 000 ; B = charges 2 352 500 / recettes 3 069 000 / marge 716 500 / solde minimal 47 500 avec acompte avant démarrage. Les deux nouvelles assertions du moteur PDF, le parcours d'écran JSX de la Ferme et de la Pharmacie et le parcours principal réussissent. Exemple HTML converti en PDF A4 avec WeasyPrint ; quatre pages lues et contrôlées par extraction de texte et image. Ce rendu externe valide le contenu et une pagination A4, **pas** l'impression native Expo sur Android.
+
+209 tests mobiles, 75 tests CJS serveur (les tests MJS séparés ne sont pas inclus dans ce nombre), tous réussis. Reste à tester l'intégration avec le dernier Magasin, la génération native, les fournisseurs IA réels et les autres étapes de mise en service.

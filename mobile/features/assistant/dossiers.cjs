@@ -233,7 +233,7 @@ async function migrate(storage, state, businessKey) {
     } catch {}
   return next;
 }
-module.exports = { allowed, read, change, validate, project, migrate };
+module.exports = { address, allowed, read, change, validate, project, migrate };
 
 // The verified reset replaces the whole workspace. Do not let a failed legacy
 // deletion resurrect a dossier after a profile is recreated.
