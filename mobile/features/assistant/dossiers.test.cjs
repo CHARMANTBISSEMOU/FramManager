@@ -154,12 +154,16 @@ test("une clé ancienne impossible à retirer ne ressuscite pas après suppressi
   const reopened = await createLocalState(storage).load();
   assert.equal(db.read(reopened, study), undefined);
 });
-test("partage PDF réservé aux droits d’export en cours",()=>{
- const s=fixture();
- assert.equal(db.canExport(s,study),true);
- const org=s.organisations[0];
- org.owner="different";
- Object.assign(org.members[0],{farms:["f"],bands:["b"],role:"restricted"});
- org.roles.push({id:"restricted",rights:["farm.access"]});
- assert.equal(db.canExport(s,study),false);
+test("partage PDF réservé aux droits d’export en cours", () => {
+  const s = fixture();
+  assert.equal(db.canExport(s, study), true);
+  const org = s.organisations[0];
+  org.owner = "different";
+  Object.assign(org.members[0], {
+    farms: ["f"],
+    bands: ["b"],
+    role: "restricted",
+  });
+  org.roles.push({ id: "restricted", rights: ["farm.access"] });
+  assert.equal(db.canExport(s, study), false);
 });

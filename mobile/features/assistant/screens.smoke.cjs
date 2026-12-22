@@ -153,6 +153,9 @@ async function run() {
   assert.match(JSON.stringify(root.toJSON()), /Hubbard Premium/);
   await press("Mesures et bilan • Lot fictif");
   await fill("Souche", "Exemple");
+  await fill("Date de pesée (AAAA-MM-JJ)", "2026-01-02");
+  await fill("Poids individuels (g, séparés par ;)", "60;70");
+  await fill("Température mesurée (°C)", "28");
   await press("Enregistrer les mesures");
   await press("Fermer les mesures • Lot fictif");
   await press("Préparer le projet pas à pas");
@@ -272,6 +275,7 @@ async function run() {
   await mount("../inventory/Inventory", "inventory-list");
   await press("Vétérinaire IA");
   await press("Lot fictif • J3");
+  assert.match(JSON.stringify(root.toJSON()), /60;70/);
   await fill("Signes et comportement", "Observation fictive");
   await press("Mortalité brutale");
   await press("Question suivante");

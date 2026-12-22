@@ -68,3 +68,17 @@ test("historique révisable et rapprochement du budget figé", () => {
   assert.match(balance(b, { ...d, target }, String).join(" "), /gaspillage/);
   assert.throws(() => freeze({}));
 });
+test("contrôle des mouvements indépendant des sorties déduites", () => {
+  const f = {
+    incoming: "1",
+    outgoing: "0",
+    culled: "1",
+    lost: "0",
+    soldKg: "18",
+  };
+  assert.equal(metrics(b, f).audit.gap, 0);
+  assert.equal(metrics(b, { ...f, lost: "1" }).ic, null);
+  assert.throws(() => metrics(b, { ...f, noTransfers: true }));
+  assert.throws(() => metrics(b, { date, humidity: "110" }));
+  assert.equal(b.live, 0);
+});

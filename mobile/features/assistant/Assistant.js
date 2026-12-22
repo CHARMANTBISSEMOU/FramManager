@@ -633,6 +633,14 @@ function Consult({ band: b, file, inventory, today }) {
   const [turn, restart] = useState(0),
     [form, edit] = useState({}),
     [plan, update] = useState({});
+  const { state } = React.useContext(Workspace);
+  const [scopeKey] = JSON.parse(file),
+    address = JSON.parse(scopeKey);
+  address[4] = "study";
+  const key = JSON.stringify([JSON.stringify(address), "measurements", b.id]);
+  const observations = files.allowed(state, key)
+    ? files.read(state, key)?.data
+    : null;
   const result = orient(form, b);
   let estimate = null,
     supplyError = "";
@@ -661,6 +669,15 @@ function Consult({ band: b, file, inventory, today }) {
       <Section>
         {b.name} • {b.live} présents • J{age(b) ?? "?"}
       </Section>
+      {observations && (
+        <Note>
+          Mesures du dossier • {observations.strain || "Souche inconnue"} •{" "}
+          {observations.date || "Date inconnue"} • poids (g){" "}
+          {observations.weights || "—"} • eau {observations.litres || "—"} L •
+          température {observations.temperature || "—"} °C • humidité{" "}
+          {observations.humidity || "—"} %
+        </Note>
+      )}
       {Object.values(b.reports ?? {})
         .sort((a, b) => b.date.localeCompare(a.date))
         .slice(0, 7)
@@ -668,6 +685,17 @@ function Consult({ band: b, file, inventory, today }) {
           <Note key={r.date}>
             {r.date} • morts {n(r.deaths)} • sacs {n(r.sacks)} •{" "}
             {r.products?.map((p) => p.name).join(", ")} {r.observations}
+          </Note>
+        ))}
+      {Object.values(b.reports ?? {})
+        .filter((r) => r.products?.length)
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .map((r) => (
+          <Note key={"products" + r.date}>
+            Historique • {r.date} •{" "}
+            {r.products
+              .map((p) => [p.name, n(p.quantity), p.unit].join(" "))
+              .join(", ")}
           </Note>
         ))}
       <Text>{result.message}</Text>

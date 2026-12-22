@@ -12,7 +12,13 @@ const fields = {
   before: "Moyenne précédente (g)",
   litres: "Eau mesurée le jour de pesée (L)",
   soldKg: "Poids vif total vendu (kg)",
-  notes: "Observations de clôture",
+  temperature: "Température mesurée (°C)",
+  humidity: "Humidité relative (%)",
+  incoming: "Transferts entrants cumulés",
+  outgoing: "Transferts sortants cumulés",
+  culled: "Réformes cumulées hors morts",
+  lost: "Disparus cumulés hors morts",
+  notes: "Observations et incidents",
 };
 function sample(text) {
   if (!text?.trim()) return {};
@@ -35,7 +41,62 @@ function sample(text) {
       : null;
   return { mean, count, uniform, cv };
 }
+function reconcile(b, f) {
+  const keys = ["incoming", "outgoing", "culled", "lost"];
+  const entries = keys.map((k) => numeric(f[k], fields[k], true));
+  if (entries.every((v) => v == null)) return null;
+  if (f.noTransfers && entries.slice(0, 3).some((v) => v > 0))
+    throw Error("Retirez la confirmation d’absence de transferts et réformes.");
+  if (entries.includes(null))
+    return {
+      message:
+        "Détail incomplet. Précisez les quatre mouvements, zéro compris.",
+    };
+  const [incoming, outgoing, culled, lost] = entries;
+  const sales = Object.values(b.salesRecords ?? {});
+  if (
+    ![
+      b.received,
+      b.deaths,
+      b.consumed,
+      b.live,
+      ...sales.map((x) => x.quantity),
+    ].every(Number.isSafeInteger)
+  )
+    return { message: "Effectifs non vérifiables." };
+  const sold = sales.reduce((sum, x) => sum + x.quantity, 0);
+  const live =
+    b.received +
+    incoming -
+    b.deaths -
+    b.consumed -
+    sold -
+    outgoing -
+    culled -
+    lost;
+  const gap = live - b.live;
+  return {
+    live,
+    gap,
+    sold,
+    message:
+      "Contrôle indépendant sur ventes datées • " +
+      sold +
+      " vendus • " +
+      live +
+      " présents calculés • écart " +
+      gap +
+      ". Vérifiez les anciennes ventes et les catégories de sorties. Aucun changement au rapport.",
+  };
+}
 function metrics(b, f) {
+  const audit = reconcile(b, f);
+  const temperature = numeric(f.temperature, fields.temperature),
+    humidity = numeric(f.humidity, fields.humidity);
+  if (humidity > 100 || temperature > 100)
+    throw Error("Vérifiez les unités d’ambiance.");
+  if (!f.date && (temperature != null || humidity != null))
+    throw Error("Date de mesure requise.");
   const r = actual(b),
     days = age(b),
     { mean, count, uniform, cv } = sample(f.weights);
@@ -67,7 +128,12 @@ function metrics(b, f) {
     mean && days && (date - start) / 86400000 === days - 1
       ? ratio((mean * b.live) / 1000, area)
       : null;
-  const closed = b.archived && b.live === 0 && days && r.sold > 0;
+  const closed =
+    (!audit || (audit.gap === 0 && audit.sold === r.sold)) &&
+    b.archived &&
+    b.live === 0 &&
+    days &&
+    r.sold > 0;
   const ic = closed ? ratio(r.kg, soldKg) : null;
   const records = Object.values(b.reports ?? {});
   const viability =
@@ -111,6 +177,7 @@ function metrics(b, f) {
     viability,
     index,
     feedCost,
+    audit,
     first: sales[0]?.date,
     last: sales.at(-1)?.date,
   };
@@ -123,6 +190,8 @@ function savePoint(b, f) {
   const point = {
     date: f.date,
     weights: f.weights,
+    temperature: f.temperature ?? "",
+    humidity: f.humidity ?? "",
     litres: f.litres ?? "",
     notes: f.notes ?? "",
   };
@@ -169,9 +238,44 @@ function balance(b, f, format) {
       " % • présents " +
       format(b.live),
   ];
+  const audit = reconcile(b, f);
+  if (audit) lines.push(audit.message);
+  const finance = require("../sales/result.cjs").getResult(b);
+  const capital =
+    b.participants?.length &&
+    b.participants.every((p) => Number.isSafeInteger(p.capital))
+      ? b.participants.reduce((s, p) => s + p.capital, 0)
+      : null;
+  lines.push(
+    "Capital déclaré " +
+      format(capital) +
+      " FCFA • charges confirmées " +
+      format(finance.chargesConfirmees) +
+      " FCFA • postes sans prix " +
+      format(finance.chargesSansPrix),
+  );
+  for (const row of journal(b).filter((x) =>
+    ["vet", "heating"].includes(x.category),
+  )) {
+    lines.push(
+      [
+        row.date,
+        row.label,
+        format(row.quantity),
+        row.unit,
+        format(row.amount) + " FCFA",
+      ]
+        .filter(Boolean)
+        .join(" • "),
+    );
+  }
   for (const [k, label] of Object.entries(targets)) {
     const gap =
-      r[k] != null && f.target && b.archived && !b.live
+      (!audit || (audit.gap === 0 && audit.sold === r.sold)) &&
+      r[k] != null &&
+      f.target &&
+      b.archived &&
+      !b.live
         ? r[k] - f.target[k]
         : null;
     lines.push(
@@ -192,7 +296,7 @@ function balance(b, f, format) {
     lines.push(
       "Complétez les rapports et les prix avant de comparer la marge.",
     );
-  else if (f.target) {
+  else if (f.target && (!audit || (audit.gap === 0 && audit.sold === r.sold))) {
     if (r.kg > f.target.kg)
       lines.push(
         "Pour la prochaine bande, contrôler le gaspillage et comparer les poids à âge égal.",
@@ -220,9 +324,19 @@ function balance(b, f, format) {
         " g/j • eau " +
         format(x.water) +
         " L/kg • " +
+        (x.temperature || "—") +
+        " °C • " +
+        (x.humidity || "—") +
+        " % • " +
         x.notes,
     ),
     f.notes || "",
   ];
 }
-Object.assign(module.exports, { savePoint, timeline, freeze, balance });
+Object.assign(module.exports, {
+  reconcile,
+  savePoint,
+  timeline,
+  freeze,
+  balance,
+});
