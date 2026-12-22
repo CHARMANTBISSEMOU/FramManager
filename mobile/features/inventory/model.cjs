@@ -1,4 +1,5 @@
 'use strict';
+const {revise}=require('./profile.cjs');
 const a=require('../access/model.cjs'), vet=require('./conditionnement.cjs');
 const kinds=Object.freeze({feed:'Magasin',vet:'Pharmacie'});
 const units=Object.freeze({feed:['sac'],vet:['flacon','boîte','sachet','dose','ml','g','unité']});
@@ -109,7 +110,7 @@ function createVetProduct(state,orgId,farmId,input){
    const recordedAt=new Date().toISOString(),author=state.session;
    const prices=values.price?[{id,effectiveDate,...values.price,author,recordedAt}]:[];
    const movements=values.receipt?[...data.movements,{id,itemId:id,date:boughtOn,deltaMilli:values.receipt.milli,reason:'Achat initial',receipt:values.receipt,author,recordedAt}]:data.movements;
-   return {...data,items:[...data.items,{id,name,unit:values.unit,...(values.packaging?{packaging:values.packaging}:{}),archived:false,prices}],movements};
+   return {...data,items:[...data.items,{id,name,...revise({},input,recordedAt),unit:values.unit,...(values.packaging?{packaging:values.packaging}:{}),archived:false,prices}],movements};
   });
  }
 
@@ -125,7 +126,7 @@ function createVetProduct(state,orgId,farmId,input){
   const prices=amount===null?[]:[{id,effectiveDate,amount,packaging,author,recordedAt}];
   const movements=count?[...data.movements,{id,itemId:id,date:boughtOn,deltaMilli:milli,reason:'Achat initial',
    purchase:{count,packaging,amount},author,recordedAt}]:data.movements;
-  return {...data,items:[...data.items,{id,name,unit:packaging.measure,packaging,archived:false,prices}],movements};
+  return {...data,items:[...data.items,{id,name,...revise({},input,recordedAt),unit:packaging.measure,packaging,archived:false,prices}],movements};
  });
 }
 function editVetProduct(state,orgId,farmId,itemId,input){
@@ -150,7 +151,7 @@ function editVetProduct(state,orgId,farmId,itemId,input){
   const prices=changed&&packaging&&prior?.packaging?.type===packaging.type&&prior.packaging.measure===packaging.measure
    ? [...item.prices,{id:identifier(input.id),effectiveDate,amount:prior.amount,packaging,author:state.session,recordedAt:new Date().toISOString()}]
    : item.prices;
-  return {...data,items:data.items.map(x=>x.id===itemId?{...x,name,unit,...(unit!==item.unit?{legacyUnit:item.legacyUnit??item.unit}:{}),...(packaging?{packaging}:{}),prices}:x)};
+  return {...data,items:data.items.map(x=>x.id===itemId?{...x,...revise(item,input,new Date().toISOString()),name,unit,...(unit!==item.unit?{legacyUnit:item.legacyUnit??item.unit}:{}),...(packaging?{packaging}:{}),prices}:x)};
  });
 }
 function applicableVetPrice(item,day){

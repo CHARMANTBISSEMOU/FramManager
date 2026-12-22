@@ -11,12 +11,16 @@ const bulkLabel='En vrac / quantité directe',packLabel='Par contenants';
 
 export default function VetProductFields({value,onChange,editing,legacy,toggleLegacy,profileOnly=false}){
  const field=(key,value)=>onChange(current=>({...current,[key]:value}));
+ const [expanded,expand]=React.useState(false),{categories,fields}=require("./profile.cjs");
  const packed=editing||value.purchaseMode==='package';
  let preview=null,conflict=null;
  if(!editing&&!profileOnly)try{preview=stock.initialVetDetails(value);}catch(e){if(e.message.includes('ne correspond'))conflict=e.message;}
  const receipt=preview?.receipt;
  return <>
   <Field label="Nom du produit" value={value.name} onChangeText={v=>field('name',v)} maxLength={90}/>
+  <Choice label="Catégorie" value={value.category??categories[0]} items={categories} onChange={v=>field("category",v)}/>
+  <Action mode="quiet" label={(expanded?"Masquer":"Afficher")+" les informations vétérinaires (facultatif)"} onPress={()=>expand(!expanded)}/>
+  {expanded&&<><Text style={ui.muted}>Déclaration non vérifiée. Une notice ne remplace pas une prescription.</Text>{Object.entries(fields).map(([k,label])=><Field key={k} label={label} value={value[k]??""} maxLength={600} onChangeText={v=>field(k,v)}/>)}</>}
   {toggleLegacy&&<Action mode="quiet" label={legacy?'Définir un conditionnement':'Garder l’ancienne unité'} onPress={toggleLegacy}/>}
   {!legacy&&<>
    {!editing&&<Choice label="Mode d’achat" value={packed?packLabel:bulkLabel} items={[bulkLabel,packLabel]} onChange={v=>field('purchaseMode',v===packLabel?'package':'bulk')}/>}

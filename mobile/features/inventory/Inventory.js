@@ -26,7 +26,7 @@ export default function Inventory({state,route,go,back,commit}){
  const data=stock.canRead(state,orgId,farmId,kind)?stock.list(state,orgId,farmId,kind):null;
  const current=data?.items.find(i=>i.id===itemId),today=day();
  const [vetForm,setVetForm]=useState(()=>current?{
-  ...vet.blankForm,...current.packaging,name:current.name,
+  ...vet.blankForm,...require('./profile.cjs').profile(current),...current.packaging,name:current.name,
   measure:current.packaging?.measure??(vet.measures.includes(current.unit)?current.unit:'g'),
   capacity:current.packaging?String(current.packaging.capacity):'',
  }:vet.blankForm);
