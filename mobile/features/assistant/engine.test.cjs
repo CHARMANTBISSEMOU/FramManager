@@ -82,3 +82,27 @@ test("mois comparable, sans extrapolation de données trop rares", () => {
   assert.equal(market(bands.slice(1), "2026-02-12").median, null);
   assert.doesNotMatch(html("<img>", ["<script>"]), /<img|<script/);
 });
+test("âge recalculé, inventaire restant et rapport manquant", () => {
+  const { actual, age } = require("./engine.cjs");
+  const b = {
+    arrivalDate: "2026-01-01",
+    archivedAt: "2026-01-02",
+    archived: true,
+    day: 1,
+    live: 0,
+    received: 10,
+    deaths: 0,
+    consumed: 0,
+    costs: 100,
+    sales: 500,
+    reports: {},
+  };
+  assert.equal(age(b), 2);
+  assert.equal(actual(b).mortality, null);
+  assert.equal(actual(b).margin, null);
+  for (const date of ["2026-01-01", "2026-01-02"])
+    b.reports[date] = { date, sacks: 0, deaths: 0, products: [] };
+  assert.equal(actual(b).kg, 0);
+  assert.equal(actual(b).margin, 400);
+  assert.equal(actual({ ...b, live: 1 }).margin, null);
+});

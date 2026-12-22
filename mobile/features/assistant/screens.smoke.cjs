@@ -14,6 +14,8 @@ const storage = {
   setItem: async (k, v) =>
     db.prepare("insert or replace into kv values(?,?)").run(k, v),
 };
+let printed,
+  shared = 0;
 function load(file) {
   const filename = path.resolve(__dirname, file + ".js"),
     local = createRequire(filename);
@@ -23,6 +25,18 @@ function load(file) {
   ).code;
   const mod = {};
   function resolve(id) {
+    if (id === "expo-print")
+      return {
+        printToFileAsync: async ({ html }) => {
+          printed = html;
+          return { uri: "test" };
+        },
+      };
+    if (id === "expo-sharing")
+      return {
+        isAvailableAsync: async () => true,
+        shareAsync: async () => shared++,
+      };
     if (id === "react") return React;
     if (id === "expo-sqlite/kv-store") return storage;
     if (id.endsWith(".cjs")) return local(id);
@@ -57,6 +71,8 @@ const band = {
   costs: 0,
   sales: 0,
   arrivalDate: "2026-01-01",
+  archived: true,
+  archivedAt: "2026-01-03",
 };
 const farm = { id: "f", name: "Essai", preferences: {}, bands: [band] };
 const state = {
@@ -107,6 +123,15 @@ async function run() {
   await fill("Consommation totale (kg)", "3300");
   await fill("Prix par kg (FCFA)", "350");
   assert.match(JSON.stringify(root.toJSON()).replace(/\s/g, ""), /1155000FCFA/);
+  await press("Ajouter un ingrédient");
+  await fill("Masse utilisée (kg)", "20");
+  await fill("Masse achetée (kg)", "40");
+  await fill("Prix du lot acheté (FCFA)", "4500");
+  await press("Utiliser le coût du mélange par kg");
+  assert.equal(control("Field", "Prix par kg (FCFA)").value, "112.500");
+  assert.equal(shared, 0);
+  await press("Partager le PDF • Devis prévisionnel");
+  assert.match(printed, /4500 FCFA/);
   await mount("../inventory/Inventory", "inventory-add");
   assert.equal(control("Choice", "Catégorie").value, "Non classé");
   await press("Afficher les informations vétérinaires (facultatif)");
@@ -126,6 +151,12 @@ async function run() {
     "Observation fictive",
   );
   assert.match(JSON.stringify(root.toJSON()), /Contactez immédiatement/);
+  await press("Partager le PDF • Suivi vétérinaire");
+  assert.equal(shared, 2);
+  assert.match(printed, /Observation fictive/);
+  state.session = "intrus";
+  await mount("../inventory/Inventory", "inventory-list");
+  assert.equal(control("Action", "Vétérinaire IA"), undefined);
   await act(async () => root.unmount());
   db.close();
   console.log("Parcours Ferme et Pharmacie réussis");

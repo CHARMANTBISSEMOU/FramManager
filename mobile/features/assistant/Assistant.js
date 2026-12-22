@@ -8,7 +8,8 @@ const {
   quote,
   actual,
   references,
-  ratio,
+  mix,
+  age,
 } = require("./engine.cjs");
 const {
   questions,
@@ -163,6 +164,12 @@ function Study({ scope }) {
   const change = (value) => {
     if (value.price !== form.price && value.marketSource === form.marketSource)
       value.marketSource = "";
+    if (value.end !== form.end && form.marketSource) {
+      value.price = "";
+      value.marketSource = "";
+    }
+    if (value.rate !== form.rate && value.fromMix === form.fromMix)
+      value.fromMix = false;
     set({ ...data, [slot]: value });
     tell("Modifications à enregistrer.");
   };
@@ -193,6 +200,7 @@ function Study({ scope }) {
           {step === 2 && (
             <Market bands={scope.bands} form={form} change={change} />
           )}
+          {step === 1 && <Recipe form={form} change={change} />}
           {step > 0 && (
             <Button label="Étape précédente" onPress={() => move(step - 1)} />
           )}
@@ -228,6 +236,13 @@ function Study({ scope }) {
               k + " • " + (data[k].label || "Sans titre"),
               data[k].source || "Tarifs à documenter",
               data[k].marketSource || "",
+              ...(data[k].ingredients ?? []).map((x) =>
+                [
+                  x.name || "Ingrédient",
+                  (x.used || "—") + " kg utilisés",
+                  (x.price || "—") + " FCFA / " + (x.pack || "—") + " kg",
+                ].join(" • "),
+              ),
               ...groups.flatMap(([, labels]) =>
                 Object.entries(labels).map(
                   ([key, label]) => label + " • " + (data[k][key] || "—"),
@@ -266,11 +281,11 @@ function History({ band: b, q }) {
     const r = actual(b);
     return (
       <Text>
-        {b.name} • {b.arrivalDate} • J{b.day} •{" "}
+        {b.name} • {b.arrivalDate} • J{age(b) ?? "?"} •{" "}
         {b.archived ? "archivée" : "partielle"}
         {"\n"}
         {r.coverage} rapports • mortalité enregistrée {n(r.mortality)} % •
-        aliment {n(r.kg)} kg{"\n"}
+        aliment {n(r.kg)} kg (hypothèse de 50 kg/sac){"\n"}
         {n(r.sold)} vendus • {n(b.live)} restants • recettes {n(r.revenue)} FCFA
         • marge {n(r.margin)} FCFA{"\n"}
         Écart de marge avec le scénario sélectionné{" "}
@@ -333,7 +348,7 @@ function Vet({ scope }) {
       {scope.bands.map((x) => (
         <Button
           key={x.id}
-          label={x.name + " • J" + x.day}
+          label={x.name + " • J" + (age(x) ?? "?")}
           onPress={() => select(x.id)}
         />
       ))}
@@ -368,7 +383,7 @@ function Consult({ band: b, file }) {
   return (
     <>
       <Section>
-        {b.name} • {b.live} présents • J{b.day}
+        {b.name} • {b.live} présents • J{age(b) ?? "?"}
       </Section>
       {Object.values(b.reports ?? {})
         .sort((a, b) => b.date.localeCompare(a.date))
@@ -546,6 +561,72 @@ function Export({ title, lines }) {
     <>
       <Button label={"Partager le PDF • " + title} onPress={share} />
       {!!message && <Note>{message}</Note>}
+    </>
+  );
+}
+
+function Recipe({ form, change }) {
+  const rows = form.ingredients ?? [];
+  function update(ingredients) {
+    change({
+      ...form,
+      ingredients,
+      rate: form.fromMix ? "" : form.rate,
+      fromMix: false,
+    });
+  }
+  let cost = null,
+    error = "";
+  try {
+    cost = mix(rows);
+  } catch (e) {
+    error = e.message;
+  }
+  return (
+    <>
+      {rows.map((row, i) => (
+        <React.Fragment key={i}>
+          <Section>Ingrédient {i + 1}</Section>
+          <Inputs
+            labels={{
+              name: "Nom et version",
+              used: "Masse utilisée (kg)",
+              pack: "Masse achetée (kg)",
+              price: "Prix du lot acheté (FCFA)",
+            }}
+            form={row}
+            change={(value) =>
+              update(rows.map((x, j) => (j === i ? value : x)))
+            }
+          />
+          <Button
+            label="Retirer cet ingrédient"
+            onPress={() => update(rows.filter((_, j) => j !== i))}
+          />
+        </React.Fragment>
+      ))}
+      <Button
+        label="Ajouter un ingrédient"
+        onPress={() => update([...rows, {}])}
+      />
+      {!!rows.length && (
+        <Note>
+          {error ||
+            (cost === null
+              ? "Complétez les masses et les prix des ingrédients utilisés."
+              : "Coût pour 50 kg • " +
+                n(cost) +
+                " FCFA. Équilibre nutritionnel non évalué.")}
+        </Note>
+      )}
+      {cost != null && (
+        <Button
+          label="Utiliser le coût du mélange par kg"
+          onPress={() =>
+            change({ ...form, rate: (cost / 50).toFixed(3), fromMix: true })
+          }
+        />
+      )}
     </>
   );
 }

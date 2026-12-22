@@ -180,17 +180,45 @@ function quote(form) {
     timeline,
   };
 }
+function age(b, now = new Date()) {
+  const day = b.archived
+    ? b.archivedAt?.slice(0, 10)
+    : new Date(now - now.getTimezoneOffset() * 60000)
+        .toISOString()
+        .slice(0, 10);
+  if (!day) return null;
+  try {
+    const count = (stamp(day) - stamp(b.arrivalDate)) / 86400000 + 1;
+    return count > 0 ? count : null;
+  } catch {
+    return null;
+  }
+}
 function actual(b) {
   const r = getResult(b),
     reports = Object.values(b.reports ?? {});
   const complete =
-    reports.length === b.day && reports.every((x) => x.sacks != null);
+    reports.length === age(b) &&
+    reports.every(
+      (x) =>
+        x.sacks != null &&
+        x.date >= b.arrivalDate &&
+        x.date <= addDays(b.arrivalDate, reports.length - 1),
+    );
   const sold = b.received - b.deaths - b.consumed - b.live;
   return {
     sold,
-    mortality: ratio(b.deaths == null ? null : 100 * b.deaths, b.received),
+    mortality: ratio(
+      !reports.some((x) => x.deaths != null) || b.deaths == null
+        ? null
+        : 100 * b.deaths,
+      b.received,
+    ),
     kg: complete ? reports.reduce((sum, x) => sum + 50 * x.sacks, 0) : null,
-    margin: b.archived && !b.live && !r.chargesSansPrix ? r.resultat : null,
+    margin:
+      complete && b.archived && !b.live && !r.chargesSansPrix
+        ? r.resultat
+        : null,
     revenue: r.recettes,
     coverage: reports.length,
   };
@@ -205,4 +233,5 @@ module.exports = {
   groups,
   quote,
   actual,
+  age,
 };
