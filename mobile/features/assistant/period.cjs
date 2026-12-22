@@ -34,7 +34,18 @@ function market(bands, end) {
             2,
         )
       : null;
-  return { count, years, median };
+  if (median == null) return { count, years, median };
+  const sold = observations.map((x) => x.heads).sort((a, b) => a - b);
+  return {
+    count,
+    years,
+    median,
+    low: Math.floor(prices[0]),
+    high: Math.ceil(prices.at(-1)),
+    volume: Math.round(
+      (sold[Math.floor((count - 1) / 2)] + sold[Math.floor(count / 2)]) / 2,
+    ),
+  };
 }
 function html(title, lines) {
   const escape = (s) =>

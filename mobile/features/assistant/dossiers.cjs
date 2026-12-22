@@ -15,6 +15,13 @@ function address(key) {
     throw Error("Adresse invalide");
   if (parts === top && mode === "study")
     return { owner, org, farm, kind: "study" };
+  if (
+    parts.length === 3 &&
+    mode === "study" &&
+    parts[1] === "dialogue" &&
+    (parts[2] === null || typeof parts[2] === "string")
+  )
+    return { owner, org, farm, kind: "dialogue", band: parts[2] };
   if (parts.length === 2 && mode === "vet")
     return { owner, org, farm, kind: "vet", band: parts[1] };
   if (parts.length === 3 && mode === "study" && parts[1] === "measurements")
@@ -38,6 +45,7 @@ function allowed(state, key) {
     return (
       !!scope &&
       (kind === "study" ||
+        (kind === "dialogue" && band === null) ||
         (typeof band === "string" && scope.bands.some((b) => b.id === band)))
     );
   } catch {
@@ -57,6 +65,25 @@ function read(s, key) {
 function valid(key, data) {
   if (!data || typeof data !== "object" || Array.isArray(data)) return false;
   const { kind } = address(key);
+  if (kind === "dialogue")
+    return (
+      Array.isArray(data.messages) &&
+      data.messages.every(
+        (m) =>
+          typeof m?.question === "string" &&
+          m.question.length <= 500 &&
+          Array.isArray(m.facts) &&
+          Array.isArray(m.refs) &&
+          m.refs.every((r) =>
+            require("./knowledge.cjs").cards.some(
+              (c) =>
+                c.id === r.id &&
+                c.summary === r.claim &&
+                c.revision === r.revision,
+            ),
+          ),
+      )
+    );
   if (kind === "vet")
     return (
       Array.isArray(data.plans) &&

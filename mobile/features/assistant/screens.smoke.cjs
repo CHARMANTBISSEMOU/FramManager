@@ -42,6 +42,8 @@ function load(file) {
     if (id === "react") return React;
     if (id === "expo-sqlite/kv-store") return storage;
     if (id.endsWith(".cjs")) return local(id);
+    if (["./Conversation", "./Guide", "./Evolution", "./Clinic"].includes(id))
+      return load(id.slice(2));
     if (id.endsWith("/Assistant")) return load("Assistant");
     if (id.endsWith("/VetProductFields"))
       return load("../inventory/VetProductFields");
@@ -122,10 +124,26 @@ const fill = (label, value) =>
 async function run() {
   await mount("../access/AccessScreens", "farm");
   await press("Assistant expert avicole");
+  await press("Discuter de Lot fictif");
+  await fill(
+    "Votre message",
+    "Pourquoi la croissance est-elle lente pour une souche Hubbard ?",
+  );
+  await press("Envoyer et enregistrer hors ligne");
+  assert.match(JSON.stringify(root.toJSON()), /Hubbard Premium/);
+  await press("Projet sans bande");
+  assert.doesNotMatch(JSON.stringify(root.toJSON()), /Hubbard Premium/);
+  await press("Discuter de Lot fictif");
+  assert.match(JSON.stringify(root.toJSON()), /Hubbard Premium/);
   await press("Mesures et bilan • Lot fictif");
   await fill("Souche", "Exemple");
   await press("Enregistrer les mesures");
   await press("Fermer les mesures • Lot fictif");
+  await press("Préparer le projet pas à pas");
+  await press("Hubbard Premium");
+  await press("Continuer le guide");
+  await press("Passer cette question");
+  await press("Fermer le guide du projet");
   await press("Scénario B");
   await press("Calculer l’effectif selon mon budget");
   const { labels, phaseLabels } = require("./sizing.cjs");
@@ -195,6 +213,18 @@ async function run() {
   const compact = () => JSON.stringify(root.toJSON()).replace(/\s/g, "");
   assert.match(compact(), /marge53000FCFA/);
   assert.match(compact(), /2026-02-20•solde187000FCFA/);
+  await press("Retirer cette tranche");
+  await press("Ajouter un lot de vente");
+  await fill("Date de vente (AAAA-MM-JJ)", "2026-02-10");
+  await fill("Têtes du lot", "76");
+  await fill("Poids moyen du lot (kg)", "2");
+  await fill("FCFA par tête du lot", "2000");
+  await fill("Délai du lot (jours)", "10");
+  assert.match(compact(), /marge53000FCFA/);
+  await press("Retirer le lot 1");
+  await press("Fractionner les encaissements");
+  await fill("Date de tranche (AAAA-MM-JJ)", "2026-02-10");
+  await fill("Montant de tranche (FCFA)", "50000");
   await press("Étape précédente");
   await press("Étape précédente");
   await press("Scénario A");

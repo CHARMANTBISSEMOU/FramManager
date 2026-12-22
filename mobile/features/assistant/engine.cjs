@@ -132,10 +132,15 @@ function quote(form) {
     !plan && form.blend ? require("./formula.cjs").manual(form) : null;
   if (blend) form = { ...form, feed: blend.feed };
   if (plan) form = plan.values;
+  const project = require("./project.cjs");
+  const lots = project.batches(form);
+  const extra = project.extras(form.project);
+  if (lots) form = { ...form, sold: String(lots.heads) };
   const missing = [],
     v = {};
   for (const [, fields] of groups)
     for (const [key, label] of Object.entries(fields)) {
+      if (lots && ["price", "delay", "weight"].includes(key)) continue;
       if ((plan || blend) && key === "rate") continue;
       const date = ["start", "end"].includes(key);
       const x = date
@@ -147,6 +152,11 @@ function quote(form) {
         throw Error("Valeur nulle • " + label);
       v[key] = x;
     }
+  if (!plan && form.project?.include) {
+    if (v.other != null) v.other += extra.total;
+    if (v.out != null) v.out += extra.total;
+  }
+  if (lots) v.delay = 0;
   const {
     start,
     end,
@@ -173,8 +183,9 @@ function quote(form) {
         ? Math.round(feed * rate)
         : null;
   const cost = food != null && other != null ? food + other : null;
-  const revenue =
-    sold == null || price == null
+  const revenue = lots
+    ? lots.revenue
+    : sold == null || price == null
       ? null
       : form.byKg
         ? weight == null
@@ -188,15 +199,14 @@ function quote(form) {
             )
         : sold * price;
   const margin = cost != null && revenue != null ? revenue - cost : null;
-  const kg = sold != null && weight ? sold * weight : null;
+  const kg = lots ? lots.kg : sold != null && weight ? sold * weight : null;
   if ([food, cost, revenue].some((x) => x != null && !Number.isSafeInteger(x)))
     throw Error("Montant trop élevé.");
   let timeline = null;
   if (start && end && [capital, out, delay, revenue].every((x) => x != null)) {
-    const events = require("./finance.cjs").split(
-      { ...v, revenue },
-      form.installments,
-    );
+    const events = lots
+      ? project.settle(lots, form, out)
+      : require("./finance.cjs").split({ ...v, revenue }, form.installments);
     const reserve = plan
       ? numeric(form.plan.reserve, "réserve", true)
       : (numeric(form.reserve, "réserve", true) ?? 0);
@@ -206,11 +216,17 @@ function quote(form) {
       reserve,
       withReserve: Math.max(0, reserve - flow.minimum.balance),
       baseline: Math.max(0, out - capital),
-      remainder: events.at(-1)[1],
+      remainder: lots
+        ? lots.rows.reduce((s, x) => s + x.balance, 0)
+        : events.at(-1)[1],
       settlement: events.at(-1)[0],
     };
   }
   return {
+    lots,
+    extra,
+    sold,
+    initial,
     plan: plan?.row,
     blend,
     missing,
@@ -223,8 +239,8 @@ function quote(form) {
     kg,
     ic: ratio(feed, kg),
     perKg: ratio(food, kg),
-    byKg: !!form.byKg,
-    floor: ratio(cost, form.byKg ? kg : sold),
+    byKg: lots ? false : !!form.byKg,
+    floor: ratio(cost, !lots && form.byKg ? kg : sold),
     salesMargin: ratio(margin == null ? null : margin * 100, revenue),
     roi: ratio(margin == null ? null : margin * 100, cost),
     timeline,

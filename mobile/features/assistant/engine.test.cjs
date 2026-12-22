@@ -78,6 +78,9 @@ test("mois comparable, sans extrapolation de données trop rares", () => {
     count: 3,
     years: 2,
     median: 3400,
+    low: 3000,
+    high: 3600,
+    volume: 10,
   });
   assert.equal(market(bands.slice(1), "2026-02-12").median, null);
   assert.doesNotMatch(html("<img>", ["<script>"]), /<img|<script/);

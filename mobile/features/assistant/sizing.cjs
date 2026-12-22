@@ -38,6 +38,8 @@ function sizing(input) {
       ["area", "density", "weight", "loss"].includes(k),
       ["area", "density", "orders", "capacity"].includes(k),
     );
+  if (input.project?.include)
+    v.fixed += require("./project.cjs").extras(input.project).total;
   for (const charge of input.charges ?? []) {
     const qty = value(charge.qty, "Quantité de charge", true);
     const unitPrice = value(charge.price, "Prix de charge");
@@ -81,6 +83,7 @@ function sizing(input) {
       row[k] = value(p[k], row.name + " • " + label, k === "pack");
     if (!row.pack || !row.grams)
       throw Error(row.name + " • masses strictement positives requises.");
+    row.stock = p.stock ? value(p.stock, "stock initial", true) : 0;
     return row;
   });
   function estimate(count) {
@@ -90,7 +93,7 @@ function sizing(input) {
       buy = 0;
     const detail = phases.map((p) => {
       const used = count * p.grams,
-        bags = Math.ceil(used / p.pack);
+        bags = Math.ceil(Math.max(0, used - p.stock) / p.pack);
       grams += used;
       const paid = bags * p.amount;
       if (
@@ -112,7 +115,7 @@ function sizing(input) {
         paid,
         expense,
         kg: used / 1000,
-        left: (bags * p.pack - used) / 1000,
+        left: (p.stock + bags * p.pack - used) / 1000,
       };
     });
     const purchases = input.recipe
@@ -171,7 +174,7 @@ function resolvePlan(form) {
       form.plan.recipe.end !== (form.end || ""))
   )
     throw Error("Période modifiée. Resélectionnez la formule.");
-  const result = sizing(form.plan);
+  const result = sizing({ ...form.plan, project: form.project });
   const count = value(
     form.plan.selected ?? String(result.max),
     "Effectif retenu",

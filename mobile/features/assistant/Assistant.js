@@ -1,6 +1,8 @@
 import React, { useState } from "react";
 import { View } from "react-native";
 const files = require("./dossiers.cjs");
+import { Guide, Lots } from "./Guide";
+import Conversation from "./Conversation";
 const Workspace = React.createContext(null);
 import { Text } from "../layout/AppText";
 import { Action, Section, Field, ui } from "../access/chrome";
@@ -67,9 +69,7 @@ function Entry({ state, orgId, farmId, vet = false }) {
       />
       {open && (
         <>
-          <Note>
-            Mode local • IA distante désactivée • données sur cet appareil
-          </Note>
+          <Note>Mode local par défaut • dossiers sur cet appareil</Note>
           {vet ? (
             <Vet key={c.key} scope={c} />
           ) : (
@@ -103,6 +103,7 @@ function useFile(key, initial, onDelete) {
           : "Enregistré sur cet appareil.",
       );
       ask(false);
+      return true;
     } catch {
       tell("Échec de l’enregistrement ou accès retiré.");
     } finally {
@@ -182,6 +183,26 @@ function evaluate(form) {
 function summary(q) {
   if (q.error) return q.error;
   return [
+    ...(q.lots?.rows ?? []).map(
+      (x) =>
+        x.date +
+        " • " +
+        (x.channel || "Vente") +
+        " • " +
+        x.heads +
+        " têtes × " +
+        x.weight +
+        " kg • " +
+        x.price +
+        " FCFA/" +
+        (x.byKg ? "kg" : "tête") +
+        " • " +
+        n(x.revenue) +
+        " FCFA • échéance " +
+        x.due +
+        " • reliquat " +
+        n(x.balance),
+    ),
     ...purchaseLines(q.plan ?? q.blend),
     ...(q.plan
       ? [
@@ -265,6 +286,12 @@ const planGroups = [
   { price: groups[2][1].price, delay: groups[2][1].delay },
 ];
 function inputLabels(form, step) {
+  if (form.lots?.length && step === 0 && !form.plan)
+    return { ...planGroups[0], initial: groups[0][1].initial };
+  if (form.lots?.length && step === 2)
+    return form.plan
+      ? {}
+      : { capital: groups[2][1].capital, out: groups[2][1].out };
   if (step === 1 && !form.plan && form.blend)
     return { other: groups[1][1].other };
   const labels = form.plan ? planGroups[step] : groups[step][1];
@@ -281,6 +308,11 @@ function Study({ scope }) {
   const [slot, choose] = useState("A"),
     [step, move] = useState(0),
     [ask, type] = useState("");
+  const scenarios = ["A", "B", "C"].map((k) => ({
+    slot: k,
+    ...evaluate(data[k]),
+  }));
+  const comparison = require("./dialogue.cjs").compare(scenarios);
   const form = data[slot],
     q = evaluate(form);
   const change = (value) => {
@@ -297,7 +329,20 @@ function Study({ scope }) {
   };
   return (
     <>
+      <Conversation
+        {...{ scope, slot, scenarios, useFile }}
+        goTo={(section) =>
+          move(
+            section === "Aliment"
+              ? 1
+              : ["Marché", "Échéances"].includes(section)
+                ? 2
+                : 0,
+          )
+        }
+      />
       <Section>Étude et devis • {slot}</Section>
+      {ready && <Guide key={slot} {...{ form, change, move }} />}
       <Note>
         Hypothèses saisies en FCFA. Laissez vide si inconnu. Les dates
         délimitent le cycle, sans correction saisonnière.
@@ -351,6 +396,7 @@ function Study({ scope }) {
           )}
           {form.plan && (
             <Sizing
+              project={form.project}
               tariffs={step === 1 ? scope.tariffs(form.start) : []}
               start={form.start}
               end={form.end}
@@ -359,7 +405,8 @@ function Study({ scope }) {
               update={(plan) => change({ ...form, plan })}
             />
           )}
-          {step === 2 && (
+          {step === 2 && <Lots {...{ form, change }} />}
+          {step === 2 && !form.lots?.length && (
             <Button
               label={form.byKg ? "Vendre par tête" : "Vendre au kg vif"}
               onPress={() =>
@@ -372,7 +419,7 @@ function Study({ scope }) {
               }
             />
           )}
-          {step === 2 && !form.byKg && (
+          {step === 2 && !form.lots?.length && !form.byKg && (
             <Market bands={scope.bands} form={form} change={change} />
           )}
           {step === 2 && <Payments form={form} change={change} />}
@@ -393,7 +440,8 @@ function Study({ scope }) {
       )}
       <Note>{status}</Note>
       {privacy}
-      <Section>Comparaison • calcul local v2</Section>
+      <Section>Comparaison • calcul local v3</Section>
+      <Text>{comparison}</Text>
       {["A", "B", "C"]
         .filter((k) => k === slot || Object.keys(data[k]).length)
         .map((k) => (
@@ -412,13 +460,18 @@ function Study({ scope }) {
         <Export
           title="Devis prévisionnel"
           lines={[
-            "Simulation locale v2 • hypothèses à confirmer • FCFA",
+            "Simulation locale v3 • hypothèses à confirmer • FCFA",
+            comparison,
             ...["A", "B", "C"]
               .filter((k) => k === slot || Object.keys(data[k]).length)
               .flatMap((k) => [
                 k + " • " + (data[k].label || "Sans titre"),
                 data[k].source || "Tarifs à documenter",
                 data[k].marketSource || "",
+                ...require("./project.cjs").lines(data[k].project),
+                data[k].project?.include
+                  ? "Chauffage et santé du guide ajoutés"
+                  : "Postes du guide non ajoutés",
                 ...planLines(data[k].plan),
                 ...formulaLines(data[k].plan ?? data[k].blend),
                 ...(data[k].installments ?? []).map(
@@ -456,12 +509,7 @@ function Study({ scope }) {
         />
       )}
       <Section>Avant, pendant ou après la bande</Section>
-      <Field
-        label="Question libre"
-        value={ask}
-        onChangeText={type}
-        maxLength={300}
-      />
+      <Note>Raccourcis de calcul pour le scénario sélectionné</Note>
       {[
         "Combien de poussins ?",
         "Quel budget ?",
@@ -781,6 +829,13 @@ function Market({ bands, form, change }) {
           : "Médiane des prix nets moyens par bande, sans correction de poids, inflation ou fêtes. Ce prix reste incertain."}
       </Note>
       {data.median != null && (
+        <Text>
+          Intervalle observé de {n(data.low)} à {n(data.high)} FCFA par tête.
+          Volume médian écoulé par bande ce mois-là • {n(data.volume)} têtes.
+          Les ventes passées ne mesurent pas la demande non satisfaite.
+        </Text>
+      )}
+      {data.median != null && (
         <Button
           label={"Utiliser " + n(data.median) + " FCFA par tête"}
           onPress={() =>
@@ -921,11 +976,13 @@ function planLines(plan) {
         (x.amount || "—") +
         " FCFA / " +
         (x.pack || "—") +
+        " kg • stock initial " +
+        (x.stock || "non déduit") +
         " kg",
     ),
   ];
 }
-function Sizing({ plan, update, step, tariffs, start, end }) {
+function Sizing({ project, plan, update, step, tariffs, start, end }) {
   let result, error;
   try {
     if (
@@ -933,7 +990,7 @@ function Sizing({ plan, update, step, tariffs, start, end }) {
       (plan.recipe.date !== start || plan.recipe.end !== (end || ""))
     )
       throw Error("Resélectionnez la formule après modification des dates.");
-    result = sizing(plan);
+    result = sizing({ ...plan, project });
   } catch (e) {
     error = e.message;
   }
@@ -999,7 +1056,7 @@ function Sizing({ plan, update, step, tariffs, start, end }) {
           <Note>
             Ajoutez chaque phase une fois. Les quantités incluent les pertes
             prévues et les sacs sont achetés entiers avant la vente. Aucun stock
-            initial déduit.
+            initial déduit si la case reste vide.
           </Note>
           {plan.phases.map((row, i) => (
             <React.Fragment key={i}>
@@ -1050,6 +1107,7 @@ function Sizing({ plan, update, step, tariffs, start, end }) {
                 labels={{
                   name: "Formule, période et source du prix",
                   ...phaseLabels,
+                  stock: "Stock initial de cette phase (kg, facultatif)",
                 }}
                 form={row}
                 change={(value) =>
