@@ -2,10 +2,11 @@
 const http=require('node:http'), fs=require('node:fs/promises'), fsSync=require('node:fs'), path=require('node:path');
 const {Readable}=require('node:stream');
 const {aiHasBody}=require('./ai-routes.cjs');
+const {routeControl}=require('./control-pilot.cjs');
 const {needsAdminBody}=require('./private-operations.cjs');
 const {createAdminHandler}=require('./server.cjs');
 const {createFirebaseAdapter}=require('./firebase-adapter.cjs');
-const staticFiles=new Map([['/ai-keys.js',['ai-keys.js','text/javascript']],['/activity-chart.js',['activity-chart.js','text/javascript']],['/admin/activity-chart.js',['activity-chart.js','text/javascript']],['/activity-chart.css',['activity-chart.css','text/css']],['/admin/activity-chart.css',['activity-chart.css','text/css']],['/private-admin.js',['private-admin.js','text/javascript']],['/',['index.html','text/html']],['/admin/',['index.html','text/html']],['/admin.js',['admin.js','text/javascript']],['/admin/admin.js',['admin.js','text/javascript']],['/admin.css',['admin.css','text/css']],['/admin/admin.css',['admin.css','text/css']]]);
+const staticFiles=new Map([['/control.js',['control.js','text/javascript']],['/ai-keys.js',['ai-keys.js','text/javascript']],['/activity-chart.js',['activity-chart.js','text/javascript']],['/admin/activity-chart.js',['activity-chart.js','text/javascript']],['/activity-chart.css',['activity-chart.css','text/css']],['/admin/activity-chart.css',['activity-chart.css','text/css']],['/private-admin.js',['private-admin.js','text/javascript']],['/',['index.html','text/html']],['/admin/',['index.html','text/html']],['/admin.js',['admin.js','text/javascript']],['/admin/admin.js',['admin.js','text/javascript']],['/admin.css',['admin.css','text/css']],['/admin/admin.css',['admin.css','text/css']]]);
 const security={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"};
 const publicBundle=path.join(__dirname,'public','admin-login.bundle.js');
 const loginSecurity={...security,'Content-Security-Policy':security['Content-Security-Policy'].replace("connect-src 'self'","connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com")};
@@ -35,7 +36,7 @@ function startServer({adminApi,adminLogin,notificationApi=adminApi?.notification
     res.writeHead(r.status,responseHeaders);res.end(Buffer.from(await r.arrayBuffer()));return;
    }
    if(url.pathname.startsWith('/api/admin/')){
-    const hasBody=req.method==='POST'&&(needsAdminBody(url.pathname)||aiHasBody(url.pathname,req.method));
+    const hasBody=req.method==='POST'&&(routeControl(url.pathname)?.method==='POST'||needsAdminBody(url.pathname)||aiHasBody(url.pathname,req.method)||url.pathname==='/api/admin/reviews/settings');
     const request=new Request('http://localhost'+url.pathname+url.search,{
      method:req.method,headers:req.headers,...(hasBody?{body:Readable.toWeb(req),duplex:'half'}:{})
     });
@@ -66,7 +67,8 @@ function adapterFromEnv(env){
  const auditStore=ticketStore?{list:ticketStore.listAudit}:undefined;
  const diagnostics=env.FRAM_ADMIN_DIAGNOSTICS==='on'?require('./support-diagnostics.cjs').createDiagnosticsReport(db):undefined;
  const aiKeys=env.FRAM_ADMIN_AI_KEYS==='on'?require('./ai-runtime.cjs').configuredAi({env,db,credential}).keys:undefined;
- const handle=createFirebaseAdapter({auth,db,aiKeys,sessionOrigin:env.FRAM_ADMIN_SESSION_ORIGIN,ticketStore,auditStore,diagnostics});
+ const reviewService=env.FRAM_ADMIN_PERIODIC_REVIEW==='on'?require('./interval-review.cjs').createIntervalReview({store:require('./interval-review.cjs').firestoreReviewStore(db)}):undefined;
+ const handle=createFirebaseAdapter({auth,db,aiKeys,reviewService,sessionOrigin:env.FRAM_ADMIN_SESSION_ORIGIN,ticketStore,auditStore,diagnostics});
  if(push)handle.notificationApi=push.handle;
  return handle;
 }

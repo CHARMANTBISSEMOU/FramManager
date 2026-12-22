@@ -34,6 +34,52 @@ service cloud.firestore {
       }
     }
     // Support séparé des sauvegardes : auteur vérifié uniquement, serveur pour le support.
+    // Native admin pilot: strict, fresh TOTP, verified identity and live grant.
+    function nativeGrant() {
+      return get(/databases/$(database)/documents/frammanagerAdminGrants/$(request.auth.uid)).data;
+    }
+    function nativeAdmin(scope) {
+      return supportIdentity()
+        && request.auth.token.frammanagerGlobalAdmin == true
+        && request.auth.token.firebase.sign_in_second_factor == 'totp'
+        && request.auth.token.auth_time is int
+        && request.auth.token.auth_time <= request.time.toMillis() / 1000
+        && request.auth.token.auth_time >= request.time.toMillis() / 1000 - 300
+        && nativeGrant().uid == request.auth.uid
+        && nativeGrant().active == true && nativeGrant().role == 'super-admin'
+        && nativeGrant().expiresAt > request.time
+        && 'tickets' in nativeGrant().capabilities
+        && scope in nativeGrant().capabilities;
+    }
+    match /frammanagerAdminGrants/{uid} {
+      allow get: if nativeAdmin('tickets') && request.auth.uid == uid;
+    }
+    // Native review: projections never writable by clients; own preference request only.
+    match /frammanagerNativeReviewProjection/{id} {
+      allow get: if id in ['settings','latest'] && nativeAdmin('reviews');
+    }
+    match /frammanagerNativeReviewRequests/{uid} {
+      allow get: if uid == request.auth.uid && nativeAdmin('reviews');
+      allow create, update: if uid == request.auth.uid && nativeAdmin('reviews.write')
+        && nativeAdmin('reviews')
+        && request.resource.data.keys().hasOnly(['intervalHours','requestedAt'])
+        && request.resource.data.keys().hasAll(['intervalHours','requestedAt'])
+        && request.resource.data.intervalHours is int
+        && request.resource.data.intervalHours >= 1 && request.resource.data.intervalHours <= 168
+        && request.resource.data.requestedAt == request.time;
+    }
+    match /frammanagerSupportAudit/{auditId} {
+      allow create: if nativeAdmin('tickets.reply')
+        && request.resource.data.keys().hasOnly(['actorUid','ticketId','messageId','action','createdAt'])
+        && request.resource.data.actorUid == request.auth.uid
+        && supportId(request.resource.data.ticketId) && supportId(request.resource.data.messageId)
+        && auditId == request.resource.data.ticketId + request.resource.data.messageId
+        && request.resource.data.action == 'reply'
+        && request.resource.data.createdAt == request.time
+        && !exists(/databases/$(database)/documents/frammanagerSupportTickets/$(request.resource.data.ticketId)/messages/$(request.resource.data.messageId))
+        && getAfter(/databases/$(database)/documents/frammanagerSupportTickets/$(request.resource.data.ticketId)/messages/$(request.resource.data.messageId)).data.author == 'support'
+        && getAfter(/databases/$(database)/documents/frammanagerSupportTickets/$(request.resource.data.ticketId)/messages/$(request.resource.data.messageId)).data.createdAt == request.time;
+    }
     function supportIdentity() {
       return request.auth != null && request.auth.token.email_verified == true;
     }
@@ -82,12 +128,13 @@ service cloud.firestore {
           && supportContext(d) && supportRate(ticketId,ticketId)
           && getAfter(/databases/$(database)/documents/frammanagerSupportTickets/$(ticketId)/messages/$(ticketId)).data.createdAt == request.time;
       }
-      allow get: if ownTicket(resource.data);
-      allow list: if request.query.limit != null && request.query.limit <= 100 && ownTicket(resource.data);
+      allow get: if ownTicket(resource.data) || nativeAdmin('tickets');
+      allow list: if request.query.limit != null && request.query.limit <= 100 && (ownTicket(resource.data) || nativeAdmin('tickets'));
       allow create: if validateTicket(request.resource.data);
       match /messages/{messageId} {
-        allow get: if ownTicket(get(ticketPath()).data);
-        allow list: if request.query.limit != null && request.query.limit <= 100 && ownTicket(get(ticketPath()).data);
+        function auditPath() { let id = ticketId + messageId; return /databases/$(database)/documents/frammanagerSupportAudit/$(id); }
+        allow get: if ownTicket(get(ticketPath()).data) || nativeAdmin('tickets');
+        allow list: if request.query.limit != null && request.query.limit <= 100 && (ownTicket(get(ticketPath()).data) || nativeAdmin('tickets'));
         allow create: if supportId(messageId) && ownTicket(getAfter(ticketPath()).data)
           && getAfter(ticketPath()).data.status == 'open'
           && request.resource.data.keys().hasOnly(['author','text','createdAt'])
@@ -95,7 +142,77 @@ service cloud.firestore {
           && request.resource.data.createdAt == request.time
           && request.resource.data.text is string && request.resource.data.text.size() >= 1
           && request.resource.data.text.size() <= 2000 && supportRate(ticketId,messageId);
+        allow create: if supportId(messageId) && nativeAdmin('tickets.reply')
+          && get(ticketPath()).data.status == 'open'
+          && request.resource.data.keys().hasOnly(['author','text','createdAt'])
+          && request.resource.data.author == 'support'
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.text is string && request.resource.data.text.size() >= 1
+          && request.resource.data.text.size() <= 2000
+          && !exists(auditPath())
+          && getAfter(auditPath()).data.actorUid == request.auth.uid
+          && getAfter(auditPath()).data.createdAt == request.time;
+
       }
+    }
+    // Insert inside match /databases/{database}/documents, before the default deny.
+    function syncDiagnosticOwner(uid) {
+      return request.auth != null && request.auth.uid == uid
+        && request.auth.token.email_verified == true;
+    }
+    function syncDiagnosticId(id) {
+      return id is string && id.matches('^[a-f0-9]{32}$');
+    }
+    match /frammanagerSyncDiagnosticConsent/{uid} {
+      allow get: if syncDiagnosticOwner(uid);
+      allow create, update: if syncDiagnosticOwner(uid)
+        && request.resource.data.keys().hasOnly(['enabled','updatedAt'])
+        && request.resource.data.enabled is bool
+        && request.resource.data.updatedAt == request.time;
+    }
+    match /frammanagerSyncDiagnosticRate/{uid} {
+      function validSyncRate() {
+        let d = request.resource.data;
+        let p = /databases/$(database)/documents/frammanagerSyncDiagnosticOwners/$(uid)/syncDiagnosticEvents/$(d.eventId);
+        return syncDiagnosticOwner(uid) && d.keys().hasOnly(['eventId','sentAt'])
+          && syncDiagnosticId(d.eventId) && d.sentAt == request.time
+          && !exists(p) && getAfter(p).data.createdAt == request.time;
+      }
+      allow create: if validSyncRate();
+      allow update: if validSyncRate() && resource.data.sentAt + duration.value(60,'s') <= request.time;
+    }
+    match /frammanagerSyncDiagnosticOwners/{uid}/syncDiagnosticEvents/{eventId} {
+      function validSyncEvent() {
+        let d = request.resource.data;
+        let c = /databases/$(database)/documents/frammanagerSyncDiagnosticConsent/$(uid);
+        let r = /databases/$(database)/documents/frammanagerSyncDiagnosticRate/$(uid);
+        return syncDiagnosticOwner(uid) && syncDiagnosticId(eventId)
+          && get(c).data.enabled == true && getAfter(c).data.enabled == true
+          && getAfter(r).data.sentAt == request.time && getAfter(r).data.eventId == eventId
+          && d.keys().hasOnly(['event','surface','release','createdAt'])
+          && d.event in ['sync-verification-failed','sync-conflict','storage-write-failed']
+          && d.surface == 'mobile' && d.release == 'unknown' && d.createdAt == request.time;
+      }
+      allow get: if syncDiagnosticOwner(uid);
+      allow create: if validSyncEvent();
+      // No client can list other accounts or update a previously sent event.
+      // A trusted aggregate service may read collectionGroup('syncDiagnosticEvents').
+    }
+    // Direct dashboard read only with the same recent MFA and independent
+    // diagnostic capability. Never a general admin bypass for backupVaults.
+    function syncDiagnosticAdmin() {
+      let g = get(/databases/$(database)/documents/frammanagerAdminGrants/$(request.auth.uid)).data;
+      return request.auth != null && request.auth.token.email_verified == true
+        && request.auth.token.frammanagerGlobalAdmin == true
+        && request.auth.token.firebase.sign_in_second_factor == 'totp'
+        && request.auth.token.auth_time is int
+        && request.auth.token.auth_time <= request.time.toMillis() / 1000
+        && request.auth.token.auth_time >= request.time.toMillis() / 1000 - 300
+        && g.uid == request.auth.uid && g.active == true && g.role == 'super-admin'
+        && g.expiresAt > request.time && 'diagnostics' in g.capabilities;
+    }
+    match /{path=**}/syncDiagnosticEvents/{eventId} {
+      allow list: if syncDiagnosticAdmin() && request.query.limit != null && request.query.limit <= 100;
     }
     match /{document=**} { allow read, write: if false; }
   }

@@ -1,6 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {Alert,View} from 'react-native';
 import {Text} from '../layout/AppText';
+import {cloudServices} from './services';
 import {Action,Section,Tile,Toggle,colors,ui} from '../access/chrome';
 const {backupMeta,mutationOf,pristine,restoreOnEmpty}=require('./model.cjs');
 
@@ -8,6 +9,9 @@ export default function CloudBackupPanel({auth,backup,sync,state,commit,onSignOu
  const user=auth.getCurrentUser();
  const [remote,setRemote]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [notice,setNotice]=useState(''),[available,setAvailable]=useState(false);
+ const delivery=cloudServices?.diagnosticDelivery;
+ const [diagnosticState,setDiagnosticState]=useState(()=>delivery?.snapshot());
+ useEffect(()=>delivery?.subscribe(()=>setDiagnosticState(delivery.snapshot())),[delivery]);
  const lock=useRef(false),live=useRef(true),latest=useRef(state);
  latest.current=state;
  useEffect(()=>{
@@ -24,16 +28,29 @@ export default function CloudBackupPanel({auth,backup,sync,state,commit,onSignOu
  }
  if(!user)return null;
  const setStatus=value=>update(()=>{setRemote(value);setAvailable(true);});
- const status=()=>run(async()=>setStatus(await backup.status()));
+ const status=()=>run(async()=>{
+  setStatus(null);
+  if(pristine(latest.current)||!latest.current.localProfile){setStatus(await backup.status());return;}
+  const checked=await sync.verify({getState:()=>latest.current,commit,expectedUid:user.uid,reconcile:true});
+  if(checked.matched){
+   setStatus(checked.meta);update(()=>setNotice('Copie Firebase complète et identique aux données métier de cet appareil.'));
+  }else{
+   setStatus(await backup.status());
+   if(checked.reason==='missing')throw Error('Aucune copie en ligne. Vous pouvez lancer une sauvegarde.');
+   throw Error('Les données de cet appareil diffèrent de la copie en ligne. Aucune donnée n’a été remplacée. Vérifiez le compte et conservez vos données locales.');
+  }
+ });
  const save=()=>{
   if(!live.current)return;
   return run(async()=>{
+   setRemote(null);setAvailable(false);
+   const started=mutationOf(latest.current);
    const written=await sync.flush({getState:()=>latest.current,commit,expectedUid:user.uid});
-   setStatus(written);update(()=>setNotice('Sauvegarde en ligne vérifiée.'));
+   setStatus(written);update(()=>setNotice(mutationOf(latest.current)===started?'Sauvegarde complète, relue et vérifiée sur Firebase.':'Copie précédente vérifiée sur Firebase ; des modifications plus récentes peuvent rester à sauvegarder.'));
   });
  };
  const restore=()=>run(async()=>{
-  const copy=await backup.read();
+  const copy=await backup.read(user.uid);
   if(!copy)throw Error('Ce compte n’a pas encore de sauvegarde.');
   await new Promise((resolve,reject)=>{
    if(!live.current){resolve();return;}
@@ -65,6 +82,13 @@ export default function CloudBackupPanel({auth,backup,sync,state,commit,onSignOu
     detail="Quand ce compte est connecté et qu’Internet est disponible."
     value={state.cloudBackupPreference?.uid===user.uid&&state.cloudBackupPreference?.enabled===true}
     onChange={enabled=>run(()=>commit(current=>({...current,cloudBackupPreference:{uid:user.uid,enabled}})))}/>}
+   {delivery&&diagnosticState&&<>
+    <Section>Assistance technique</Section>
+    <Toggle title="Envoyer les échecs de sauvegarde au support"
+     detail="Facultatif, pour cette connexion uniquement. Un code technique, l’heure serveur et votre compte seul ; pas de contenu de sauvegarde. Les échecs d’envoi sont retentés tant que cette session est ouverte."
+     value={diagnosticState.enabled} onChange={enabled=>run(()=>delivery.setEnabled(enabled))}/>
+    {diagnosticState.pending>0&&<Text style={ui.muted}>{diagnosticState.pending} diagnostic(s) en attente. Vos données restent locales.</Text>}
+   </>}
    {backupMeta(state,user.uid)!==null&&state.cloudBackupMeta.localMutation!==mutationOf(state)&&
     <Text accessibilityLiveRegion="polite" style={ui.muted}>Des modifications locales ne sont pas encore sauvegardées. Utilisez Sauvegarder maintenant si le retard persiste.</Text>}
    <Action label="Récupérer sur ce téléphone" mode="outline" disabled={busy||!pristine(state)} onPress={restore}/>

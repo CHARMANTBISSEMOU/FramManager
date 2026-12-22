@@ -1,0 +1,59 @@
+    // Insert inside match /databases/{database}/documents, before the default deny.
+    function syncDiagnosticOwner(uid) {
+      return request.auth != null && request.auth.uid == uid
+        && request.auth.token.email_verified == true;
+    }
+    function syncDiagnosticId(id) {
+      return id is string && id.matches('^[a-f0-9]{32}$');
+    }
+    match /frammanagerSyncDiagnosticConsent/{uid} {
+      allow get: if syncDiagnosticOwner(uid);
+      allow create, update: if syncDiagnosticOwner(uid)
+        && request.resource.data.keys().hasOnly(['enabled','updatedAt'])
+        && request.resource.data.enabled is bool
+        && request.resource.data.updatedAt == request.time;
+    }
+    match /frammanagerSyncDiagnosticRate/{uid} {
+      function validSyncRate() {
+        let d = request.resource.data;
+        let p = /databases/$(database)/documents/frammanagerSyncDiagnosticOwners/$(uid)/syncDiagnosticEvents/$(d.eventId);
+        return syncDiagnosticOwner(uid) && d.keys().hasOnly(['eventId','sentAt'])
+          && syncDiagnosticId(d.eventId) && d.sentAt == request.time
+          && !exists(p) && getAfter(p).data.createdAt == request.time;
+      }
+      allow create: if validSyncRate();
+      allow update: if validSyncRate() && resource.data.sentAt + duration.value(60,'s') <= request.time;
+    }
+    match /frammanagerSyncDiagnosticOwners/{uid}/syncDiagnosticEvents/{eventId} {
+      function validSyncEvent() {
+        let d = request.resource.data;
+        let c = /databases/$(database)/documents/frammanagerSyncDiagnosticConsent/$(uid);
+        let r = /databases/$(database)/documents/frammanagerSyncDiagnosticRate/$(uid);
+        return syncDiagnosticOwner(uid) && syncDiagnosticId(eventId)
+          && get(c).data.enabled == true && getAfter(c).data.enabled == true
+          && getAfter(r).data.sentAt == request.time && getAfter(r).data.eventId == eventId
+          && d.keys().hasOnly(['event','surface','release','createdAt'])
+          && d.event in ['sync-verification-failed','sync-conflict','storage-write-failed']
+          && d.surface == 'mobile' && d.release == 'unknown' && d.createdAt == request.time;
+      }
+      allow get: if syncDiagnosticOwner(uid);
+      allow create: if validSyncEvent();
+      // No client can list other accounts or update a previously sent event.
+      // A trusted aggregate service may read collectionGroup('syncDiagnosticEvents').
+    }
+    // Direct dashboard read only with the same recent MFA and independent
+    // diagnostic capability. Never a general admin bypass for backupVaults.
+    function syncDiagnosticAdmin() {
+      let g = get(/databases/$(database)/documents/frammanagerAdminGrants/$(request.auth.uid)).data;
+      return request.auth != null && request.auth.token.email_verified == true
+        && request.auth.token.frammanagerGlobalAdmin == true
+        && request.auth.token.firebase.sign_in_second_factor == 'totp'
+        && request.auth.token.auth_time is int
+        && request.auth.token.auth_time <= request.time.toMillis() / 1000
+        && request.auth.token.auth_time >= request.time.toMillis() / 1000 - 300
+        && g.uid == request.auth.uid && g.active == true && g.role == 'super-admin'
+        && g.expiresAt > request.time && 'diagnostics' in g.capabilities;
+    }
+    match /{path=**}/syncDiagnosticEvents/{eventId} {
+      allow list: if syncDiagnosticAdmin() && request.query.limit != null && request.query.limit <= 100;
+    }

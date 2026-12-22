@@ -7,6 +7,7 @@ const events=Object.freeze({
  'storage-write-failed':'Ecriture du stockage indisponible',
  'sync-deferred':'Synchronisation reportee',
  'sync-conflict':'Conflit de synchronisation',
+ 'sync-verification-failed':'Preuve distante de synchronisation non confirmee',
  'auth-denied':'Acces refuse',
  'pdf-failed':'Export PDF indisponible',
  'update-failed':'Mise a jour indisponible',
@@ -42,7 +43,7 @@ function summarize(rows){
 }
 const exportJson=rows=>JSON.stringify(summarize(rows));
 function pdfEscape(s){return s.replace(/[()\\]/g,'\\$&');}
-function exportPdf(rows,checkedHypotheses=[]){
+function exportPdf(rows,checkedHypotheses=[],context=[]){
  const summary=summarize(rows);
  const lines=summary.groups.map(g=>events[g.event]+' | '+surfaces[g.surface]+' | '+releases[g.release]+' | '+g.count);
  if(checkedHypotheses.length){
@@ -58,7 +59,7 @@ function exportPdf(rows,checkedHypotheses=[]){
   const id=ids[i];
   objects.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents '+(id+1)+' 0 R >>');
   const body=['Diagnostic FramManager - Synthese d incident','Total des signaux : '+summary.total,
-   'Page '+(i+1)+' / '+pages.length,'',
+   'Page '+(i+1)+' / '+pages.length,...context,'',
    ...(rows.length?rows:['Aucun signal.']),
    '', 'Signaux groupes uniquement. Ce document ne conclut pas a une cause.'];
   const content='BT /F1 11 Tf 15 TL 48 793 Td\n'+body.map(line=>'('+pdfEscape(line)+') Tj T*').join('\n')+'\nET\n';

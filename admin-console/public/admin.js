@@ -1,10 +1,10 @@
 'use strict';
 const groups = {
  activity:'Activité et connexions', organisations:'Entreprises fonctionnelles', users:'Utilisateurs',
- versions:'Versions de l’application', settings:'Réglages appliqués', rules:'Règles d’accès', audit:'Journal administrateur', tickets:'Assistance privée', diagnostics:'Diagnostics techniques', 'ai.keys':'Clés IA',
+ versions:'Versions de l’application', settings:'Réglages appliqués', rules:'Règles d’accès', audit:'Journal administrateur', tickets:'Assistance privée', diagnostics:'Diagnostics techniques', 'ai.keys':'Clés IA', reviews:'Revues périodiques','control.directory':'Profils et entreprises','control.usage':'Utilisation par période','control.bands':'Contrôle des bandes',
 };
 const $=id=>document.getElementById(id);
-const clear=()=>{window.FramAdminPrivate?.clear();window.FramAdminAiKeys?.clear();$('details').hidden=true;$('detail-title').textContent='';$('rows').replaceChildren();$('activity-chart')?.replaceChildren();$('diagnostics-export')?.replaceChildren();};
+const clear=()=>{window.FramControlPilot?.clear();window.FramAdminPrivate?.clear();window.FramAdminAiKeys?.clear();$('details').hidden=true;$('detail-title').textContent='';$('rows').replaceChildren();$('activity-chart')?.replaceChildren();$('diagnostics-export')?.replaceChildren();};
 let scopes=new Set();
 let sequence=0, timer, usable=false, leaving=false, logoutRequested=false, loggedOut=false;
 function canShowLogin(available){
@@ -26,6 +26,10 @@ async function show(id){
  if(!usable||document.hidden)return;
  const requestId=++sequence;
  clear();
+ if(id==='reviews'){await showReviews(requestId);return;}
+ if(id.startsWith('control.')&&window.FramControlPilot){
+  window.FramControlPilot.open(id,{scopes,request:async (path,method,payload)=>(await call(path,method,payload)).json(),onDenied:()=>{if(requestId===sequence)lock('Votre accès n’est plus autorisé.',{canLogout:true,canLogin:true});}});return;
+ }
  if(id==='ai.keys'&&window.FramAdminAiKeys){
   $('status').textContent='Console autorisée.';
   window.FramAdminAiKeys.open({capabilities:scopes,request:async(name,method,payload)=>{
@@ -67,6 +71,53 @@ async function show(id){
   else lock('Impossible de vérifier la session. Les indicateurs sont masqués.',{canLogout:true});
  }
 }
+async function showReviews(requestId){
+ const live=()=>requestId===sequence&&usable&&!document.hidden;
+ const node=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;return el;};
+ const section=$('diagnostics-export');
+ section.replaceChildren();$('details').hidden=true;
+ $('status').textContent='Chargement de la revue…';
+ try{
+  const config=await read('reviews/settings');
+  const last=await read('reviews/latest').catch(e=>{if(e.status===404)return null;throw e;});
+  if(!live())return;
+  $('detail-title').textContent='Revues périodiques';
+  $('details').hidden=false;
+  section.replaceChildren(node('p','La vérification couvre les heures certifiées. Un journal non raccordé ne permet pas de conclure.'));
+  if(scopes.has('reviews.write')){
+   const form=node('form',''),label=node('label','Fréquence de vérification (heures, de 1 à 168)'),input=document.createElement('input'),save=node('button','Enregistrer la fréquence');
+   input.id='review-hours';input.type='number';input.min='1';input.max='168';input.step='1';input.required=true;input.value=String(config?.intervalHours??168);
+   label.htmlFor=input.id;save.type='submit';form.append(label,input,save);section.append(form);
+   form.addEventListener('submit',async e=>{
+    e.preventDefault();if(!live()||save.disabled)return;
+    const intervalHours=Number(input.value);
+    if(!Number.isInteger(intervalHours)||intervalHours<1||intervalHours>168){$('status').textContent='Choisissez de 1 à 168 heures.';return;}
+    save.disabled=true;
+    try{
+     await call('reviews/settings','POST',{intervalHours});
+     if(live())await showReviews(++sequence);
+    }catch(err){
+     if(!live())return;
+     if([401,403].includes(err.status))lock('Reconnectez-vous pour confirmer les droits et le deuxième facteur.',{canLogout:true,canLogin:true});
+     else $('status').textContent='Enregistrement non confirmé. Réessayez.';
+    }finally{save.disabled=false;}
+   });
+  }
+  section.append(node('p',config?'Fréquence : '+config.intervalHours+' h.':'Aucune fréquence configurée.'));
+  if(last&&typeof last.id==='string'&&/^\d{1,16}-\d{1,16}$/.test(last.id)&&Number.isSafeInteger(last.start)&&Number.isSafeInteger(last.end)){
+   const labels={'signaux-a-verifier':'Des signaux doivent être vérifiés.','couverture-incomplete':'Couverture incomplète : conclusion impossible.','aucun-probleme-detecte':'Aucun problème détecté dans les sources certifiées.'};
+   const label=last.complete===true?(labels[last.status]??'Résultat indisponible.'):'Couverture incomplète : conclusion impossible.';
+   section.append(node('h3','Dernier résultat'),node('p',label),node('p','Du '+new Date(last.start).toLocaleString('fr')+' au '+new Date(last.end).toLocaleString('fr')),node('p','Couverture : '+last.coveredHours+'/'+last.expectedHours+' heures.'));
+   const link=node('a','Télécharger le rapport PDF');link.href='/api/admin/reviews/'+last.id+'/pdf';section.append(link);
+  }else section.append(node('p','Aucune vérification enregistrée.'));
+  const refresh=node('button','Actualiser le résultat');refresh.type='button';refresh.addEventListener('click',()=>{if(live())void showReviews(++sequence);});section.append(refresh);
+  $('status').textContent='Réglages et résultats de la revue. L’exécution exige un collecteur et un planificateur raccordés.';
+ }catch(e){
+  if(!live())return;
+  if([401,403].includes(e.status))lock('Votre accès n’est plus autorisé.',{canLogout:true,canLogin:true});
+  else {$('details').hidden=true;$('status').textContent='Revue momentanément indisponible.';}
+ }
+}
 async function start(){
  if(logoutRequested||document.hidden)return;
  const canLogout=!$('logout').hidden;
@@ -80,7 +131,7 @@ async function start(){
   if(remaining<=0){lock('Votre session a expiré.',{canLogout:true,canLogin:true});return;}
   scopes=new Set(capabilities);
   for(const [id,label] of Object.entries(groups)){
-   if((id==='tickets'||id==='ai.keys')&&!scopes.has(id))continue;
+   if((id==='tickets'||id==='ai.keys'||id==='reviews'||id.startsWith('control.'))&&!scopes.has(id))continue;
    const button=document.createElement('button');button.type='button';button.disabled=!scopes.has(id)&&!(id==='audit'&&scopes.has('audit.events'));
    button.textContent=label+(button.disabled?' · Non habilité ou non raccordé':'');
    button.addEventListener('click',()=>show(id));$('areas').append(button);

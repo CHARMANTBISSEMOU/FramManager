@@ -1,4 +1,5 @@
 'use strict';
+const {createHash}=require('node:crypto');
 const {createAdminHandler}=require('./server.cjs');
 const sections=Object.freeze({
  activity:{active24h:'Comptes actifs sur 24 h',active7d:'Comptes actifs sur 7 jours',active30d:'Comptes actifs sur 30 jours',active365d:'Comptes actifs sur 365 jours',signIns24h:'Connexions sur 24 h'},
@@ -29,7 +30,7 @@ function exactOrigin(origin){
  if(u.protocol!=='https:'||u.origin!==origin)throw new TypeError('Origine HTTPS exacte requise.');
  return origin;
 }
-function createFirebaseAdapter({auth,db,now=()=>Date.now(),maxAuthAgeMs=3600000,sessionOrigin,ticketStore,auditStore,diagnostics,aiKeys}={}){
+function createFirebaseAdapter({auth,db,now=()=>Date.now(),maxAuthAgeMs=3600000,sessionOrigin,ticketStore,auditStore,diagnostics,aiKeys,reviewService,controlPilot}={}){
  const origin=sessionOrigin===undefined?null:exactOrigin(sessionOrigin);
  if(origin&&(typeof auth?.verifyIdToken!=='function'||typeof auth?.createSessionCookie!=='function'))
   throw new TypeError('Firebase Admin Auth doit prendre en charge la création des sessions.');
@@ -43,7 +44,7 @@ function createFirebaseAdapter({auth,db,now=()=>Date.now(),maxAuthAgeMs=3600000,
   if(!verified(token,maxAuthAgeMs)||!Number.isSafeInteger(token.exp))return null;
   const expiresAt=Math.min(token.exp*1000,token.auth_time*1000+maxAuthAgeMs);
   if(!Number.isSafeInteger(expiresAt)||expiresAt<=now())return null;
-  return {uid:token.uid,revoked:false,mfaVerified:true,authAt:token.auth_time*1000,expiresAt};
+  return {uid:token.uid,sessionId:createHash('sha256').update(cookie).digest('hex'),revoked:false,mfaVerified:true,authAt:token.auth_time*1000,expiresAt};
  }
  function verified(token,maxAge){
   const age=now()-token?.auth_time*1000;
@@ -57,7 +58,7 @@ function createFirebaseAdapter({auth,db,now=()=>Date.now(),maxAuthAgeMs=3600000,
   if(!d||d.uid!==uid||typeof d.expiresAt?.toMillis!=='function')return;
   const expiry=d.expiresAt.toMillis();
   if(!Number.isFinite(expiry)||expiry<=now())return;
-  return {uid,role:d.role,active:d.active,expiresAt:expiry,capabilities:Array.isArray(d.capabilities)?d.capabilities.filter(id=>Object.hasOwn(sections,id)||privateCapabilities.has(id)||(diagnostics&&id==='diagnostics')||(aiKeys&&['ai.keys','ai.keys.write'].includes(id))):[]};
+  return {uid,role:d.role,active:d.active,expiresAt:expiry,capabilities:Array.isArray(d.capabilities)?d.capabilities.filter(id=>Object.hasOwn(sections,id)||privateCapabilities.has(id)||controlPilot?.available?.includes(id)||(diagnostics&&id==='diagnostics')||(aiKeys&&['ai.keys','ai.keys.write'].includes(id))||(reviewService&&['reviews','reviews.write'].includes(id))):[]};
  }
  const functions=Object.fromEntries(Object.entries(sections).map(([id,fields])=>[id,async()=>{
   const d=(await databaseDoc('frammanagerAdminProjections',id)).data();
@@ -67,7 +68,7 @@ function createFirebaseAdapter({auth,db,now=()=>Date.now(),maxAuthAgeMs=3600000,
   return {available:rows.length>0,rows};
  }]));
  if(diagnostics)functions.diagnostics=diagnostics.dashboard;
- const handle=createAdminHandler({verifySession,findAdminGrant,functions,now,ticketStore,auditStore,sessionOrigin:origin,aiKeys,diagnosticsPdf:diagnostics?.pdf});
+ const handle=createAdminHandler({verifySession,findAdminGrant,functions,now,ticketStore,auditStore,sessionOrigin:origin,aiKeys,reviewService,controlPilot,diagnosticsPdf:diagnostics?.pdf});
  return async request=>{
   const route=new URL(request.url).pathname;
   if(request.method!=='POST'||!['/api/admin/session','/api/admin/logout'].includes(route)||!origin)return handle(request);

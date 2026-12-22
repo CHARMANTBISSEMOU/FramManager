@@ -56,3 +56,10 @@ test('échec hors ligne et saturation invalident le ticket sans renvoyer automat
  for(let i=0;i<q.maxQueue;i++)queue.add('u',sample);
  assert.equal(await queue.confirm('u',pending),false);assert.equal(calls,1);
 });
+test('échec de preuve distante est une catégorie technique sans données personnelles',()=>{
+ const queue=q.createQueue();
+ queue.bind('u',true);
+ const row={event:'sync-verification-failed',surface:'mobile',release:'unknown'};
+ assert.equal(queue.add('u',row),true);
+ assert.equal(queue.add('u',{...row,revision:7}),false);
+});

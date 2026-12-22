@@ -1,0 +1,94 @@
+import React,{useEffect,useRef,useState} from 'react';
+import {AppState,View,TextInput} from 'react-native';
+import {Text} from '../layout/AppText';
+import * as Print from 'expo-print';
+import * as Sharing from 'expo-sharing';
+const reviewModel=require('./native-review.cjs');
+import {Action,Field,Intro,Tile,ui} from '../access/chrome';
+const {createNativeAdmin}=require('./admin-native.cjs');
+const {newId}=require('./support.cjs');
+const projectId=process.env.EXPO_PUBLIC_FRAMMANAGER_FIREBASE_PROJECT_ID;
+const apiKey=process.env.EXPO_PUBLIC_FRAMMANAGER_FIREBASE_API_KEY;
+export const nativeAdminReady=process.env.EXPO_PUBLIC_FRAMMANAGER_NATIVE_ADMIN==='true'&&!!projectId&&!!apiKey;
+
+function Secret({label,value,onChangeText,keyboardType,maxLength}){return <View style={ui.field}><Text style={ui.fieldLabel}>{label}</Text><TextInput accessibilityLabel={label} value={value} onChangeText={onChangeText} secureTextEntry autoCorrect={false} autoCapitalize="none" keyboardType={keyboardType} maxLength={maxLength} style={ui.input}/></View>;}
+export default function NativeAdmin({onClose}){
+ const api=useRef(null);
+ if(!api.current&&nativeAdminReady)api.current=createNativeAdmin({projectId,apiKey});
+ const [phase,P]=useState('login'),[email,E]=useState(''),[password,W]=useState(''),[factors,F]=useState([]),[factor,I]=useState(''),[code,C]=useState('');
+ const [rows,R]=useState([]),[id,T]=useState(''),[detail,D]=useState(null),[draft,V]=useState(''),[error,X]=useState(''),[busy,B]=useState(false);
+ const [caps,K]=useState({}),[reviewOpen,O]=useState(false),[review,RV]=useState(null),[hours,H]=useState('168');
+ const locked=useRef(false),mounted=useRef(true),attempt=useRef(null),generation=useRef(0);
+ const reset=()=>{K({});O(false);RV(null);H('168');generation.current++;api.current?.close();P('login');R([]);T('');D(null);V('');W('');C('');F([]);I('');attempt.current=null;};
+ useEffect(()=>{
+  mounted.current=true;
+  const s=AppState.addEventListener('change',st=>{if(st!=='active')reset();});
+  return ()=>{mounted.current=false;api.current?.close();s.remove();};
+ },[]);
+ async function act(task,{quiet=false,deny=false}={}){
+  if(!api.current||locked.current)return;
+  const g=generation.current;locked.current=true;if(!quiet){B(true);X('');}
+  try{await task(()=>mounted.current&&generation.current===g);}
+  catch(e){if(mounted.current&&generation.current===g){if(deny)reset();X(e.message||'Service indisponible.');}}
+  finally{locked.current=false;if(mounted.current)B(false);}
+ }
+ function load(quiet=false){return act(async valid=>{
+  if(reviewOpen){const state=await api.current.reviewState();if(valid())RV(state);return;}
+  const d=id?await api.current.thread(id):await api.current.list();
+  if(valid()){if(id)D(d);else R(d);}
+ },{quiet,deny:true});}
+ useEffect(()=>{
+  if(phase!=='inbox')return;
+  load();const timer=setInterval(()=>load(true),30000);
+  return ()=>clearInterval(timer);
+ },[phase,id,reviewOpen]);
+ if(!nativeAdminReady)return <Intro title="Administration indisponible"/>;
+ return <View style={ui.box}>
+ <Intro title="Super-administration" caption="Accès privé · session courte avec authentificateur."/>
+ <Action mode="outline" label="Quitter l’administration" onPress={()=>{reset();onClose?.();}}/>
+ {phase==='login'&&<>
+ <Field label="E-mail administrateur" value={email} onChangeText={E} autoCapitalize="none"/>
+ <Secret label="Mot de passe" value={password} onChangeText={W}/>
+ <Action label="Continuer" disabled={busy} onPress={()=>act(async valid=>{try{const f=await api.current.begin(email,password);if(valid()){F(f);I(f[0].id);P('factor');}}finally{if(valid())W('');}})}/>
+ </>}
+ {phase==='factor'&&<>
+ {factors.map(f=><Tile key={f.id} title={f.label} detail={f.id===factor?'Sélectionné':''} onPress={()=>I(f.id)}/>)}
+ <Secret label="Code de l’authentificateur" value={code} onChangeText={C} keyboardType="number-pad" maxLength={6}/>
+ <Action label="Vérifier" disabled={busy} onPress={()=>act(async valid=>{try{const c=await api.current.finish(factor,code);if(valid()){K(c);P('inbox');}}finally{if(valid())C('');}})}/>
+ </>}
+ {phase==='inbox'&&<>
+ <Action mode="outline" label="Actualiser" disabled={busy} onPress={()=>load()}/>
+ {caps.reviews&&<Action mode="outline" label={reviewOpen?'Revenir aux signalements':'Paramètres et revue des incidents'} onPress={()=>{if(!locked.current){O(!reviewOpen);RV(null);H('168');}}}/>}
+ {reviewOpen?<>{review&&<>
+ <Text style={ui.tileTitle}>Fréquence : {review.intervalHours} heures{!review.configured?' (par défaut, non configurée)':''}</Text>
+ {review.pending!=null&&<Text>Demande en attente du service de revue : {review.pending} h.</Text>}
+ {caps.reviewWrite&&<><Field label="Nouvelle fréquence (1 à 168 heures)" value={hours} onChangeText={H} keyboardType="number-pad" maxLength={3}/>
+ <Action label="Demander cette fréquence" disabled={busy||!/^\d{1,3}$/.test(hours)||Number(hours)<1||Number(hours)>168} onPress={()=>act(async valid=>{await api.current.changeInterval(Number(hours));const v=await api.current.reviewState();if(valid())RV(v);},{deny:true})}/></>}
+ {review.latest?<><Text style={ui.tileTitle}>{review.latest.status}</Text><Text>{review.latest.coveredHours}/{review.latest.expectedHours} h certifiées · {review.latest.total} signaux</Text>
+ <Action mode="outline" label="Exporter le rapport PDF" disabled={busy} onPress={()=>act(async valid=>{
+  if(!await Sharing.isAvailableAsync())throw Error('Partage indisponible.');
+  // Recheck live grant before exporting. PDF only contains grouped diagnostics.
+  const v=await api.current.reviewState();if(!v.latest||!valid())return;
+  const file=await Print.printToFileAsync({html:reviewModel.html(v.latest)});
+  if(valid())await Sharing.shareAsync(file.uri,{mimeType:'application/pdf',UTI:'com.adobe.pdf',dialogTitle:'Rapport de revue'});
+ },{deny:true})}/></>:<Text>Aucun rapport certifié disponible.</Text>}
+ <Text style={ui.muted}>Une demande de fréquence est appliquée par l’exécuteur de confiance. Aucune analyse IA n’est effectuée ici.</Text>
+ </>}</>:id?<><Action mode="outline" label="Tous les signalements" disabled={busy} onPress={()=>{if(!locked.current){T('');D(null);V('');attempt.current=null;}}}/>
+ {detail&&<><Text style={ui.tileTitle}>{detail.subject}</Text>
+ {detail.messages.map(m=><View key={m.id} style={ui.box}><Text style={ui.muted}>{m.author==='support'?'Support':'Utilisateur'}</Text><Text>{m.text}</Text></View>)}
+ {detail.status==='open'&&<>
+ <Field label="Votre réponse privée" value={draft} onChangeText={v=>{if(!locked.current){V(v);attempt.current=null;}}} multiline maxLength={2000}/>
+ <Action label="Envoyer" disabled={busy} onPress={()=>act(async valid=>{
+  if(!attempt.current)attempt.current=newId();
+  await api.current.reply(id,attempt.current,draft);
+  const d=await api.current.thread(id);
+  if(valid()){D(d);V('');attempt.current=null;}
+ },{deny:true})}/>
+ </>}</>}
+ </>:<>{rows.map(r=><Tile key={r.id} title={r.subject} detail={r.status==='open'?'À traiter':'Résolu'} onPress={()=>{if(!locked.current){T(r.id);D(null);}}}/>)}
+ {!rows.length&&<Text>Aucun signalement affiché.</Text>}</>}
+ <Text style={ui.muted}>Actualisation silencieuse toutes les 30 secondes sur cet écran. Ce n’est pas une notification push.</Text>
+ </>}
+ {!!error&&<Text style={ui.error} accessibilityRole="alert">{error}</Text>}
+ </View>;
+}

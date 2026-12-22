@@ -1,5 +1,7 @@
 'use strict';
+const {reviewRoute,runReviewRoute}=require('./interval-review-routes.cjs');
 const {aiRoute,runAiRoute}=require('./ai-routes.cjs');
+const {routeControl}=require('./control-pilot.cjs');
 const {createPrivateOperations,routeFor}=require('./private-operations.cjs');
 
 const headers = {
@@ -20,20 +22,29 @@ async function authorizeAdmin({request,verifySession,findAdminGrant,now=Date.now
  if(grant.expiresAt!=null&&(!Number.isFinite(grant.expiresAt)||grant.expiresAt<=verifiedAt))return null;
  if(session.expiresAt!=null&&(!Number.isFinite(session.expiresAt)||session.expiresAt<=verifiedAt))return null;
  const scopes=new Set(grant.capabilities);
- return {uid:session.uid,authAt:session.authAt,has:id=>scopes.has(id),verifiedAt,endsAt:Math.min(grant.expiresAt??Infinity,session.expiresAt??Infinity)};
+ return {uid:session.uid,sessionId:session.sessionId,authAt:session.authAt,has:id=>scopes.has(id),verifiedAt,endsAt:Math.min(grant.expiresAt??Infinity,session.expiresAt??Infinity)};
 }
 
-function createAdminHandler({verifySession,findAdminGrant,functions={},ticketStore,auditStore,sessionOrigin,diagnosticsPdf,aiKeys,now=Date.now}={}) {
+function createAdminHandler({verifySession,findAdminGrant,functions={},ticketStore,auditStore,sessionOrigin,diagnosticsPdf,aiKeys,reviewService,controlPilot,now=Date.now}={}) {
  if(typeof verifySession!=='function'||typeof findAdminGrant!=='function')throw new TypeError('Vérification serveur et registre d’habilitations obligatoires.');
  const operations=createPrivateOperations({ticketStore,auditStore,sessionOrigin,now});
  const verify=request=>authorizeAdmin({request,verifySession,findAdminGrant,now});
  return async function handle(request) {
   try {
-   const url=new URL(request.url),path=url.pathname,operation=routeFor(path),keyOperation=aiRoute(path);
-   if(!keyOperation&&request.method!==(operation?.method??'GET'))return response(405,{error:'Méthode non autorisée.'});
+   const url=new URL(request.url),path=url.pathname,operation=routeFor(path),keyOperation=aiRoute(path),review=reviewRoute(path),control=routeControl(path);
+   if(!keyOperation&&!review&&request.method!==(control?.method??operation?.method??'GET'))return response(405,{error:'Méthode non autorisée.'});
    // Seule une identité revérifiée par le serveur détermine l’auteur d’une action.
    const session=await verify(request);
    if(!session)return denied();
+   if(review){
+    const [status,data]=await runReviewRoute({request,url,route:review,session,verify,service:reviewService,origin:sessionOrigin,now});
+    if(Buffer.isBuffer(data))return new Response(data,{status,headers:{...headers,'Content-Type':'application/pdf','Content-Disposition':'attachment; filename="FramManager-revue.pdf"'}});
+    return response(status,data);
+   }
+   if(control){
+    if(!controlPilot)return denied();
+    try{return response(200,await controlPilot.run({route:control,request,url,session,verify,origin:sessionOrigin}));}catch(e){return response([400,401,403,404,405,409,413].includes(e.status)?e.status:503,{error:'Opération indisponible ou refusée.'});}
+   }
    if(keyOperation){
     const [status,data]=await runAiRoute({request,url,route:keyOperation,session,verify,service:aiKeys,origin:sessionOrigin,now});
     return status===204?new Response(null,{status,headers}):response(status,data);
@@ -58,6 +69,8 @@ function createAdminHandler({verifySession,findAdminGrant,functions={},ticketSto
    const can=(id)=>Object.hasOwn(functions,id)&&session.has(id);
    if(path==='/api/admin/session'){
     const capabilities=new Set(Object.keys(functions).filter(can));
+    if(reviewService&&session.has('reviews')){capabilities.add('reviews');if(sessionOrigin&&session.has('reviews.write'))capabilities.add('reviews.write');}
+    for(const id of controlPilot?.available??[])if(session.has(id))capabilities.add(id);
     if(aiKeys&&session.has('ai.keys')){
      capabilities.add('ai.keys');
      if(sessionOrigin&&session.has('ai.keys.write'))capabilities.add('ai.keys.write');

@@ -1,0 +1,24 @@
+# Pilote natif privé du support
+Sans serveur web à héberger, l'écran Paramètres > Super-administration · Signalements accède directement au service Firestore officiel en HTTPS. Il est désactivé par défaut (EXPO_PUBLIC_FRAMMANAGER_NATIVE_ADMIN=true uniquement pour recette isolée).
+- L'accès exige une adresse vérifiée, un deuxième facteur TOTP signé par Firebase, la revendication frammanagerGlobalAdmin, et une habilitation serveur active `frammanagerAdminGrants/{uid}` non expirée avec `tickets` (et `tickets.reply` pour écrire).
+- Le pilote ne crée ni habilitation ni authentificateur. Tester sur un UID fictif distinct avant toute activation réelle. Ne pas enrôler le compte de sauvegarde actuel. L'authentification admin est séparée, en mémoire, sans persistance du mot de passe, code ou jeton. Elle est fermée lorsque l'écran est quitté ou l'app mise en arrière-plan. La règle vérifie à chaque requête une authentification datant de moins de 5 minutes.
+- L'écran lit les 40 derniers signalements et, dans une conversation, les 40 derniers messages. Actualisation périodique de 30 secondes uniquement au premier plan (pas WebSocket ni garantie de livraison en temps réel). Les réponses sont privées et écrites atomiquement avec une entrée d'audit. Ce pilote ne transmet aucune notification push, ne modifie pas les sauvegardes et ne remplace pas encore toutes les fonctions de la console. La synchronisation client des signalements peut toujours être actualisée manuellement.
+- Aucun SDK natif ajouté. La disponibilité réelle dépend de la configuration Identity Platform/Firebase MFA, de la publication volontaire des règles de recette et de tests Android isolés. L'activation réelle n'est pas implicite ; un test de transport simulé ne prouve pas la réussite de MFA sur un vrai appareil.
+- `node --test mobile/features/support/admin-native.test.cjs` : tests de transport simulé. `firebase/native-admin.emulator.cjs` : test ACL Firestore local avec identités fictives et claims simulés via @firebase/rules-unit-testing et firebase (dépendances de test uniquement, pas dans le bundle mobile). Ne jamais exécuter sur une base de production.
+
+## Revue native réglable
+Le menu « Paramètres et revue des incidents » apparaît avec le droit `reviews`.
+Le droit supplémentaire `reviews.write` permet uniquement de déposer une demande
+privée de fréquence entre 1 et 168 heures. La demande est datée par Firestore et
+n'expose jamais le curseur. L'exécuteur de confiance vérifie l'habilitation actuelle
+dans la transaction, applique la demande au réglage canonique sans avancer le
+curseur, la consomme et actualise la projection. Son démarrage autorisé initialise
+le réglage à 168 h (une semaine) s'il n'existe pas déjà. La fréquence n'est pas
+considérée appliquée tant que la projection ne le confirme pas.
+
+Le dernier rapport affiché est une projection agrégée certifiée ; aucune ligne
+de log brute ni identité privée. L'export PDF local utilise les modules Expo
+déjà présents. Une couverture incomplète reste explicitement incomplète.
+Le bouton ne lance aucune IA. L'absence de service actif signifie demande en
+attente, pas revue effectuée. Cette interface actualise silencieusement les
+informations au premier plan, sans constituer une notification push.

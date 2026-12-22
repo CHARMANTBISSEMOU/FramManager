@@ -31,7 +31,13 @@ function notificationServer({store,verifyIdToken,send,recordReceipt,isSessionAct
   if(row.kind!=='module-link-request'||!id(row.orgId))return null;
   const path='organisations/'+row.orgId;
   const o=await tx.get(path),m=await tx.get(path+'/members/'+uid);
-  return o?.ownerUid===uid&&m?.active===true?{orgId:row.orgId,kind:row.kind}:null;
+  if(o?.ownerUid!==uid||m?.active!==true)return null;
+  if(row.requestId!==undefined){
+   if(!id(row.requestId))return null;
+   const link=await tx.get(path+'/moduleLinkRequests/'+row.requestId);
+   if(link?.status!=='pending'||link.recipientUid!==uid||link.alertId!==alertId)return null;
+  }
+  return {orgId:row.orgId,kind:row.kind};
  }
  async function handle({method,url,authorization,body={}}){
   const bearer=typeof authorization==='string'&&authorization.match(/^Bearer ([^\s]+)$/);

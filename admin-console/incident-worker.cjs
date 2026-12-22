@@ -6,6 +6,7 @@ const categories=Object.freeze({
  'storage-write-failed':Object.freeze({label:'Échecs d’écriture du stockage',threshold:3,codes:Object.freeze(['storage-unavailable','storage-quota'])}),
  'sync-deferred':Object.freeze({label:'Synchronisations reportées',threshold:8,codes:Object.freeze(['network-intermittent','service-unavailable'])}),
  'sync-conflict':Object.freeze({label:'Conflits de synchronisation',threshold:4,codes:Object.freeze(['concurrent-update','version-mismatch'])}),
+ 'sync-verification-failed':Object.freeze({label:'Preuves distantes de synchronisation non confirmées',threshold:1,codes:Object.freeze(['remote-proof-mismatch','service-unavailable'])}),
  'auth-denied':Object.freeze({label:'Accès refusés',threshold:8,codes:Object.freeze(['permission-mismatch','session-expired'])}),
  'pdf-failed':Object.freeze({label:'Échecs d’export PDF',threshold:3,codes:Object.freeze(['rendering-unavailable','storage-quota'])}),
  'update-failed':Object.freeze({label:'Échecs de mise à jour',threshold:3,codes:Object.freeze(['network-intermittent','runtime-incompatible'])}),
@@ -21,6 +22,7 @@ const labels=Object.freeze({
  'service-unavailable':'service possiblement indisponible',
  'concurrent-update':'modifications concurrentes possibles',
  'version-mismatch':'écart de version des données à vérifier',
+ 'remote-proof-mismatch':'preuve de sauvegarde distante incohérente à vérifier',
  'permission-mismatch':'habilitations à vérifier',
  'session-expired':'expiration de session possible',
  'rendering-unavailable':'moteur de rendu possiblement indisponible'

@@ -10,8 +10,9 @@ export default function useCloudBackupAuto(state,commit,ready){
  useEffect(()=>{
   if(!cloudServices)return;
   const unsubscribe=cloudServices.auth.subscribe(()=>signal(n=>n+1));
-  const focus=AppState?.addEventListener?.('change',v=>{if(v==='active')signal(n=>n+1);});
-  return ()=>{unsubscribe();focus?.remove();};
+  const focus=AppState?.addEventListener?.('change',v=>{if(v==='active'){signal(n=>n+1);cloudServices.diagnosticDelivery?.flush();}});
+  const diagnosticTimer=cloudServices.diagnosticDelivery?setInterval(()=>{if(AppState.currentState==='active')cloudServices.diagnosticDelivery.flush();},60000):null;
+  return ()=>{unsubscribe();focus?.remove();if(diagnosticTimer!==null)clearInterval(diagnosticTimer);};
  },[]);
  useEffect(()=>{
   const uid=cloudServices?.auth.getCurrentUser()?.uid;

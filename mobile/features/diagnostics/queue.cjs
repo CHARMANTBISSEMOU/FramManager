@@ -1,6 +1,6 @@
 'use strict';
 
-const codes=Object.freeze(['startup-failed','storage-read-failed','storage-write-failed','sync-deferred','sync-conflict','auth-denied','pdf-failed','update-failed']);
+const codes=Object.freeze(['startup-failed','storage-read-failed','storage-write-failed','sync-deferred','sync-conflict','sync-verification-failed','auth-denied','pdf-failed','update-failed']);
 const surfaces=Object.freeze(['mobile','admin','server']);
 const releases=Object.freeze(['stable','preview','unknown']);
 const fields=['event','surface','release'];
