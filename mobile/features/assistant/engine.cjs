@@ -1,0 +1,212 @@
+const { stamp, addDays } = require("../reports/model.cjs");
+const { getResult } = require("../sales/result.cjs");
+const a = require("../access/model.cjs"),
+  stock = require("../inventory/model.cjs");
+const references = {
+  economy:
+    "FAO 2004 • Small-scale poultry production, ch. 8 • coûts payés et calculés • https://www.fao.org/4/Y5169E/y5169e09.htm",
+  health:
+    "OMSA 2024 • Code terrestre 7.10 • bien-être des poulets de chair • https://www.woah.org/fileadmin/Home/eng/Health_standards/tahc/2024/en_chapitre_aw_broiler_chicken.htm",
+};
+function context(state, orgId, farmId, vet) {
+  const org = a.orgOf(state, orgId),
+    farm = org?.farms.find((x) => x.id === farmId);
+  if (
+    !a.canFarm(org, state.session, farm) ||
+    !a.can(org, state.session, "farm.access")
+  )
+    return null;
+  const allowed = (r) => a.can(org, state.session, r);
+  if (vet && !stock.canRead(state, orgId, farmId, "vet")) return null;
+  const rights = vet
+    ? ["band.reports"]
+    : [
+        "band.reports",
+        "band.sales",
+        "band.expenses",
+        "band.result",
+        "band.result.finance",
+        "company.evolution",
+      ];
+  const bands = rights.every(allowed)
+    ? farm.bands.filter((b) => a.canBand(org, state.session, farm, b))
+    : [];
+  return {
+    bands,
+    inventory: vet ? stock.list(state, orgId, farmId, "vet") : null,
+    key: JSON.stringify([
+      "poultry-v1",
+      state.session,
+      orgId,
+      farmId,
+      vet ? "vet" : "study",
+    ]),
+  };
+}
+const ratio = (x, y) => (x == null || !y ? null : x / y);
+function numeric(raw, label, whole = false) {
+  const s = String(raw ?? "")
+    .trim()
+    .replace(",", ".");
+  if (!s) return null;
+  if (
+    !/^\d+(\.\d{1,3})?$/.test(s) ||
+    +s > 1e9 ||
+    (whole && !Number.isInteger(+s))
+  )
+    throw Error("Vérifiez " + label);
+  return +s;
+}
+function mix(rows) {
+  let kg = 0,
+    cost = 0;
+  for (const row of rows) {
+    const used = numeric(row.used, "kg utilisés");
+    if (used === null) return null;
+    if (!used) continue;
+    const pack = numeric(row.pack, "kg achetés"),
+      price = numeric(row.price, "prix");
+    if (!pack || price === null) return null;
+    kg += used;
+    cost += (used * price) / pack;
+  }
+  return ratio(cost * 50, kg);
+}
+function cash(events, capital = 0) {
+  const days = new Map();
+  for (const [day, amount] of events) {
+    stamp(day);
+    if (!Number.isSafeInteger(amount)) throw Error("Montant invalide");
+    days.set(day, (days.get(day) ?? 0) + amount);
+  }
+  let need = 0,
+    balance = capital;
+  const schedule = [...days.keys()].sort().map((day) => {
+    balance += days.get(day);
+    if (!Number.isSafeInteger(balance)) throw Error("Solde trop élevé");
+    need = Math.max(need, -balance);
+    return { day, balance };
+  });
+  return { need, schedule };
+}
+const groups = [
+  [
+    "Projet",
+    {
+      start: "Début (AAAA-MM-JJ)",
+      end: "Vente (AAAA-MM-JJ)",
+      initial: "Poussins reçus vivants",
+      sold: "Ventes prévues (têtes)",
+      weight: "Poids moyen vendu (kg)",
+    },
+  ],
+  [
+    "Aliment",
+    {
+      feed: "Consommation totale (kg)",
+      rate: "Prix par kg (FCFA)",
+      other: "Autres charges imputées (FCFA)",
+    },
+  ],
+  [
+    "Vente et financement",
+    {
+      price: "Prix par tête (FCFA)",
+      capital: "Capital disponible (FCFA)",
+      out: "Décaissements totaux au début, achats compris (FCFA)",
+      delay: "Délai de paiement après vente (jours)",
+    },
+  ],
+];
+function quote(form) {
+  const missing = [],
+    v = {};
+  for (const [, fields] of groups)
+    for (const [key, label] of Object.entries(fields)) {
+      const date = ["start", "end"].includes(key);
+      const x = date
+        ? form[key]?.trim() || null
+        : numeric(form[key], label, !["feed", "weight", "rate"].includes(key));
+      if (x === null) missing.push(label);
+      else if (date) stamp(x);
+      else if (!x && ["initial", "weight"].includes(key))
+        throw Error("Valeur nulle • " + label);
+      v[key] = x;
+    }
+  const {
+    start,
+    end,
+    initial,
+    sold,
+    weight,
+    feed,
+    rate,
+    other,
+    price,
+    capital,
+    out,
+    delay,
+  } = v;
+  if (start && end && end <= start)
+    throw Error("Vente attendue après le début.");
+  if (initial && sold > initial) throw Error("Ventes supérieures aux entrées.");
+  if (delay > 3650) throw Error("Vérifiez le délai de paiement.");
+  const food = feed != null && rate != null ? Math.round(feed * rate) : null;
+  const cost = food != null && other != null ? food + other : null;
+  const revenue = sold != null && price != null ? sold * price : null;
+  const margin = cost != null && revenue != null ? revenue - cost : null;
+  const kg = sold != null && weight ? sold * weight : null;
+  if ([food, cost, revenue].some((x) => x != null && !Number.isSafeInteger(x)))
+    throw Error("Montant trop élevé.");
+  const timeline =
+    start && end && [capital, out, delay, revenue].every((x) => x != null)
+      ? cash(
+          [
+            [start, -out],
+            [addDays(end, delay), revenue],
+          ],
+          capital,
+        )
+      : null;
+  return {
+    missing,
+    days: start && end ? (stamp(end) - stamp(start)) / 86400000 + 1 : null,
+    sacks: feed == null ? null : feed / 50,
+    food,
+    cost,
+    revenue,
+    margin,
+    kg,
+    ic: ratio(feed, kg),
+    perKg: ratio(food, kg),
+    floor: ratio(cost, sold),
+    roi: ratio(margin == null ? null : margin * 100, cost),
+    timeline,
+  };
+}
+function actual(b) {
+  const r = getResult(b),
+    reports = Object.values(b.reports ?? {});
+  const complete =
+    reports.length === b.day && reports.every((x) => x.sacks != null);
+  const sold = b.received - b.deaths - b.consumed - b.live;
+  return {
+    sold,
+    mortality: ratio(b.deaths == null ? null : 100 * b.deaths, b.received),
+    kg: complete ? reports.reduce((sum, x) => sum + 50 * x.sacks, 0) : null,
+    margin: b.archived && !b.live && !r.chargesSansPrix ? r.resultat : null,
+    revenue: r.recettes,
+    coverage: reports.length,
+  };
+}
+module.exports = {
+  references,
+  context,
+  ratio,
+  numeric,
+  mix,
+  cash,
+  groups,
+  quote,
+  actual,
+};

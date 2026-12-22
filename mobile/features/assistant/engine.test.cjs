@@ -1,0 +1,61 @@
+const { test } = require("node:test"),
+  assert = require("node:assert/strict");
+const { quote, mix, cash, context } = require("./engine.cjs");
+const A = {
+  start: "2026-01-01",
+  end: "2026-02-10",
+  initial: 1000,
+  sold: 950,
+  weight: 2,
+  feed: 3300,
+  rate: 350,
+  other: 1250000,
+  price: 3300,
+  capital: 500000,
+  out: 2405000,
+  delay: 20,
+};
+test("devis comparables et crédit", () => {
+  const q = quote(A);
+  assert.equal(q.margin, 730000);
+  assert.equal(q.timeline.need, 1905000);
+  assert.equal(q.timeline.schedule.at(-1).day, "2026-03-02");
+  assert.equal(
+    quote({ ...A, sold: 930, feed: 3500, rate: 315 }).margin,
+    716500,
+  );
+  assert.equal(
+    cash([
+      ["2026-02-01", 100],
+      ["2026-01-01", -80],
+    ]).need,
+    80,
+  );
+});
+test("inconnues, unités et limites", () => {
+  assert.equal(mix([{ used: 20, pack: 40, price: 4500 }, { used: 0 }]), 5625);
+  assert.equal(mix([{ used: 10, pack: 20 }]), null);
+  assert.equal(quote({ ...A, rate: "" }).margin, null);
+  assert.equal(quote({ ...A, sold: 0 }).floor, null);
+  for (const patch of [
+    { sold: 1001 },
+    { weight: -2 },
+    { initial: 10.2 },
+    { end: "2026-02-30" },
+    { price: 1e9, sold: 1e9, initial: 1e9 },
+  ])
+    assert.throws(() => quote({ ...A, ...patch }));
+});
+test("droits et corbeille", () => {
+  const org = {
+    id: "o",
+    owner: "s",
+    members: [{ id: "s", active: true }],
+    farms: [{ id: "f", bands: [], trashedBands: [{ band: { id: "b" } }] }],
+  };
+  const state = { session: "s", organisations: [org] };
+  assert.deepEqual(context(state, "o", "f").bands, []);
+  assert.equal(context(state, "other", "f"), null);
+  assert.equal(context({ ...state, session: "x" }, "o", "f"), null);
+  assert.equal(context(state, "o", "f", true), null);
+});
