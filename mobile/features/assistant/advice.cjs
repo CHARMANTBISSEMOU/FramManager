@@ -29,7 +29,9 @@ function orient(form, band) {
       [form.symptoms, form.follow, form.breathing].join(" "),
     );
   const missing = Object.keys(questions)
-    .filter((k) => k !== "confirmed" && !form[k]?.trim())
+    .filter(
+      (k) => k !== "confirmed" && (!form[k]?.trim() || form[k] === "Inconnu"),
+    )
     .map((k) => questions[k]);
   return {
     urgent,
@@ -41,8 +43,23 @@ function orient(form, band) {
     message: urgent
       ? "Contactez immédiatement un vétérinaire. En cas de suspicion contagieuse, prévenez aussi les services vétérinaires."
       : "Urgence indéterminée. Demandez un avis vétérinaire. Si mortalité brutale, détresse respiratoire ou aggravation, contactez-le immédiatement.",
-    hypothesis:
+    hypothesis: [
+      recent.length >= 2 &&
+      recent[0].sacks != null &&
+      recent[1].sacks != null &&
+      recent[0].sacks < recent[1].sacks
+        ? "Moins de sacs au dernier rapport. Vérifiez la durée couverte, l’effectif restant et l’accès à l’eau et à l’aliment avant de conclure à une baisse de consommation individuelle."
+        : "",
+      form.changes && form.changes !== "Inconnu"
+        ? "Comparez la date du changement déclaré au début des signes. La chronologie seule ne prouve pas la cause."
+        : "",
+      urgent
+        ? "Une origine infectieuse ne peut être exclue sans examen professionnel."
+        : "",
       "Un changement d’ambiance ou d’alimentation et une maladie peuvent donner des signes similaires. Notez les changements et faites examiner la bande. Aucun diagnostic ni traitement proposé.",
+    ]
+      .filter(Boolean)
+      .join(" "),
   };
 }
 function reminder(form, b) {
@@ -71,7 +88,10 @@ function reminder(form, b) {
   );
 }
 function record(form, b) {
-  const n = numeric(form.affected, questions.affected, true);
+  const n =
+    form.affected === "Inconnu"
+      ? null
+      : numeric(form.affected, questions.affected, true);
   if (n > b.received) throw Error("Nombre atteint supérieur aux entrées.");
   return { form, at: new Date().toISOString(), assessment: orient(form, b) };
 }

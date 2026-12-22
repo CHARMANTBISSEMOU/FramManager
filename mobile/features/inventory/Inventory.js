@@ -82,7 +82,7 @@ export default function Inventory({state,route,go,back,commit}){
  if(name==='inventory-add'&&kind==='vet'&&subject==='purchase'){
   if(!canWrite)return <Intro title="Ajout non autorisé"/>;
   return <><Intro title="Nouveau produit pour l’achat" kicker={caption} caption="Créez sa fiche, puis renseignez l’achat."/>
-   <VetProductFields value={vetForm} onChange={setVetForm} profileOnly/>
+   <VetProductFields value={vetForm} onChange={setVetForm} categoryItems={data.items} profileOnly/>
    {err}<Action label="Créer et saisir l’achat" disabled={busy} onPress={()=>save(s=>stock.createVetProduct(s,orgId,farmId,{
     ...vetForm,quantity:'',count:'',unitPrice:'',total:'',id:actionId.current,effectiveDate:today,boughtOn:today
    }),()=>goTo('inventory-purchase',{itemId:actionId.current},{replace:true}))}/>
@@ -91,7 +91,7 @@ export default function Inventory({state,route,go,back,commit}){
  if(name==='inventory-add'){
   if(!canWrite)return <Intro title="Ajout non autorisé"/>;
   return <><Intro title={'Ajouter un '+noun} kicker={caption}/>
-   {kind==='vet'?<VetProductFields value={vetForm} onChange={setVetForm}/>:<>
+   {kind==='vet'?<VetProductFields value={vetForm} onChange={setVetForm} categoryItems={data.items}/>:<>
     <Field label="Nom" value={article} onChangeText={setArticle} maxLength={90}/>
     <Tile title="Unité" detail="Sac et fractions de sac"/>
     <Text style={ui.muted}>Vous pourrez ajouter le prix et le stock depuis la fiche.</Text>
@@ -180,7 +180,7 @@ export default function Inventory({state,route,go,back,commit}){
  </>;
  if(name==='inventory-edit'&&kind==='vet')return <><Intro title="Modifier le produit" kicker={caption}
   caption="Une nouvelle contenance peut changer le prix par g ou ml dès aujourd’hui. Le stock et les rapports enregistrés ne sont pas modifiés."/>
-  <VetProductFields value={vetForm} onChange={setVetForm} editing legacy={legacy} toggleLegacy={current.packaging?undefined:()=>setLegacy(!legacy)}/>
+  <VetProductFields value={vetForm} onChange={setVetForm} categoryItems={data.items} editing legacy={legacy} toggleLegacy={current.packaging?undefined:()=>setLegacy(!legacy)}/>
   {err}<Action label="Enregistrer le produit" disabled={busy} onPress={()=>save(s=>stock.editVetProduct(s,orgId,farmId,current.id,
    {...vetForm,keepLegacy:legacy,id:actionId.current,effectiveDate:today}),back)}/>
  </>;

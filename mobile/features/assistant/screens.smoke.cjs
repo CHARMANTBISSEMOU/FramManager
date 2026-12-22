@@ -27,6 +27,12 @@ function load(file) {
   ).code;
   const mod = {};
   function resolve(id) {
+    if (id === "expo-image-picker")
+      return {
+        launchImageLibraryAsync: async () => ({
+          assets: [{ uri: "file:///fixture.jpg" }],
+        }),
+      };
     if (id === "expo-print")
       return {
         printToFileAsync: async ({ html }) => {
@@ -58,7 +64,7 @@ function load(file) {
         ui: {},
       };
     if (id.endsWith("AppText")) return { Text: "Text" };
-    if (id === "react-native") return { View: "View" };
+    if (id === "react-native") return { View: "View", Image: "Image" };
     return {};
   }
   new Function("module", "require", code)(mod, resolve);
@@ -258,6 +264,11 @@ async function run() {
   await press("Lot fictif • J3");
   await fill("Signes et comportement", "Observation fictive");
   await press("Mortalité brutale");
+  await press("Question suivante");
+  await fill("Respiration", "Inconnu");
+  await press("Choisir une photo locale avec mon accord");
+  assert.match(JSON.stringify(root.toJSON()), /fixture.jpg/);
+  await press("Retirer la photo");
   await press("J’accepte d’enregistrer ce suivi localement");
   await press("Fermer • Vétérinaire IA");
   await press("Vétérinaire IA");

@@ -9,7 +9,7 @@ export const qtyFormat=new Intl.NumberFormat('fr-FR',{maximumFractionDigits:3});
 export const priceFormat=new Intl.NumberFormat('fr-FR',{maximumFractionDigits:9});
 const bulkLabel='En vrac / quantité directe',packLabel='Par contenants';
 
-export default function VetProductFields({value,onChange,editing,legacy,toggleLegacy,profileOnly=false}){
+export default function VetProductFields({value,onChange,editing,legacy,toggleLegacy,profileOnly=false,categoryItems=[]}){
  const field=(key,value)=>onChange(current=>({...current,[key]:value}));
  const [expanded,expand]=React.useState(false),{categories,fields}=require("./profile.cjs");
  const packed=editing||value.purchaseMode==='package';
@@ -18,7 +18,7 @@ export default function VetProductFields({value,onChange,editing,legacy,toggleLe
  const receipt=preview?.receipt;
  return <>
   <Field label="Nom du produit" value={value.name} onChangeText={v=>field('name',v)} maxLength={90}/>
-  <Choice label="Catégorie" value={value.category??categories[0]} items={categories} onChange={v=>field("category",v)}/>
+  <Choice label="Catégorie" value={value.category??categories[0]} items={[categories[0],...require("./categories.cjs").choices([...categoryItems,{category:value.category}]).filter(x=>x!==categories[0])]} onChange={v=>field("category",v)} createLabel="Créer une catégorie" onCreate={async v=>require("./categories.cjs").category(v)||categories[0]}/>
   <Action mode="quiet" label={(expanded?"Masquer":"Afficher")+" les informations vétérinaires (facultatif)"} onPress={()=>expand(!expanded)}/>
   {expanded&&<><Text style={ui.muted}>Déclaration non vérifiée. Une notice ne remplace pas une prescription.</Text>{Object.entries(fields).map(([k,label])=><Field key={k} label={label} value={value[k]??""} maxLength={600} onChangeText={v=>field(k,v)}/>)}</>}
   {toggleLegacy&&<Action mode="quiet" label={legacy?'Définir un conditionnement':'Garder l’ancienne unité'} onPress={toggleLegacy}/>}

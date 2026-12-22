@@ -15,3 +15,12 @@ test("les notices restent distinctes des contenances et des prix", () => {
   assert.equal(second.prices, old.prices);
   assert.equal(second.packaging, old.packaging);
 });
+test("catégorie libre intacte et classement facultatif", () => {
+  const category = "Produits locaux ".repeat(5).trim();
+  const item = revise({}, { category }, "t");
+  assert.equal(profile(item).category, category);
+  assert.equal(
+    profile(revise(item, { category: "" }, "t2")).category,
+    "Non classé",
+  );
+});

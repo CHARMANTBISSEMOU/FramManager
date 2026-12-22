@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { View } from "react-native";
 const files = require("./dossiers.cjs");
 import { Guide, Lots } from "./Guide";
+import Clinic from "./Clinic";
 import Conversation from "./Conversation";
 const Workspace = React.createContext(null);
 import { Text } from "../layout/AppText";
@@ -628,7 +629,8 @@ function Consult({ band: b, file, inventory, today }) {
       update({});
     },
   );
-  const [form, edit] = useState({}),
+  const [turn, restart] = useState(0),
+    [form, edit] = useState({}),
     [plan, update] = useState({});
   const result = orient(form, b);
   let estimate = null,
@@ -683,11 +685,20 @@ function Consult({ band: b, file, inventory, today }) {
       {!!data.history.length && (
         <Button
           label="Reprendre la consultation"
-          onPress={() => edit(data.history[0].form)}
+          onPress={() => {
+            restart(turn + 1);
+            edit(data.history[0].form);
+          }}
         />
       )}
-      <Button label="Nouvelle consultation" onPress={() => edit({})} />
-      <Inputs labels={questions} form={form} change={edit} />
+      <Button
+        label="Nouvelle consultation"
+        onPress={() => {
+          restart(turn + 1);
+          edit({});
+        }}
+      />
+      <Clinic key={turn} form={form} edit={edit} urgent={result.urgent} />
       <Text>
         {result.message} {result.hypothesis}
       </Text>

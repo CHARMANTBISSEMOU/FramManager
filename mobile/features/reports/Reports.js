@@ -144,7 +144,7 @@ export default function Reports({state,route,go,back,commit}){
         <Field label="Nom du produit (saisie ponctuelle)" value={row.name} maxLength={90} onChangeText={name=>vetPatch(row.id,x=>({...x,name}))}/>}
        {canAddVet&&addingVet!==row.id&&<Action compact mode="quiet" label="Créer dans la pharmacie" onPress={()=>{setAddingVet(row.id);setVetForm({...vet.blankForm,name:row.name});}}/>}
        {canAddVet&&addingVet===row.id&&<View style={ui.box}>
-        <VetProductFields value={vetForm} onChange={setVetForm}/>
+        <VetProductFields value={vetForm} onChange={setVetForm} categoryItems={farm?.inventory?.vet?.items??[]}/>
         {entryDate<today&&<Text style={ui.muted}>Un achat saisi ici est daté d’aujourd’hui. Pour ce rapport antérieur, renseignez le prix historique de la consommation si nécessaire.</Text>}
         <Action compact label="Créer et utiliser" disabled={vetBusy} onPress={addVet}/>
         <Action compact mode="quiet" label="Annuler" disabled={vetBusy} onPress={()=>setAddingVet(null)}/>
