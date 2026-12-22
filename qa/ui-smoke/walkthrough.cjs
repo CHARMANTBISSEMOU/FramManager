@@ -66,6 +66,13 @@ async function follow(label,target){await tap(label);has(target); await back();}
  await tap('Taille du texte : Standard');await tap('Grande');assert.equal(JSON.parse(raw).devicePreferences.textSize,'l');await back();has('Entreprises');
  await tap('＋ Créer une entreprise');has('Créer mon espace local');await input('Votre nom','Essai sur simulateur');await tap('Créer et continuer');has('Créer une entreprise');
  await input('Nom de l’entreprise','Entreprise essai');await tap('Créer l’entreprise');has('Entreprise essai');
+ const companyId=JSON.parse(raw).organisations[0].id;
+ await tap('Modifier l’entreprise');has('Modifier l’entreprise');
+ await input('Nom de l’entreprise','Entreprise renommée');await tap('Enregistrer le nom');has('Entreprise renommée');
+ assert.equal(JSON.parse(raw).organisations[0].id,companyId);
+ await tap('Accueil');has('Entreprise renommée');await tap('Entreprise renommée');
+ await tap('Modifier l’entreprise');await input('Nom de l’entreprise','Entreprise essai');await tap('Enregistrer le nom');has('Entreprise essai');
+
  await follow('Invitations','Codes');await follow('Évolution','Bandes en cours');await follow('Modules','Suivre le stock');
  await tap('Créer ma première ferme');await input('Nom de la ferme','Ferme essai');await tap('Créer la ferme');has('Ferme essai');
  await follow('Archives','Aucune bande archivée');await follow('Accès à la ferme','Propriétaire');await follow('Paramètres de la ferme','Types d’aliment');
