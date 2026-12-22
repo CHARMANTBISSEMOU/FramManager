@@ -260,7 +260,9 @@ function latestVetPurchasePrice(data,item,until,detail=false){
 // Use the applicable pharmacy price or latest actual priced receipt. Keep exact
 // purchase total/quantity as the billing basis; report rates are not editable.
 function vetReference(data,item,day){
- const listed=applicableVetPrice(item,day), bought=latestVetPurchasePrice(data??blank(),item,day,true);
+ // An initial purchase may also have created a reference price with the same ID.
+ const corrected=new Set((data?.movements??[]).filter(m=>m.rectification===true&&m.reverses&&m.date<=day).map(m=>m.reverses));
+ const listed=applicableVetPrice({...item,prices:(item?.prices??[]).filter(p=>!corrected.has(p.id))},day), bought=latestVetPurchasePrice(data??blank(),item,day,true);
  if(!listed)return bought;
  if(!bought)return listed;
  if(bought.date>listed.effectiveDate||(bought.date===listed.effectiveDate&&(bought.recordedAt??'')>(listed.recordedAt??'')))return bought;
@@ -331,6 +333,56 @@ function vetPhoto(state,orgId,farmId,itemId,photo){
   return {...data,items:data.items.map(x=>x.id===itemId?{...x,photo}:x)};
  });
 }
+// A correction replaces an erroneous veterinary purchase or manual movement atomically.
+// The original, cancellation and corrected entry remain available in the history.
+function correctionPurchaseForm(row,item){
+ const r=row?.receipt,p=row?.purchase;
+ const base={quantity:'',measure:item.unit,count:'',capacity:'',capacityUnit:item.unit,total:'',unitPrice:''};
+ if(r?.count!=null)return {...base,count:String(r.count),capacity:String(r.capacity),capacityUnit:r.measure,total:r.amountTotal==null?'':String(r.amountTotal)};
+ if(p?.count!=null)return {...base,count:String(p.count),capacity:String(p.packaging.capacity),capacityUnit:p.packaging.measure,total:p.amount==null?'':String(p.count*p.amount)};
+ return {...base,quantity:String(Math.abs(row.deltaMilli)/1000),total:r?.amountTotal==null?'':String(r.amountTotal)};
+}
+const correctAsPurchase=(row,item)=>!!row&&row.deltaMilli>0&&row.countedMilli==null&&vet.measures.includes(item.unit);
+function rectifyVetMovement(state,orgId,farmId,itemId,movementId,input){
+ const id=identifier(input.id),when=movementDate(input.date),reason=clean(input.reason,2,140,'Indiquez le motif de la correction.');
+ const cancelId=identifier(id+'-undo');
+ const next=change(state,orgId,farmId,'vet',data=>{
+  const row=data.movements.find(m=>m.id===movementId&&m.itemId===itemId),item=itemOf(data,itemId);
+  check(row&&!row.reverses&&!row.source&&!item.archived,'Ce mouvement ne peut pas être rectifié ici.');
+  const prior=data.movements.find(m=>m.id===id);
+  const receipt=correctAsPurchase(row,item)?purchaseDetails(item.unit,input,true):null;
+  const counted=row.countedMilli!=null;
+  const qty=receipt?receipt.milli:counted&&/^0(?:[.,]0{1,3})?$/.test(String(input.quantity).trim())?0:quantityMilli(input.quantity);
+  const signature=JSON.stringify([movementId,when,reason,qty,receipt]);
+  if(prior){check(prior.corrects===movementId&&prior.correctionSignature===signature,'Cette saisie a déjà été utilisée.');return data;}
+  check(!data.movements.some(m=>m.reverses===movementId||m.id===cancelId),'Ce mouvement a déjà été rectifié.');
+  if(input.expected!==undefined)check(input.expected===JSON.stringify(row),'Le mouvement a changé. Rouvrez sa fiche avant de rectifier.');
+  const author=state.session,recordedAt=new Date().toISOString();
+  const undo={id:cancelId,itemId,date:row.date,deltaMilli:-row.deltaMilli,reason:'Annulation pour rectification : '+reason,author,recordedAt,reverses:movementId,rectification:true};
+  const baseline=availableMilli(data,itemId,when)+ (undo.date<=when?undo.deltaMilli:0);
+  const replacement={id,itemId,date:when,deltaMilli:counted?qty-baseline:row.deltaMilli<0?-qty:qty,reason,author,recordedAt,
+   corrects:movementId,correctionSignature:signature,...(receipt?{receipt}:{}),...(counted?{countedMilli:qty}:{})};
+  const added=[undo,replacement],reversed=new Set(data.movements.filter(m=>m.reverses).map(m=>m.reverses));
+  // A subsequent physical inventory remains authoritative; preserve its historical count.
+  const countDates=[...new Set(data.movements.filter(m=>m.itemId===itemId&&m.id!==movementId&&m.countedMilli!=null&&!reversed.has(m.id)&&m.date>=([row.date,when].sort()[0])).map(m=>m.date))].sort();
+  for(const d of countDates){
+   const drift=added.filter(m=>m.date<=d).reduce((sum,m)=>sum+m.deltaMilli,0);
+   if(!drift)continue;
+   check(d!==row.date&&d!==when,'Un comptage existe le même jour : rectifiez d’abord ce comptage ou conservez la quantité et la date.');
+   const adjustId=identifier(id+'-count-'+d);
+   check(!data.movements.some(m=>m.id===adjustId),'Identifiant de correction déjà utilisé.');
+   added.push({id:adjustId,itemId,date:d,deltaMilli:-drift,source:'vet-rectification-count',reason:'Conservation du comptage physique après rectification',author,recordedAt,correctionId:id});
+  }
+  const daily=new Map();
+  for(const m of [...timeline(data,itemId),...added])daily.set(m.date,(daily.get(m.date)??0)+m.deltaMilli);
+  let total=0;
+  for(const [d,delta] of [...daily].sort(([a],[b])=>a.localeCompare(b))){
+   total+=delta;check(Number.isSafeInteger(total)&&total>=0,'Stock insuffisant à la date '+d+'. Aucune rectification enregistrée.');
+  }
+  return {...data,movements:[...data.movements,...added]};
+ });
+ return fillMissingVetPrices(next,orgId,farmId,itemId,id);
+}
 function reverseMovement(state,orgId,farmId,kind,movementId,input){
  const id=identifier(input.id),when=movementDate(input.date),reason=clean(input.reason,2,140,'Indiquez le motif de la correction.');
  return change(state,orgId,farmId,kind,data=>{
@@ -399,4 +451,4 @@ function reconcileReports(data,bandId,entries,author,kind){
  }
  return accepted.length?{...data,movements:[...data.movements,...accepted]}:data;
 }
-module.exports={vetPriceFields,vetReference,fillMissingVetPrices,completeVetPurchasePrice,latestVetPurchasePrice,initialVetDetails,purchaseDetails,vetPurchase,vetCount,vetPhoto,reconcileReports,kinds,units,enabled,isOwner,canRead,canEdit,list,setModuleEnabled,addItem,createVetProduct,editVetProduct,applicableVetPrice,priceAt,setPrice,timeline,availableMilli,recordMovement,reverseMovement,setArchived};
+module.exports={correctionPurchaseForm,correctAsPurchase,rectifyVetMovement,vetPriceFields,vetReference,fillMissingVetPrices,completeVetPurchasePrice,latestVetPurchasePrice,initialVetDetails,purchaseDetails,vetPurchase,vetCount,vetPhoto,reconcileReports,kinds,units,enabled,isOwner,canRead,canEdit,list,setModuleEnabled,addItem,createVetProduct,editVetProduct,applicableVetPrice,priceAt,setPrice,timeline,availableMilli,recordMovement,reverseMovement,setArchived};

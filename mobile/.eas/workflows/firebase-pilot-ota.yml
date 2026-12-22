@@ -11,7 +11,7 @@ jobs:
     params:
       platform: android
       channel: preview
-      message: "Rapports : formulaires dépliés en bleu clair"
+      message: "Pharmacie : rectifier quantité et prix d’un achat ou d’un mouvement"
     hooks:
       before_update:
         - run: |
