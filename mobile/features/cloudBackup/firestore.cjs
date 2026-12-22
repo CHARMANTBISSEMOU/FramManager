@@ -6,6 +6,7 @@ const message=(code)=>({
  auth:'Reconnectez-vous avec votre adresse confirmée pour accéder à la sauvegarde.',
  conflict:'Une autre sauvegarde existe ou a changé. Rien n’a été remplacé.',
  invalid:'Sauvegarde inaccessible ou incomplète. Vos données locales sont conservées.',
+ unconfirmed:'Sauvegarde non confirmée par Firebase. Vos données locales sont conservées. Vérifiez la copie en ligne avant de réessayer.',
 }[code]??'Sauvegarde indisponible.');
 function failure(code){return Object.assign(new Error(message(code)),{code});}
 const integer=f=>/^[0-9]+$/.test(f?.integerValue??'')?Number(f.integerValue):NaN;
@@ -17,11 +18,11 @@ function createFirestoreBackup({projectId,auth,fetchImpl=globalThis.fetch,now=()
  async function who(expectedUid){
   const user=auth.getCurrentUser();
   if(!user||typeof user.uid!=='string'||!/^[-_a-zA-Z0-9]{1,128}$/.test(user.uid)||user.emailVerified!==true||(expectedUid!=null&&user.uid!==expectedUid))throw failure('auth');
-  const token=await auth.getIdToken();
-  if(!token||auth.getCurrentUser()?.uid!==user.uid)throw failure('auth');
-  return {uid:user.uid,token,path:'/backupVaults/'+encodeURIComponent(user.uid)};
+  const generation=auth.getSessionVersion?.(), token=await auth.getIdToken();
+  if(!token||auth.getCurrentUser()?.uid!==user.uid||auth.getSessionVersion?.()!==generation)throw failure('auth');
+  return {uid:user.uid,generation,token,path:'/backupVaults/'+encodeURIComponent(user.uid)};
  }
- function alive(s){if(auth.getCurrentUser()?.uid!==s.uid)throw failure('auth');}
+ function alive(s){if(auth.getCurrentUser()?.uid!==s.uid||auth.getSessionVersion?.()!==s.generation)throw failure('auth');}
  async function request(s,path,method='GET',body,allowMissing=false){
   alive(s); let reply, payload;
   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),15000);
@@ -59,11 +60,23 @@ function createFirestoreBackup({projectId,auth,fetchImpl=globalThis.fetch,now=()
      localFiles:num(next.localFiles),savedAt:str(savedAt)},h?{updateTime:h.updateTime}:{exists:false})];
   next.parts.forEach((value,i)=>writes.push(doc(s,slot(i),{revision:num(revision),index:num(i),body:str(value)})));
   for(let i=next.parts.length;i<(h?.count??0);i++)writes.push({delete:db+'/documents'+s.path+slot(i)});
-  await request(s,':commit','POST',{writes});
-  return {uid:s.uid,revision,savedAt,localFiles:next.localFiles};
+  try{await request(s,':commit','POST',{writes});}
+  catch(e){
+   // The server may have committed before the connection dropped. Only an
+   // identical complete remote revision can resolve that ambiguity.
+   if(e.code!=='offline')throw e;
+  }
+  let verified;
+  try{verified=await readSnapshot(s);}
+  catch(e){if(e.code==='auth')throw e;throw failure('unconfirmed');}
+  if(!verified||verified.meta.revision!==revision||verified.meta.savedAt!==savedAt||
+     verified.meta.localFiles!==next.localFiles||!sameParts(verified.parts,next.parts))
+    throw failure('unconfirmed');
+  return verified.meta;
  }
- async function read(){
-  const s=await who(), h=await head(s);
+ const sameParts=(a,b)=>a.length===b.length&&a.every((part,i)=>part===b[i]);
+ async function readSnapshot(s){
+  const h=await head(s);
   if(!h)return null;
   const parts=await Promise.all(Array.from({length:h.count},(_,i)=>request(s,s.path+slot(i),'GET',null,true).then(doc=>{
    const f=doc?.fields;
@@ -72,8 +85,16 @@ function createFirestoreBackup({projectId,auth,fetchImpl=globalThis.fetch,now=()
   })));
   const check=await head(s);
   if(check?.updateTime!==h.updateTime)throw failure('conflict');
-  return {state:m.unpack(h,parts),meta:{uid:s.uid,revision:h.revision,savedAt:h.savedAt,localFiles:h.localFiles}};
+  let snapshot;try{snapshot=m.unpack(h,parts);}catch{throw failure('invalid');}
+  return {state:snapshot,parts,meta:{uid:s.uid,revision:h.revision,savedAt:h.savedAt,localFiles:h.localFiles,verifiedAt:now()}};
  }
- return {status,save,read};
+ async function read(expectedUid){const snapshot=await readSnapshot(await who(expectedUid));if(!snapshot)return null;return {state:snapshot.state,meta:snapshot.meta};}
+ async function verify(state,expectedUid){
+  const s=await who(expectedUid),local=m.pack(state),remote=await readSnapshot(s);
+  if(!remote)return {matched:false,reason:'missing'};
+  if(!sameParts(remote.parts,local.parts))return {matched:false,reason:'different',revision:remote.meta.revision};
+  return {matched:true,meta:remote.meta};
+ }
+ return {status,save,read,verify};
 }
 module.exports={createFirestoreBackup};

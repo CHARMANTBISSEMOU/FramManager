@@ -24,16 +24,29 @@ export default function CloudBackupPanel({auth,backup,sync,state,commit,onSignOu
  }
  if(!user)return null;
  const setStatus=value=>update(()=>{setRemote(value);setAvailable(true);});
- const status=()=>run(async()=>setStatus(await backup.status()));
+ const status=()=>run(async()=>{
+  setStatus(null);
+  if(pristine(latest.current)||!latest.current.localProfile){setStatus(await backup.status());return;}
+  const checked=await sync.verify({getState:()=>latest.current,commit,expectedUid:user.uid,reconcile:true});
+  if(checked.matched){
+   setStatus(checked.meta);update(()=>setNotice('Copie Firebase complète et identique aux données métier de cet appareil.'));
+  }else{
+   setStatus(await backup.status());
+   if(checked.reason==='missing')throw Error('Aucune copie en ligne. Vous pouvez lancer une sauvegarde.');
+   throw Error('Les données de cet appareil diffèrent de la copie en ligne. Aucune donnée n’a été remplacée. Vérifiez le compte et conservez vos données locales.');
+  }
+ });
  const save=()=>{
   if(!live.current)return;
   return run(async()=>{
+   setRemote(null);setAvailable(false);
+   const started=mutationOf(latest.current);
    const written=await sync.flush({getState:()=>latest.current,commit,expectedUid:user.uid});
-   setStatus(written);update(()=>setNotice('Sauvegarde en ligne vérifiée.'));
+   setStatus(written);update(()=>setNotice(mutationOf(latest.current)===started?'Sauvegarde complète, relue et vérifiée sur Firebase.':'Copie précédente vérifiée sur Firebase ; des modifications plus récentes peuvent rester à sauvegarder.'));
   });
  };
  const restore=()=>run(async()=>{
-  const copy=await backup.read();
+  const copy=await backup.read(user.uid);
   if(!copy)throw Error('Ce compte n’a pas encore de sauvegarde.');
   await new Promise((resolve,reject)=>{
    if(!live.current){resolve();return;}

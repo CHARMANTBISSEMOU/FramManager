@@ -1,5 +1,5 @@
 'use strict';
-const all = ['farm.create','farm.access','farm.settings','farm.inventory.view','farm.inventory.manage','band.create','band.manage','company.evolution','company.invite','company.members','band.reports','band.reports.write','band.sales','band.sales.write','band.expenses','band.expenses.write','band.result','band.result.finance','band.result.export'];
+const all = ['farm.create','farm.access','farm.settings','farm.inventory.view','farm.inventory.manage','band.create','band.manage','band.delete','company.evolution','company.invite','company.members','band.reports','band.reports.write','band.sales','band.sales.write','band.expenses','band.expenses.write','band.result','band.result.finance','band.result.export'];
 const baseRoles = () => [{id:'director',label:'Directeur',rights:['company.evolution','band.result']},{id:'accountant',label:'Comptable',rights:['band.expenses','band.expenses.write','band.result','band.result.export','band.sales']},{id:'manager',label:'Gestionnaire',rights:['band.reports','band.reports.write','band.sales','band.sales.write']}];
 const exampleBand = (id,name,day,extra={}) => ({id,name,day,type:'Poulets de chair',arrivalDate:'2026-03-01',received:0,live:0,deaths:0,sacks:0,consumed:0,costs:0,sales:0,archived:false,...extra});
 const exampleFarm = (id,name,bands=[]) => ({id,name,bands,preferences:{feedLabels:'Démarrage, Croissance, Finition',notes:''}});
@@ -55,7 +55,7 @@ function createBand(s,id,fid,input) {
  const o=assertRight(s,id,'band.create'),f=o.farms.find(x=>x.id===fid);
  check(canFarm(o,s.session,f),'Ferme indisponible.');
  const name=label(input.name),type=label(input.type);
- check(!f.bands.some(x=>x.id===input.id),'Bande déjà créée.');
+ check(![...f.bands,...(f.trashedBands??[]).map(t=>t.band)].some(x=>x.id===input.id),'Bande déjà créée ou dans la corbeille.');
  check(/^\d{4}-\d{2}-\d{2}$/.test(input.arrivalDate),'Saisissez une date au format AAAA-MM-JJ.');
  const test=new Date(input.arrivalDate+'T00:00:00Z');
  check(!isNaN(test)&&test.toISOString().slice(0,10)===input.arrivalDate,'Date invalide.');
@@ -76,10 +76,32 @@ function archiveBand(s,id,fid,bid,at) {
  check(canBand(o,s.session,f,b)&&!b.archived,'Bande non modifiable.');
  return patchFarm(s,id,fid,old=>({...old,bands:old.bands.map(x=>x.id===bid?{...x,archived:true,archivedAt:at}:x)}));
 }
+// Les bandes en corbeille sont séparées du tableau métier : aucune agrégation
+// des rapports, charges, prévisions ou évolution ne doit les inclure.
+function canTrashBand(o,uid,f,b){return can(o,uid,'band.delete')&&canBand(o,uid,f,b);}
+function trashBand(s,id,fid,bid,confirmation,at){
+ const o=assertRight(s,id,'band.delete'),f=o.farms.find(x=>x.id===fid),b=f?.bands.find(x=>x.id===bid);
+ check(canTrashBand(o,s.session,f,b),'Bande indisponible ou action non autorisée.');
+ check(confirmation===b.name,'Recopiez exactement le nom de la bande pour confirmer.');
+ check(typeof at==='string'&&Number.isFinite(Date.parse(at)),'Date de suppression invalide.');
+ check(!(f.trashedBands??[]).some(t=>t.band.id===bid),'Cette bande est déjà dans la corbeille.');
+ return patchFarm(s,id,fid,old=>({...old,bands:old.bands.filter(x=>x.id!==bid),trashedBands:[...(old.trashedBands??[]),{band:b,deletedAt:at,deletedBy:s.session}]}));
+}
+function trashEntries(o,uid,f){
+ if(!can(o,uid,'band.delete')||!canFarm(o,uid,f))return [];
+ return (f.trashedBands??[]).filter(t=>canTrashBand(o,uid,f,t.band));
+}
+function restoreBand(s,id,fid,bid){
+ const o=assertRight(s,id,'band.delete'),f=o.farms.find(x=>x.id===fid);
+ const row=trashEntries(o,s.session,f).find(t=>t.band.id===bid);
+ check(row,'Bande indisponible ou action non autorisée.');
+ check(!f.bands.some(b=>b.id===bid),'Une bande de même identifiant existe déjà.');
+ return patchFarm(s,id,fid,old=>({...old,bands:[...old.bands,row.band],trashedBands:old.trashedBands.filter(t=>t.band.id!==bid)}));
+}
 function revokeFarm(s,id,fid,uid) {
  const o=assertRight(s,id,'farm.access'), f=o.farms.find(x=>x.id===fid);
  check(canFarm(o,s.session,f),'Ferme indisponible.');check(uid!==o.owner,'Le propriétaire ne peut pas être retiré.');
- const removed=new Set(f.bands.map(b=>b.id));
+ const removed=new Set([...f.bands,...(f.trashedBands??[]).map(t=>t.band)].map(b=>b.id));
  return patchOrg(s,id,current=>({...current,members:current.members.map(m=>m.id!==uid?m:{...m,farms:m.farms.filter(x=>x!==fid),bands:m.bands.filter(x=>!removed.has(x))})}));
 }
 function manageMember(s,id,uid,role) {
@@ -147,4 +169,4 @@ function addMessage(s,id,text) {
  const message={author:s.session,text:label(text,500)};
  return {...s,requests:s.requests.map(x=>x.id===id?{...x,messages:[...x.messages,message]}:x)};
 }
-module.exports={all,initialState,orgOf,memberOf,can,canFarm,canBand,companies,directory,publicCard,activeBands,createCompany,updateCompanyPhoto,createFarm,updateFarm,addFarmCatalogItem,createBand,updateBand,archiveBand,revokeFarm,manageMember,saveRole,rotateCode,lookupInvitation,acceptInvitation,requestAccess,decideAccess,addMessage};
+module.exports={all,initialState,orgOf,memberOf,can,canFarm,canBand,companies,directory,publicCard,activeBands,createCompany,updateCompanyPhoto,createFarm,updateFarm,addFarmCatalogItem,createBand,updateBand,archiveBand,canTrashBand,trashBand,trashEntries,restoreBand,revokeFarm,manageMember,saveRole,rotateCode,lookupInvitation,acceptInvitation,requestAccess,decideAccess,addMessage};

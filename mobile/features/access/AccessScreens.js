@@ -1,3 +1,4 @@
+import PortableBackup from '../portableBackup/PortableBackup';
 import CloudAccount,{cloudAccountReady} from '../cloudBackup/CloudAccount';
 import {cloudServices} from '../cloudBackup/services';
 import React, {useEffect,useState} from 'react';
@@ -11,7 +12,7 @@ const m=require('./model.cjs');
 const stock=require('../inventory/model.cjs');
 const profiles=require('./local-profile.cjs');
 const textSize=require('../layout/text-size.cjs');
-const {syncStatus}=require('./settings-sync.cjs');
+import SyncStatus from '../cloudBackup/SyncStatus';
 const {safeConsoleUrl}=require('./admin-console-url.cjs');
 const adminConsoleUrl=safeConsoleUrl(process.env.EXPO_PUBLIC_ADMIN_CONSOLE_URL);
 const {effectiveAmount}=require('../bandSettings/model.cjs');
@@ -22,7 +23,7 @@ const today=()=>new Date().toISOString().slice(0,10);
 const fc=n=>new Intl.NumberFormat('fr-FR').format(n)+' FCFA';
 const date=v=>new Intl.DateTimeFormat('fr-FR',{dateStyle:'long',timeZone:'UTC'}).format(new Date(v+'T00:00:00Z'));
 const codeCaption=code=>code.slice(0,3)+' '+code.slice(3);
-const rightLabels={'farm.create':'Créer une ferme','farm.access':'Gérer l’accès à la ferme','farm.settings':'Modifier les paramètres de la ferme','farm.inventory.view':'Consulter le stock de la ferme','farm.inventory.manage':'Gérer les articles, prix et mouvements de la ferme','band.create':'Créer une bande','band.manage':'Paramétrer ou archiver une bande','company.evolution':'Consulter l’évolution','company.invite':'Gérer les codes d’invitation','company.members':'Gérer les membres et les rôles','band.reports':'Consulter les rapports','band.reports.write':'Saisir les rapports','band.sales':'Consulter les ventes','band.sales.write':'Saisir les ventes','band.expenses':'Consulter les dépenses','band.expenses.write':'Saisir les dépenses et les prix','band.result':'Consulter le résultat','band.result.finance':'Modifier le capital et les retraits','band.result.export':'Exporter le résultat en PDF'};
+const rightLabels={'farm.create':'Créer une ferme','farm.access':'Gérer l’accès à la ferme','farm.settings':'Modifier les paramètres de la ferme','farm.inventory.view':'Consulter le stock de la ferme','farm.inventory.manage':'Gérer les articles, prix et mouvements de la ferme','band.create':'Créer une bande','band.manage':'Paramétrer ou archiver une bande','band.delete':'Mettre une bande à la corbeille ou la restaurer','company.evolution':'Consulter l’évolution','company.invite':'Gérer les codes d’invitation','company.members':'Gérer les membres et les rôles','band.reports':'Consulter les rapports','band.reports.write':'Saisir les rapports','band.sales':'Consulter les ventes','band.sales.write':'Saisir les ventes','band.expenses':'Consulter les dépenses','band.expenses.write':'Saisir les dépenses et les prix','band.result':'Consulter le résultat','band.result.finance':'Modifier le capital et les retraits','band.result.export':'Exporter le résultat en PDF'};
 export default function AccessScreens({state,route,go,back,reset,commit}) {
  const {name,orgId,farmId,bandId,requestId,memberId,roleId}=route;
  const o=m.orgOf(state,orgId), member=m.memberOf(o,state.session);
@@ -58,10 +59,10 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
  const Err=error?<Text accessibilityRole="alert" style={ui.error}>{error}</Text>:null;
  const Notice=notice?<Text style={ui.note} accessibilityLiveRegion="polite">{notice}</Text>:null;
  const openWithSession=target=>state.session?go(target):go({name:'login',resume:target});
- const protectedOrg=['company','company-evolution','company-modules','company-invitations','farm-invitations','roles','role-edit','member-role','create-farm','join-farm','requests','farm','farm-access','farm-settings','create-band','archives','band'];
+ const protectedOrg=['company','company-evolution','company-modules','company-invitations','farm-invitations','roles','role-edit','member-role','create-farm','join-farm','requests','farm','farm-access','farm-settings','create-band','archives','band-trash','band-delete','band'];
  if(protectedOrg.includes(name)&&!member)return <Intro title="Espace indisponible" caption="Ce compte n’a pas accès à cette entreprise."/>;
- if(['farm','farm-access','farm-settings','create-band','archives','band'].includes(name)&&!farmOK)return <Intro title="Ferme indisponible" caption="Ce compte n’a pas accès à cette ferme."/>;
- if(name==='band'&&!bandOK)return <Intro title="Bande indisponible" caption="Ce compte n’a pas accès à cette bande."/>;
+ if(['farm','farm-access','farm-settings','create-band','archives','band-trash','band-delete','band'].includes(name)&&!farmOK)return <Intro title="Ferme indisponible" caption="Ce compte n’a pas accès à cette ferme."/>;
+ if(['band','band-delete'].includes(name)&&!bandOK)return <Intro title="Bande indisponible" caption="Ce compte n’a pas accès à cette bande."/>;
  if(name==='home'||name==='directory'){
    const my=m.companies(state);
    return <>
@@ -74,7 +75,6 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
    </>;
  }
  if(name==='settings'){
-  const sync=syncStatus(state,cloudUser,cloudAccountReady);
   return <>
    <Intro title="Paramètres" caption="Gérez votre profil, l’affichage et vos données."/>
    <Section>Affichage</Section>
@@ -102,10 +102,8 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
    <Section>Aide</Section>
    <Action mode="outline" label="Suivre le guide" onPress={()=>go({name:'guide-demo'})}/>
    <Section>Données</Section>
-   <View style={ui.box} accessibilityLiveRegion="polite">
-    <Text style={[ui.tileTitle,{color:sync.synced?'#17643C':'#9C2424'}]}>{sync.synced?'✓ Synchronisées':'× Non synchronisées'}</Text>
-    <Text style={ui.muted}>{sync.message}</Text>
-   </View>
+   <Tile title="Export et import des données" detail="Fichier JSON portable · hors ligne" onPress={()=>go({name:'portable-backup'})}/>
+   <SyncStatus state={state} user={cloudUser}/>
    {cloudUser&&cloudAccountReady?<Action mode="outline" label="Ouvrir la synchronisation" onPress={()=>go({name:'cloud-account'})}/>:null}
    {adminConsoleUrl&&state.session?<><Section>Administration</Section>
     <Tile title="Console de super-administration" detail="Application web séparée · authentification et habilitation vérifiées sur le serveur" onPress={()=>Linking.openURL(adminConsoleUrl).catch(()=>Alert.alert('Console indisponible','Le navigateur n’a pas pu ouvrir la console.'))}/>
@@ -113,6 +111,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
    {cloudUser?<Action mode="outline" label="Se déconnecter" onPress={()=>{cloudServices.auth.signOut();refreshCloud(v=>v+1);}}/>:null}
   </>;
  }
+ if(name==='portable-backup')return <PortableBackup state={state} commit={commit}/>;
  if(name==='cloud-account')return <CloudAccount state={state} commit={commit}/>;
  if(name==='account')return <>
    <Intro title="Profil et compte" caption="L’espace local et le compte en ligne sont distincts."/>
@@ -268,6 +267,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
     {stock.canRead(state,orgId,farmId,'vet')&&<Tile title="Ouvrir la Pharmacie" detail="Raccourci vers le module séparé" onPress={()=>orgTarget('module-hub',{kind:'vet'})}/>}
     <Tile title="Modules liés" detail="Consulter les liaisons approuvées pour cette ferme" onPress={()=>orgTarget('module-links-available')}/>
     <Tile title="Archives" detail="Consulter les bandes terminées" onPress={()=>orgTarget('archives')}/>
+    {allowed('band.delete')&&<Tile title="Corbeille des bandes" detail="Bandes retirées de l’évolution, restaurables" onPress={()=>orgTarget('band-trash')}/>}
     {allowed('farm.access')&&<Tile title="Accès à la ferme" detail="Personnes autorisées et retrait d’accès" onPress={()=>orgTarget('farm-access')}/>}
     {allowed('farm.settings')&&<Tile title="Paramètres de la ferme" detail="Nom, listes de saisie et préférences" onPress={()=>orgTarget('farm-settings')}/>}</View></>}
    </>;
@@ -289,6 +289,22 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
     {Err}<Action label="Créer la bande" onPress={()=>{const id=uid();run(s=>m.createBand(s,orgId,farmId,{...draft,id}),()=>go({name:'band',orgId,farmId,bandId:id},{replace:true}));}}/>
    </>;
  }
+ if(name==='band-trash'){
+  if(!allowed('band.delete'))return <Intro title="Corbeille indisponible"/>;
+  const rows=m.trashEntries(o,state.session,f);
+  return <><Intro title="Corbeille des bandes" kicker={f.name} caption="Ces bandes ne figurent plus dans l’évolution, les résultats cumulés ni les prévisions."/>
+    {!rows.length&&<Text style={ui.muted}>Aucune bande dans la corbeille.</Text>}
+    {rows.map(t=><View key={t.band.id} style={ui.box}><Text style={ui.tileTitle}>{t.band.name}</Text><Text style={ui.muted}>Retirée le {t.deletedAt.slice(0,10)} · {t.band.archived?'Terminée':'En cours'}</Text>
+     <Action compact label="Restaurer la bande" mode="outline" onPress={()=>Alert.alert('Restaurer la bande ?',t.band.name+' réapparaîtra dans son état précédent.',[{text:'Annuler',style:'cancel'},{text:'Restaurer',onPress:()=>run(s=>m.restoreBand(s,orgId,farmId,t.band.id))}])}/></View>)}{Err}</>;
+ }
+ if(name==='band-delete'){
+  if(!m.canTrashBand(o,state.session,f,b))return <Intro title="Suppression non autorisée"/>;
+  return <><Intro title="Supprimer la bande" kicker={f.name+' / '+b.name} caption="La bande sera placée dans la corbeille, à l’écart des archives et de l’évolution."/>
+   <Text style={ui.note}>Les rapports, ventes et dépenses de cette bande sont conservés pour restauration. Les mouvements physiques de stock existants ne sont pas annulés automatiquement : vérifiez le stock séparément si nécessaire.</Text>
+   <Field label={'Recopiez le nom : '+b.name} value={draft.text} maxLength={70} onChangeText={v=>set('text',v)}/>
+   {Err}<Action label="Placer dans la corbeille" mode="danger" disabled={draft.text!==b.name} onPress={()=>run(s=>m.trashBand(s,orgId,farmId,bandId,draft.text,new Date().toISOString()),()=>{back();back();})}/>
+   <Action label="Annuler" mode="outline" onPress={back}/></>;
+ }
  if(name==='band'){
   const n=new Intl.NumberFormat('fr-FR'),result=balance(b),pendingPrice=journal(b).some(e=>e.amount===null);
   const day=today(),canWrite=right=>!b.archived&&day>=b.arrivalDate&&allowed(right);
@@ -303,7 +319,8 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
    <View style={ui.box}>{[['Charges totales',fc(totalCharges(b))],['Ventes à ce jour',fc(effectiveAmount(b,'sales'))],[result>=0?'Bénéfice '+(b.archived&&!pendingPrice?'final':'provisoire'):'Perte '+(b.archived&&!pendingPrice?'finale':'provisoire'),(result>0?'+':'')+fc(result)]].map(([key,value],i)=><View key={key} style={[ui.moneyRow,i>0&&{borderTopWidth:1,borderTopColor:colors.line}]}><Text style={ui.muted}>{key}</Text><Text style={ui.metricVal}>{value}</Text></View>)}</View>
    <Section>Activités de la bande</Section>
    {activities.filter(([right])=>allowed(right)).map(([right,title,detail,target],i)=><Tile key={target} title={title} detail={detail} tint={i===0} onPress={()=>orgTarget(target)}/>)}
-   {allowed('band.manage')&&!b.archived&&<View style={ui.cluster}><Action label="Terminer et archiver la bande" mode="danger" onPress={()=>Alert.alert('Terminer et archiver la bande ?',b.name+' restera consultable en lecture seule.',[{text:'Annuler',style:'cancel'},{text:'Archiver',style:'destructive',onPress:()=>run(s=>m.archiveBand(s,orgId,farmId,bandId,new Date().toISOString()))}])}/></View>}{Err}
+   {allowed('band.manage')&&!b.archived&&<View style={ui.cluster}><Action label="Terminer et archiver la bande" mode="danger" onPress={()=>Alert.alert('Terminer et archiver la bande ?',b.name+' restera consultable en lecture seule.',[{text:'Annuler',style:'cancel'},{text:'Archiver',style:'destructive',onPress:()=>run(s=>m.archiveBand(s,orgId,farmId,bandId,new Date().toISOString()))}])}/></View>}
+   {m.canTrashBand(o,state.session,f,b)&&<Action label="Supprimer la bande" mode="danger" onPress={()=>orgTarget('band-delete')}/>} {Err}
   </>;
  }
  return <Intro title="Écran non disponible dans cette version locale" caption="Le parcours lié à cette activité n’est pas encore raccordé."/>;

@@ -153,6 +153,6 @@ function createFirebaseAuth({projectId,apiKey,fetchImpl=globalThis.fetch,emulato
   session={...session,email:account.email??session.email,emailVerified:true};
   emit();return true;
  }
- return {signIn,signUp,requestPasswordReset,getCurrentUser,getIdToken,sendVerification,verificationState,recheckVerification,signOut,subscribe};
+ return {signIn,signUp,requestPasswordReset,getCurrentUser,getSessionVersion:()=>epoch,getIdToken,sendVerification,verificationState,recheckVerification,signOut,subscribe};
 }
 module.exports={createFirebaseAuth,RESET,INVALID,VERIFY_SENT,VERIFY_WAIT,VERIFY_THROTTLED,VERIFY_COOLDOWN_MS,VERIFY_THROTTLE_MS};

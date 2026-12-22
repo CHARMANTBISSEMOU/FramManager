@@ -139,7 +139,7 @@ function editVetProduct(state,orgId,farmId,itemId,input){
   const unit=packaging?.measure??item.unit;
   if(unit!==item.unit){
    const farm=moduleContext(state,orgId,farmId,'vet').farm;
-   const used=farm.bands.some(b=>[...Object.values(b.reports??{}),...Object.values(b.reportDrafts??{})]
+   const used=[...farm.bands,...(farm.trashedBands??[]).map(t=>t.band)].some(b=>[...Object.values(b.reports??{}),...Object.values(b.reportDrafts??{})]
     .some(r=>r.products?.some(x=>x.catalogId===itemId)));
    check(!used&&!timeline(data,itemId).length,'L’unité de ce produit est déjà utilisée dans le stock ou les rapports. Créez un autre produit pour changer d’unité.');
   }

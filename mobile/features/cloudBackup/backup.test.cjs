@@ -12,7 +12,7 @@ function fixture(){
  return s;
 }
 function testApi(){
- const docs=new Map();let seq=0, network=true, badUid=false;
+ const docs=new Map();let seq=0, network=true, badUid=false, acknowledgement="normal";
  const fetchImpl=async(url,opt)=>{
   if(!network)throw new Error('offline');
   const path=url.split('/documents')[1];
@@ -25,15 +25,19 @@ function testApi(){
    const k=w.update?.name.split('/documents')[1],old=docs.get(k),expect=w.currentDocument;
    if(expect&&(expect.exists===false?!!old:old?.updateTime!==expect.updateTime))return send({},412);
   }
+  if(acknowledgement==='fake')return send({});
   for(const w of writes){
    if(w.delete)docs.delete(w.delete.split('/documents')[1]);else
     docs.set(w.update.name.split('/documents')[1],{fields:w.update.fields,updateTime:String(++seq)});
   }
+  if(acknowledgement==='lost')throw Error('response lost');
+  if(acknowledgement==='lost-offline'){network=false;throw Error('response lost');}
+  if(acknowledgement==='corrupt')docs.get('/backupVaults/userA/pieces/p00').fields.body.stringValue='{}';
   return send({});
  };
  const account={getCurrentUser:()=>({uid:'userA',emailVerified:!badUid}),getIdToken:async()=> 'fake'};
  const service=createFirestoreBackup({projectId:'demo-frammanager',auth:account,fetchImpl});
- return {service,docs,offline:()=>network=false,unverified:()=>badUid=true};
+ return {service,docs,offline:()=>network=false,online:()=>network=true,ack:v=>acknowledgement=v,unverified:()=>badUid=true};
 }
 test('un autre téléphone retrouve entreprises et bande; la réouverture conserve le profil',async()=>{
  const origin=fixture(), restored=testApi();
@@ -111,4 +115,48 @@ test('le dépôt refuse un destinataire inattendu avant toute requête Firestore
  const t=testApi();
  await assert.rejects(t.service.save(fixture(),null,'userB'),e=>e.code==='auth');
  assert.equal(t.docs.size,0);
+});
+
+test('une réponse de commit seule ne constitue pas une sauvegarde vérifiée',async()=>{
+ for(const mode of ['fake','corrupt']){
+  const t=testApi();t.ack(mode);
+  await assert.rejects(t.service.save(fixture(),null,'userA'),e=>e.code==='unconfirmed');
+ }
+});
+test('réponse de commit perdue : lecture exacte confirme, jamais le code HTTP seul',async()=>{
+ const t=testApi();t.ack('lost');
+ const receipt=await t.service.save(fixture(),null,'userA');
+ assert.equal(receipt.revision,1);assert.ok(receipt.verifiedAt);
+});
+test('réponse perdue et réseau coupé : pas de reçu vert, contrôle manuel réassocie copie identique',async()=>{
+ const {createBackupSync}=require('./sync.cjs'),t=testApi(),events=[];
+ const auth={getCurrentUser:()=>({uid:'userA',emailVerified:true})};
+ let state=fixture();const sync=createBackupSync({auth,backup:t.service,onDiagnostic:x=>events.push(x)});
+ const io={getState:()=>state,commit:async f=>{state=f(state);},expectedUid:'userA'};
+ t.ack('lost-offline');await assert.rejects(sync.flush(io),e=>e.code==='unconfirmed');
+ assert.equal(state.cloudBackupMeta,undefined);
+ assert.deepEqual(events,[{event:'sync-verification-failed',surface:'mobile',release:'unknown'}]);
+ t.online();const verified=await sync.verify({...io,reconcile:true});
+ assert.equal(verified.matched,true);assert.equal(state.cloudBackupMeta.revision,1);
+ const stateBefore=state;
+ state={...state,organisations:[{...state.organisations[0],name:'autre'}],backupMutation:1};
+ assert.equal((await sync.verify({...io,reconcile:true})).matched,false);
+ assert.equal(state.cloudBackupMeta,stateBefore.cloudBackupMeta);
+});
+test('absence de réseau ordinaire avant envoi n’est pas rapportée comme incident',async()=>{
+ const {createBackupSync}=require('./sync.cjs'),t=testApi(),events=[];
+ const auth={getCurrentUser:()=>({uid:'userA',emailVerified:true})};
+ const sync=createBackupSync({auth,backup:t.service,onDiagnostic:x=>events.push(x)});
+ t.offline();
+ await assert.rejects(sync.flush({getState:fixture,commit:async()=>{},expectedUid:'userA'}),e=>e.code==='offline');
+ assert.deepEqual(events,[]);
+});
+test('diagnostics techniques de session : aucun texte brut, répétition passive et changement de compte',()=>{
+ const {createLocalSyncDiagnostics}=require('./local-diagnostics.cjs');
+ let identity='A:1';const d=createLocalSyncDiagnostics({getIdentity:()=>identity});
+ const event={event:'sync-verification-failed',surface:'mobile',release:'unknown',body:'secret'};
+ assert.equal(d.add(event),true);assert.equal(d.add(event),false);
+ assert.deepEqual(d.snapshot(),[{event:'sync-verification-failed',surface:'mobile',release:'unknown'}]);
+ identity='A:2';assert.equal(d.snapshot().length,0);
+ identity=null;assert.equal(d.add(event),false);
 });

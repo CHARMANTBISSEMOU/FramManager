@@ -11,7 +11,7 @@ jobs:
     params:
       platform: android
       channel: preview
-      message: "Firebase : vérification d’adresse et aide du guide sur les indésirables"
+      message: "Sauvegarde vérifiée sur Firebase, corbeille des bandes et export/import JSON"
     hooks:
       before_update:
         - run: |
