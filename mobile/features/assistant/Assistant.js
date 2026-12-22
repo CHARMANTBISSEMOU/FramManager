@@ -80,7 +80,7 @@ function Entry({ state, orgId, farmId, vet = false }) {
     </>
   );
 }
-function useFile(key, initial) {
+function useFile(key, initial, onDelete) {
   const { state, commit } = React.useContext(Workspace);
   const row = files.read(state, key);
   const [data, set] = useState(() => ({ ...initial, ...row?.data })),
@@ -93,7 +93,10 @@ function useFile(key, initial) {
     try {
       await commit((current) => files.change(current, key, action));
       if (action.type === "save") set(action.data);
-      if (action.type === "delete") set(initial);
+      if (action.type === "delete") {
+        set(initial);
+        onDelete?.();
+      }
       tell(
         action.type === "delete"
           ? "Dossier local effacé."
@@ -349,6 +352,8 @@ function Study({ scope }) {
           {form.plan && (
             <Sizing
               tariffs={step === 1 ? scope.tariffs(form.start) : []}
+              start={form.start}
+              end={form.end}
               plan={form.plan}
               step={step}
               update={(plan) => change({ ...form, plan })}
@@ -564,10 +569,17 @@ function Vet({ scope }) {
   );
 }
 function Consult({ band: b, file, inventory, today }) {
-  const { data, save, ready, status, tell, privacy } = useFile(file, {
-    history: [],
-    plans: [],
-  });
+  const { data, save, ready, status, tell, privacy } = useFile(
+    file,
+    {
+      history: [],
+      plans: [],
+    },
+    () => {
+      edit({});
+      update({});
+    },
+  );
   const [form, edit] = useState({}),
     [plan, update] = useState({});
   const result = orient(form, b);
@@ -913,9 +925,14 @@ function planLines(plan) {
     ),
   ];
 }
-function Sizing({ plan, update, step, tariffs }) {
+function Sizing({ plan, update, step, tariffs, start, end }) {
   let result, error;
   try {
+    if (
+      plan.recipe &&
+      (plan.recipe.date !== start || plan.recipe.end !== (end || ""))
+    )
+      throw Error("Resélectionnez la formule après modification des dates.");
     result = sizing(plan);
   } catch (e) {
     error = e.message;

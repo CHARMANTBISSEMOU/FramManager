@@ -39,6 +39,20 @@ function testApi(){
  const service=createFirestoreBackup({projectId:'demo-frammanager',auth:account,fetchImpl});
  return {service,docs,offline:()=>network=false,online:()=>network=true,ack:v=>acknowledgement=v,unverified:()=>badUid=true};
 }
+test('dossier privé inclus seulement après accord lié au compte vérifié',async()=>{
+ const files=require('../assistant/dossiers.cjs'),api=testApi().service;
+ let s=fixture();
+ const key=JSON.stringify(['poultry-v1',s.session,'org','farm','study']);
+ s=files.change(s,key,{type:'save',data:{A:{label:'Projet fictif'},B:{}}});
+ s.cloudBackupMeta=await api.save(s,null,'userA');
+ assert.equal((await api.read('userA')).state.assistantFiles,undefined);
+ s=files.change(s,key,{type:'cloud',uid:'userA'});
+ await api.save(s,1,'userA');
+ assert.equal((await api.verify(s,'userA')).matched,true);
+ const {state,meta}=await api.read('userA');
+ assert.equal(files.read(model.restoreOnEmpty(initialState(),state,meta),key).data.A.label,'Projet fictif');
+ await assert.rejects(api.read('userB'));
+});
 test('un autre téléphone retrouve entreprises et bande; la réouverture conserve le profil',async()=>{
  const origin=fixture(), restored=testApi();
  const last=await restored.service.save(origin,null);assert.equal(last.revision,1);

@@ -50,9 +50,9 @@ function unpack(envelope,parts,uid){
  dossiers.validate(decoded,"cloud",uid);return validate(decoded);
 }
 function pristine(s){
- return s?.schema===1&&!s.cloudResetPending&&!s.assistantFiles?.rows?.length&&s.session==null&&s.localProfile==null&&
+ return s?.schema===1&&!s.cloudResetPending&&s.session==null&&s.localProfile==null&&
    Array.isArray(s.organisations)&&!s.organisations.length&&Array.isArray(s.requests)&&!s.requests.length&&
-   (s.feedStores?.length??0)===0&&(s.moduleLinkRequests?.length??0)===0;
+   !s.assistantFiles?.rows?.length&&(s.feedStores?.length??0)===0&&(s.moduleLinkRequests?.length??0)===0;
 }
 function restoreOnEmpty(current,snapshot,meta){
  if(!pristine(current))throw Error('Cet appareil contient déjà un espace local. La restauration ne le remplacera pas.');

@@ -170,6 +170,25 @@ async function run() {
   await press("Vendre au kg vif");
   await fill("Prix par kg vif (FCFA)", "1000");
   await fill("Délai de paiement après vente (jours)", "10");
+  await press("Ajouter un acompte client");
+  await fill("Date de tranche (AAAA-MM-JJ)", "2026-01-15");
+  await fill("Montant de tranche (FCFA)", "10000");
+  assert.match(
+    JSON.stringify(root.toJSON()).replace(/\s/g, ""),
+    /Reliquat.*142000FCFA/,
+  );
+  await press("Retirer cette tranche");
+  assert.match(
+    JSON.stringify(root.toJSON()).replace(/\s/g, ""),
+    /Reliquat.*152000FCFA/,
+  );
+  await press("Ajouter un acompte client");
+  await fill("Date de tranche (AAAA-MM-JJ)", "2026-01-15");
+  await fill("Montant de tranche (FCFA)", "10000");
+  await press("Partager le PDF • Devis prévisionnel");
+  assert.match(printed, /Acompte • 2026-01-15 • 10000 FCFA/);
+  assert.match(printed.replace(/\s/g, ""), /142000FCFA/);
+  await press("Retirer cette tranche");
   await press("Fractionner les encaissements");
   await fill("Date de tranche (AAAA-MM-JJ)", "2026-02-10");
   await fill("Montant de tranche (FCFA)", "50000");
@@ -194,7 +213,7 @@ async function run() {
   await fill("Prix du lot acheté (FCFA)", "4500");
   await press("Utiliser le coût du mélange par kg");
   assert.equal(control("Field", "Prix par kg (FCFA)").value, "112.500");
-  assert.equal(shared, 0);
+  assert.equal(shared, 1);
   await press("Partager le PDF • Devis prévisionnel");
   assert.match(printed, /4500 FCFA/);
   assert.match(printed, /80 poussins/);
@@ -220,8 +239,13 @@ async function run() {
   );
   assert.match(JSON.stringify(root.toJSON()), /Contactez immédiatement/);
   await press("Partager le PDF • Suivi vétérinaire");
-  assert.equal(shared, 2);
+  assert.equal(shared, 3);
   assert.match(printed, /Observation fictive/);
+  await press("Effacer ce dossier local");
+  await press("Annuler l’effacement");
+  await press("Effacer ce dossier local");
+  await press("Confirmer l’effacement du dossier");
+  assert.equal(control("Action", "Reprendre la consultation"), undefined);
   state.session = "intrus";
   await mount("../inventory/Inventory", "inventory-list");
   assert.equal(control("Action", "Vétérinaire IA"), undefined);

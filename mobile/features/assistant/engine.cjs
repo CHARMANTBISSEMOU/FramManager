@@ -9,6 +9,12 @@ const references = {
     "OMSA 2024 • Code terrestre 7.10 • bien-être des poulets de chair • https://www.woah.org/fileadmin/Home/eng/Health_standards/tahc/2024/en_chapitre_aw_broiler_chicken.htm",
 };
 function context(state, orgId, farmId, vet) {
+  if (
+    state.cloudResetPending ||
+    !state.session ||
+    (state.localProfile && state.localProfile.id !== state.session)
+  )
+    return null;
   const org = a.orgOf(state, orgId),
     farm = org?.farms.find((x) => x.id === farmId);
   if (!a.canFarm(org, state.session, farm)) return null;
