@@ -14,8 +14,11 @@ function split({ start, end, delay, out, revenue }, rows = []) {
       amount <= 0
     )
       throw Error("Montant de tranche invalide.");
+    if (row.advance && (!row.incoming || row.date >= end))
+      throw Error("Un acompte doit précéder la vente.");
     if (row.incoming) {
-      if (row.date < end) throw Error("Encaissement avant vente.");
+      if (row.date < end && !row.advance)
+        throw Error("Identifiez cet encaissement comme acompte.");
       received -= amount;
     } else {
       if (row.date < start) throw Error("Paiement avant le début.");

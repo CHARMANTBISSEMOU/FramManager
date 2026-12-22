@@ -146,3 +146,54 @@ test("seules les formules personnelles à la date choisie sont proposées", () =
   assert.equal(tariffs(state, "o", "f", A.end).length, 1);
   assert.deepEqual(tariffs(state, "o", "f", "2025-12-31"), []);
 });
+test("marge et trésorerie A/B, acompte explicite et annulation", () => {
+  const base = { ...A, capital: 2100000, delay: 10 };
+  const a = quote({
+    ...base,
+    installments: [
+      { date: "2026-01-20", amount: 405000 },
+      { date: A.end, incoming: true, amount: 2200000 },
+    ],
+  });
+  assert.deepEqual(
+    [a.margin, a.timeline.need, a.timeline.remainder],
+    [730000, 305000, 935000],
+  );
+  const expense = { date: "2026-01-20", amount: 352500 };
+  const advance = {
+    date: "2026-01-19",
+    amount: 300000,
+    incoming: true,
+    advance: true,
+  };
+  const b = {
+    ...base,
+    out: 2352500,
+    sold: 930,
+    feed: 3500,
+    rate: 315,
+    reserve: 50000,
+  };
+  const q = quote({ ...b, installments: [advance, expense] });
+  assert.deepEqual(q.timeline.minimum, { day: expense.date, balance: 47500 });
+  assert.deepEqual(
+    [
+      q.margin,
+      q.timeline.remainder,
+      q.timeline.need,
+      q.timeline.withReserve,
+      q.timeline.schedule.at(-1).balance,
+    ],
+    [716500, 2769000, 0, 2500, 2816500],
+  );
+  assert.equal(quote({ ...b, installments: [expense] }).timeline.need, 252500);
+  for (const patch of [
+    { amount: 1.1 },
+    { amount: 3069001 },
+    { date: A.end },
+    { advance: false },
+  ])
+    assert.throws(() =>
+      quote({ ...b, installments: [{ ...advance, ...patch }] }),
+    );
+});

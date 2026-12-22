@@ -177,6 +177,29 @@ function summary(q) {
       " FCFA/kg vif",
     "Marge sur ventes " + n(q.salesMargin) + " %",
     "Financement supplémentaire " + n(q.timeline?.need) + " FCFA",
+    ...(q.timeline
+      ? [
+          "Solde minimal " +
+            n(q.timeline.minimum.balance) +
+            " FCFA le " +
+            q.timeline.minimum.day,
+          "Réserve " +
+            n(q.timeline.reserve) +
+            " FCFA • financement pour la préserver " +
+            n(q.timeline.withReserve) +
+            " FCFA",
+          "Reliquat à encaisser le " +
+            q.timeline.settlement +
+            " • " +
+            n(q.timeline.remainder) +
+            " FCFA",
+          "Sans échelonnement, déficit " +
+            n(q.timeline.baseline) +
+            " FCFA. Réduction du besoin " +
+            n(q.timeline.baseline - q.timeline.need) +
+            " FCFA. La marge reste inchangée.",
+        ]
+      : []),
     ...(q.timeline?.schedule ?? []).map(
       (x) => x.day + " • solde " + n(x.balance) + " FCFA",
     ),
@@ -333,7 +356,11 @@ function Study({ scope }) {
                 ...planLines(data[k].plan),
                 ...(data[k].installments ?? []).map(
                   (x) =>
-                    (x.incoming ? "Encaissement" : "Paiement") +
+                    (x.advance
+                      ? "Acompte"
+                      : x.incoming
+                        ? "Encaissement"
+                        : "Paiement") +
                     " • " +
                     x.date +
                     " • " +
@@ -1013,6 +1040,17 @@ function Payments({ form, change }) {
   return (
     <>
       <Section>Échelonner les règlements</Section>
+      {!form.plan && (
+        <Inputs
+          labels={{ reserve: "Réserve de trésorerie facultative (FCFA)" }}
+          form={form}
+          change={change}
+        />
+      )}
+      <Button
+        label="Ajouter un acompte client"
+        onPress={() => replace([...rows, { incoming: true, advance: true }])}
+      />
       <Note>
         Le reste est payé au début et encaissé après le délai indiqué. Le calcul
         d’effectif suppose par prudence que toutes les dépenses précèdent les
@@ -1021,7 +1059,12 @@ function Payments({ form, change }) {
       {rows.map((row, i) => (
         <React.Fragment key={i}>
           <Section>
-            {row.incoming ? "Encaissement" : "Paiement"} {i + 1}
+            {row.advance
+              ? "Acompte"
+              : row.incoming
+                ? "Encaissement"
+                : "Paiement"}{" "}
+            {i + 1}
           </Section>
           <Inputs
             labels={{

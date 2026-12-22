@@ -85,7 +85,11 @@ function cash(events, capital = 0) {
     need = Math.max(need, -balance);
     return { day, balance };
   });
-  return { need, schedule };
+  const minimum = schedule.reduce(
+    (min, x) => (!min || x.balance < min.balance ? x : min),
+    null,
+  );
+  return { need, schedule, minimum };
 }
 const groups = [
   [
@@ -176,13 +180,25 @@ function quote(form) {
   const kg = sold != null && weight ? sold * weight : null;
   if ([food, cost, revenue].some((x) => x != null && !Number.isSafeInteger(x)))
     throw Error("Montant trop élevé.");
-  const timeline =
-    start && end && [capital, out, delay, revenue].every((x) => x != null)
-      ? cash(
-          require("./finance.cjs").split({ ...v, revenue }, form.installments),
-          capital,
-        )
-      : null;
+  let timeline = null;
+  if (start && end && [capital, out, delay, revenue].every((x) => x != null)) {
+    const events = require("./finance.cjs").split(
+      { ...v, revenue },
+      form.installments,
+    );
+    const reserve = plan
+      ? numeric(form.plan.reserve, "réserve", true)
+      : (numeric(form.reserve, "réserve", true) ?? 0);
+    const flow = cash(events, capital);
+    timeline = {
+      ...flow,
+      reserve,
+      withReserve: Math.max(0, reserve - flow.minimum.balance),
+      baseline: Math.max(0, out - capital),
+      remainder: events.at(-1)[1],
+      settlement: events.at(-1)[0],
+    };
+  }
   return {
     plan: plan?.row,
     missing,
