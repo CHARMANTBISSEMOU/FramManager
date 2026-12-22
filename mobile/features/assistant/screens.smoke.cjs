@@ -114,6 +114,44 @@ const fill = (label, value) =>
 async function run() {
   await mount("../access/AccessScreens", "farm");
   await press("Assistant expert avicole");
+  await press("Scénario B");
+  await press("Calculer l’effectif selon mon budget");
+  const { labels, phaseLabels } = require("./sizing.cjs");
+  for (const [key, val] of Object.entries({
+    capital: 140000,
+    reserve: 10000,
+    capacity: 150,
+    weight: 2,
+    fixed: 10000,
+    equipment: 5000,
+    depreciation: 1000,
+    chick: 400,
+    unit: 100,
+    loss: 5,
+  }))
+    await fill(labels[key], String(val));
+  await press("Étape suivante");
+  for (const [key, val] of Object.entries({
+    grams: 3000,
+    pack: 50,
+    amount: 10000,
+  }))
+    await fill(phaseLabels[key], String(val));
+  await press("Retenir 90 sujets • solde libre 10 000 FCFA");
+  await press("Enregistrer les scénarios");
+  await press("Fermer • Assistant expert avicole");
+  await press("Assistant expert avicole");
+  await press("Scénario B");
+  assert.equal(
+    control("Field", "Effectif retenu (vide pour le maximum)").value,
+    "90",
+  );
+  await fill(labels.capacity, "80");
+  assert.match(JSON.stringify(root.toJSON()), /Effectif indisponible/);
+  await fill("Effectif retenu (vide pour le maximum)", "");
+  await press("Combien de poussins ?");
+  assert.match(JSON.stringify(root.toJSON()), /80 poussins retenus/);
+  await press("Scénario A");
   await fill("Poussins reçus vivants", "1000");
   await press("Enregistrer les scénarios");
   await press("Fermer • Assistant expert avicole");

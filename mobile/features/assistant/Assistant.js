@@ -131,6 +131,34 @@ function evaluate(form) {
 function summary(q) {
   if (q.error) return q.error;
   return [
+    ...(q.plan
+      ? [
+          q.plan.count +
+            " poussins • " +
+            q.plan.sold +
+            " vendus prévus • " +
+            n(q.plan.feed) +
+            " kg consommés",
+          "À payer " +
+            n(q.plan.out) +
+            " FCFA • disponible après réserve " +
+            n(q.plan.free) +
+            " FCFA",
+          ...q.plan.detail.map(
+            (x) =>
+              x.name +
+              " • " +
+              x.bags +
+              " sacs à acheter pour " +
+              n(x.paid) +
+              " FCFA • " +
+              n(x.kg) +
+              " kg utilisés • reste " +
+              n(x.left) +
+              " kg",
+          ),
+        ]
+      : []),
     "Durée " + n(q.days) + " j • " + n(q.sacks) + " sacs équivalents de 50 kg",
     "Aliment " + n(q.food) + " FCFA • charges " + n(q.cost) + " FCFA",
     "Ventes " + n(q.revenue) + " FCFA • marge " + n(q.margin) + " FCFA",
@@ -151,6 +179,11 @@ function summary(q) {
       : "Hypothèses complètes, à confirmer.",
   ].join("\n");
 }
+const planGroups = [
+  { start: groups[0][1].start, end: groups[0][1].end },
+  {},
+  { price: groups[2][1].price, delay: groups[2][1].delay },
+];
 function Study({ scope }) {
   const { data, set, save, ready, status, tell } = useFile(scope.key, {
     A: {},
@@ -196,11 +229,40 @@ function Study({ scope }) {
           <Section>
             {step + 1}/3 • {groups[step][0]}
           </Section>
-          <Inputs labels={groups[step][1]} form={form} change={change} />
+          {step === 0 && (
+            <Button
+              label={
+                form.plan
+                  ? "Revenir au devis manuel"
+                  : "Calculer l’effectif selon mon budget"
+              }
+              onPress={() =>
+                change({
+                  ...form,
+                  plan: form.plan
+                    ? undefined
+                    : (form.savedPlan ?? { phases: [{}] }),
+                  savedPlan: form.plan ?? form.savedPlan,
+                })
+              }
+            />
+          )}
+          <Inputs
+            labels={form.plan ? planGroups[step] : groups[step][1]}
+            form={form}
+            change={change}
+          />
+          {form.plan && (
+            <Sizing
+              plan={form.plan}
+              step={step}
+              update={(plan) => change({ ...form, plan })}
+            />
+          )}
           {step === 2 && (
             <Market bands={scope.bands} form={form} change={change} />
           )}
-          {step === 1 && <Recipe form={form} change={change} />}
+          {step === 1 && !form.plan && <Recipe form={form} change={change} />}
           {step > 0 && (
             <Button label="Étape précédente" onPress={() => move(step - 1)} />
           )}
@@ -236,15 +298,16 @@ function Study({ scope }) {
               k + " • " + (data[k].label || "Sans titre"),
               data[k].source || "Tarifs à documenter",
               data[k].marketSource || "",
-              ...(data[k].ingredients ?? []).map((x) =>
+              ...planLines(data[k].plan),
+              ...(data[k].plan ? [] : (data[k].ingredients ?? [])).map((x) =>
                 [
                   x.name || "Ingrédient",
                   (x.used || "—") + " kg utilisés",
                   (x.price || "—") + " FCFA / " + (x.pack || "—") + " kg",
                 ].join(" • "),
               ),
-              ...groups.flatMap(([, labels]) =>
-                Object.entries(labels).map(
+              ...groups.flatMap(([, fields], i) =>
+                Object.entries(data[k].plan ? planGroups[i] : fields).map(
                   ([key, label]) => label + " • " + (data[k][key] || "—"),
                 ),
               ),
@@ -261,7 +324,12 @@ function Study({ scope }) {
         onChangeText={type}
         maxLength={300}
       />
-      {["Quel budget ?", "Comparer les formules", "Quelle marge ?"].map((x) => (
+      {[
+        "Combien de poussins ?",
+        "Quel budget ?",
+        "Comparer les formules",
+        "Quelle marge ?",
+      ].map((x) => (
         <Button key={x} label={x} onPress={() => type(x)} />
       ))}
       {!!ask && <Text>{answer(ask, q)}</Text>}
@@ -626,6 +694,141 @@ function Recipe({ form, change }) {
             change({ ...form, rate: (cost / 50).toFixed(3), fromMix: true })
           }
         />
+      )}
+    </>
+  );
+}
+
+const { labels: budgetLabels, phaseLabels, sizing } = require("./sizing.cjs");
+function planLines(plan) {
+  if (!plan) return [];
+  const lines = (labels) =>
+    Object.entries(labels).map(
+      ([key, label]) => label + " • " + (plan[key] || "—"),
+    );
+  return [
+    "Budget et bâtiment • " + (plan.building || "Bâtiment non précisé"),
+    ...lines(budgetLabels),
+    ...plan.phases.map(
+      (x, i) =>
+        (x.name || "Phase " + (i + 1)) +
+        " • " +
+        (x.grams || "—") +
+        " g/sujet • " +
+        (x.amount || "—") +
+        " FCFA / " +
+        (x.pack || "—") +
+        " kg",
+    ),
+  ];
+}
+function Sizing({ plan, update, step }) {
+  let result, error;
+  try {
+    result = sizing(plan);
+  } catch (e) {
+    error = e.message;
+  }
+  const replace = (phases) => update({ ...plan, phases });
+  return (
+    <>
+      {step === 0 && (
+        <>
+          <Note>
+            Indiquez les places libres ou la surface et une limite validée pour
+            ce bâtiment. Le calcul retient la limite la plus basse au poids
+            cible, avant toute perte. Saisissez 0 pour une dépense absente.
+          </Note>
+          <Inputs
+            labels={{
+              building: "Bâtiment et source de capacité",
+              ...budgetLabels,
+            }}
+            form={plan}
+            change={update}
+          />
+        </>
+      )}
+      {step === 1 && (
+        <>
+          <Note>
+            Ajoutez chaque phase une fois. Les quantités incluent les pertes
+            prévues et les sacs sont achetés entiers avant la vente. Aucun stock
+            initial déduit.
+          </Note>
+          {plan.phases.map((row, i) => (
+            <React.Fragment key={i}>
+              <Section>Phase {i + 1}</Section>
+              <Inputs
+                labels={{
+                  name: "Formule, période et source du prix",
+                  ...phaseLabels,
+                }}
+                form={row}
+                change={(value) =>
+                  replace(plan.phases.map((x, j) => (j === i ? value : x)))
+                }
+              />
+              {plan.phases.length > 1 && (
+                <Button
+                  label={"Retirer la phase " + (i + 1)}
+                  onPress={() => replace(plan.phases.filter((_, j) => i !== j))}
+                />
+              )}
+            </React.Fragment>
+          ))}
+          <Button
+            label="Ajouter une phase"
+            onPress={() => replace([...plan.phases, {}])}
+          />
+        </>
+      )}
+      {error ? (
+        <Note>{error}</Note>
+      ) : (
+        <>
+          <Section>Maximum • {result.max} sujets</Section>
+          <Text>
+            Capacité retenue • {result.capacity} places. Limite pour un sujet de
+            plus • {result.limits.join(", ")}.{" "}
+            {result.shortfall > 0
+              ? "Financement manquant pour ce palier • " +
+                n(result.shortfall) +
+                " FCFA."
+              : ""}
+          </Text>
+          {result.max > 0 && (
+            <>
+              <Note>
+                Le devis utilise le maximum par défaut. Choisissez une variante
+                ou saisissez un effectif inférieur. Le solde libre exclut la
+                réserve.
+              </Note>
+              {result.options.map((row) => (
+                <Button
+                  key={row.count}
+                  label={
+                    "Retenir " +
+                    row.count +
+                    " sujets • solde libre " +
+                    n(row.free) +
+                    " FCFA"
+                  }
+                  onPress={() =>
+                    update({ ...plan, selected: String(row.count) })
+                  }
+                />
+              ))}
+              <Field
+                label="Effectif retenu (vide pour le maximum)"
+                value={plan.selected ?? ""}
+                onChangeText={(selected) =>
+                  update({ ...plan, selected: selected || undefined })
+                }
+              />
+            </>
+          )}
+        </>
       )}
     </>
   );

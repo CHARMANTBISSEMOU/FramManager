@@ -86,6 +86,14 @@ function answer(question, q) {
       (q?.ic?.toFixed(2) ?? "complétez les quantités et le poids") +
       ". Un prix bas ne garantit pas l’équilibre nutritionnel. Calcul local v1."
     );
+  if (/effectif|combien de poussins|capacité/.test(ask))
+    return q?.plan
+      ? q.plan.count +
+          " poussins retenus, avec " +
+          q.plan.free +
+          " FCFA libres après réserve. Le maximum tient compte des sacs entiers, des places et des débouchés saisis."
+      : q?.error ||
+          "À l’étape Projet, choisissez Calculer l’effectif selon mon budget puis précisez les charges et les phases alimentaires.";
   if (/budget|capital|trésor/.test(ask))
     return (
       "Besoin supplémentaire = déficit cumulé maximal après capital. " +
