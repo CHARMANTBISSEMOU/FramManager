@@ -67,3 +67,39 @@ MFA peut lire avec le droit `reviews`. Il peut demander une fréquence via
 runs ou curseurs. Le runner applique les demandes en recontrôlant l'habilitation
 et initialise atomiquement le premier réglage à 168 h, sans écraser un réglage
 préexistant. Usage isolé uniquement : lancer le runner reste nécessaire.
+
+## Source automatique des diagnostics de synchronisation reçus
+Option distincte, **désactivée par défaut** : `FRAM_ADMIN_RECEIVED_SYNC_SOURCE=on`
+(en plus de `FRAM_ADMIN_PERIODIC_REVIEW=on`). Le collecteur privé lit seulement
+le groupe `syncDiagnosticEvents`, par heure UTC fermée de `createdAt`
+attribué par Firestore. Les événements sont immuables, soumis au consentement
+du compte, et limités aux trois codes de synchronisation du protocole.
+L'index de groupe ascendant `createdAt` est fourni dans
+`firebase/support-pilot.indexes.json` ; il doit être opérationnel en test
+avant de planifier la commande. Sans index, en cas de refus/échec de requête,
+code inattendu ou plus de 300 documents dans une heure, la couverture de
+cette heure reste incomplète, même si un certificat antérieur existe.
+Les certificats automatiques sont séparés des certificats importés du pilote ;
+la commande refuse leur import manuel lorsque cette option est activée.
+
+Un compte de service de confiance, à privilèges restreints, exécute
+`node admin-console/run-periodic-review.cjs` selon une cadence externe.
+L'intervalle initial est **168 heures**, modifiable de 1 à 168 heures par
+l'administrateur. Si une fenêtre n'est pas due, aucun scan. Une fenêtre due
+lit toutes ses heures, déduplique les identifiants techniques en mémoire,
+conserve uniquement leurs empreintes techniques et les classifications
+prédéfinies dans les certificats, puis publie des **compteurs sans UID**.
+Une fenêtre incomplète ne déplace pas le curseur. Le prochain passage la
+réessaye ; le planificateur doit être suffisamment fréquent pour traiter
+les demandes de réglage et rattraper progressivement les fenêtres échues.
+Ni le Push ni les appels IA ne sont déclenchés par cette commande.
+
+La couverture signifie **lecture des événements déjà reçus par le serveur**,
+pas couverture de tous les téléphones ni constat de leur santé. Une heure
+sans document signifie zéro signal reçu ; les pannes sans consentement,
+non transmises, appareils hors ligne et files locales perdues restent
+inconnues. Aucun diagnostic causal automatique n'est affirmé. Un PDF
+indique cette limite. Avant activation réelle, confirmer que le protocole et
+l'index fonctionnent sur un projet de test, collecter uniquement des données
+fictives, puis tester un vrai délai de réception. Ne déployer ni l'index ni
+le planificateur en production à partir de cette documentation seule.

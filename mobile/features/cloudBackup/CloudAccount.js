@@ -11,13 +11,14 @@ export default function CloudAccount({state,commit}){
  const [mode,setMode]=useState('login'),[busy,setBusy]=useState(false);
  const [notice,setNotice]=useState(''),[error,setError]=useState('');
  const [user,setUser]=useState(()=>services?.auth.getCurrentUser());
+ const [challenge,setChallenge]=useState(()=>services?.auth.mfaChallenge?.()),[factor,setFactor]=useState(null),[otp,setOtp]=useState('');
  useEffect(()=>{
   const auth=services?.auth;
   if(!auth)return;
-  const update=()=>setUser(auth.getCurrentUser());
+  const update=()=>{setUser(auth.getCurrentUser());const next=auth.mfaChallenge?.();setChallenge(next);if(!next){setOtp('');setFactor(null);}};
   const unsubscribe=auth.subscribe(update);
   update();
-  return unsubscribe;
+  return ()=>{unsubscribe();auth.cancelMfa?.();};
  },[]);
  const lock=useRef(false),[,showCooldownEnd]=useState(0);
  const verification=services?.auth.verificationState();
@@ -41,14 +42,16 @@ export default function CloudAccount({state,commit}){
   if(reset){setNotice(await auth.requestPasswordReset(email));return;}
   const account=await (signup?auth.signUp(email,pass):auth.signIn(email,pass));
   setPass('');setUser(account);
-  if(signup&&!account.emailVerified){
+  const pending=auth.mfaChallenge();setChallenge(pending);if(pending)setFactor(pending.factors.length===1?0:null);
+  if(signup&&account&&!account.emailVerified){
    setNotice(await auth.sendVerification());
   }
  });
- const show=next=>{clean();setMode(next);};
+ const show=next=>{auth.cancelMfa();setChallenge(null);setOtp('');setFactor(null);clean();setMode(next);};
+ const complete=()=>run(async()=>{const code=otp;setOtp('');try{setUser(await auth.finalizeMfa(factor,code));}finally{setChallenge(auth.mfaChallenge());}});
  const out=()=>run(async()=>{await signOutWithNotifications();setUser(auth.getCurrentUser());show('login');});
  return <>
-  <Intro title={user?'Compte et sauvegarde':reset?'Mot de passe oublié':signup?'Créer un compte en ligne':'Connexion en ligne'}
+  <Intro title={user?'Compte et sauvegarde':challenge?'Seconde vérification':reset?'Mot de passe oublié':signup?'Créer un compte en ligne':'Connexion en ligne'}
    caption="Le compte Firebase protège la sauvegarde. Il ne remplace pas votre espace local."/>
   {user?<><CloudBackupPanel key={user.uid} auth={auth} backup={backup} sync={sync} state={state} commit={commit} onSignOut={out}/>
    {!user.emailVerified&&<>
@@ -59,6 +62,14 @@ export default function CloudAccount({state,commit}){
     <Action mode="outline" disabled={busy||resendWaiting} label="Renvoyer le lien de confirmation" onPress={()=>run(async()=>setNotice(await auth.sendVerification()))}/>
     {resendWaiting&&<Text style={ui.muted}>Le renvoi n’est pas encore disponible. Cela ne vous empêche pas de vérifier votre adresse.</Text>}
    </>}
+  </>:challenge?<>
+   <Text style={ui.muted}>Ouvrez votre application d’authentification et entrez le code actuel. Cette vérification ne remplace ni n’efface vos données locales.</Text>
+   {challenge.factors.length>1&&challenge.factors.map(option=><Action key={option.index} mode={factor===option.index?'primary':'outline'} disabled={busy} label={(factor===option.index?'✓ ':'')+option.label} onPress={()=>{setFactor(option.index);setOtp('');}}/>)}
+   <View style={ui.field}><Text style={ui.fieldLabel}>Code à six chiffres</Text>
+    <TextInput accessibilityLabel="Code à six chiffres" secureTextEntry keyboardType="number-pad" autoComplete="one-time-code" value={otp} onChangeText={v=>setOtp(v.replace(/[^0-9]/g,'').slice(0,6))} editable={!busy} maxLength={6} style={ui.input}/>
+   </View>
+   <Action disabled={busy||factor===null||otp.length!==6} label="Vérifier et me connecter" onPress={complete}/>
+   <Action mode="outline" label="Annuler la connexion" onPress={()=>show('login')}/>
   </>:<>
    <View style={ui.field}><Text style={ui.fieldLabel}>Adresse e-mail</Text>
     <TextInput accessibilityLabel="Adresse e-mail" autoCapitalize="none" autoCorrect={false} autoComplete="email" keyboardType="email-address" value={email} onChangeText={setEmail} editable={!busy} maxLength={254} style={ui.input}/>

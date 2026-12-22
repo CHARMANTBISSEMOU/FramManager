@@ -15,8 +15,10 @@
   const app=initializeApp({credential:applicationDefault(),projectId},'frammanager-periodic-review');
   const db=getFirestore(app);
   try{
-   const review=createIntervalReview({store:firestoreReviewStore(db)});
+   const receivedOnly=process.env.FRAM_ADMIN_RECEIVED_SYNC_SOURCE==='on';
+   const review=createIntervalReview({store:firestoreReviewStore(db,{receivedOnly}),receivedOnly});
    if(process.argv[2]){
+    if(receivedOnly)throw Error();
     const file=await fs.open(process.argv[3],'r');let input;
     try{
      const stat=await file.stat();
@@ -29,7 +31,7 @@
    }else{
     await require('./native-review-bridge.cjs').applyPendingNativeReviews(db);
     await review.ensureDefault();
-    const result=await review.run();
+    const result=receivedOnly?await require('./received-sync-source.cjs').runReceivedReview({db,review}):await review.run();
     console.log(JSON.stringify({status:result.status,...(result.id?{id:result.id,coveredHours:result.coveredHours,expectedHours:result.expectedHours,total:result.summary.total}:{})}));
    }
   }finally{await db.terminate();}

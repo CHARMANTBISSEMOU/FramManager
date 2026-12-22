@@ -14,8 +14,10 @@ test('native support rules: owner and live MFA admin only, audited atomic reply,
   const claims={email_verified:true,frammanagerGlobalAdmin:true,auth_time:Math.floor(Date.now()/1000),firebase:{sign_in_second_factor:'totp'}};
   await env.withSecurityRulesDisabled(async ctx=>{
    const db=ctx.firestore();
-   await setDoc(doc(db,grantPath),{uid:'admin',role:'super-admin',active:true,expiresAt:Timestamp.fromMillis(Date.now()+120000),capabilities:['tickets','tickets.reply','reviews','reviews.write']});
+   await setDoc(doc(db,grantPath),{uid:'admin',role:'super-admin',active:true,expiresAt:Timestamp.fromMillis(Date.now()+120000),capabilities:['tickets','tickets.reply','reviews','reviews.write','control.directory']});
    await setDoc(doc(db,'frammanagerNativeReviewProjection/settings'),{intervalHours:168,configured:true});
+   await setDoc(doc(db,'frammanagerAdminControlProjections/directory'),{certified:true,asOf:1,users:[],organisations:[]});
+   await setDoc(doc(db,'frammanagerAdminControlProjections/usage'),{certified:true,from:0,to:86400000,days:[]});
    await setDoc(doc(db,path),{ownerUid:'owner',subject:'Recette',status:'open',createdAt:Timestamp.now()});
    await setDoc(doc(db,path+'/messages/'+tid),{author:'user',text:'Texte fictif',createdAt:Timestamp.now()});
   });
@@ -37,6 +39,12 @@ test('native support rules: owner and live MFA admin only, audited atomic reply,
   await assertFails(getDoc(doc(admin,'backupVaults/owner')));
   const projection='frammanagerNativeReviewProjection/settings',request='frammanagerNativeReviewRequests/admin';
   await assertSucceeds(getDoc(doc(admin,projection)));
+  const directory='frammanagerAdminControlProjections/directory';
+  await assertSucceeds(getDoc(doc(admin,directory)));
+  await assertFails(getDoc(doc(admin,'frammanagerAdminControlProjections/usage')));
+  await assertFails(getDocs(collection(admin,'frammanagerAdminControlProjections')));
+  await assertFails(setDoc(doc(admin,directory),{certified:true,asOf:2,users:[]}));
+  for(const db of [owner,stranger,weak,stale,noClaim])await assertFails(getDoc(doc(db,directory)));
   for(const db of [owner,stranger,weak,stale,noClaim])await assertFails(getDoc(doc(db,projection)));
   await assertSucceeds(setDoc(doc(admin,request),{intervalHours:24,requestedAt:serverTimestamp()}));
   await assertFails(setDoc(doc(admin,request),{intervalHours:169,requestedAt:serverTimestamp()}));
@@ -48,5 +56,6 @@ test('native support rules: owner and live MFA admin only, audited atomic reply,
 
   await env.withSecurityRulesDisabled(ctx=>setDoc(doc(ctx.firestore(),grantPath),{active:false},{merge:true}));
   await assertFails(getDoc(doc(admin,path)));
+  await assertFails(getDoc(doc(admin,directory)));
  }finally{await env.cleanup();}
 });

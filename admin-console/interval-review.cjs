@@ -59,7 +59,7 @@ function frozenConfig(raw){
 }
 // Store interface: runTransaction(tx =>...), tx.get(kind,id) and tx.set(...).
 // Only this server/runner may certify hours; no mobile client can self-certify.
-function createIntervalReview({store,now=Date.now}){
+function createIntervalReview({store,now=Date.now,receivedOnly=false}){
  if(typeof store?.runTransaction!=='function')return fail();
  return {
   // This method is not itself an auth boundary. Route wrapper below enforces
@@ -104,13 +104,16 @@ function createIntervalReview({store,now=Date.now}){
     tx.set('hours',id,row);return true;
    });
   },
-  async run(){
+  async run({expectedRevision,expectedCursor,unavailableHours=[]}={}){
    const time=timestamp(now()),closed=floorHour(time);
    return store.runTransaction(async tx=>{
     const raw=await tx.get('control','settings');
     if(!raw)return {status:'non-configure'};
     const config=frozenConfig(raw),start=config.cursor,end=start+config.intervalHours*HOUR;
     if(!Number.isSafeInteger(end)||end>closed)return {status:'pas-encore',nextAt:end};
+    if((expectedRevision!==undefined&&expectedRevision!==config.revision)||(expectedCursor!==undefined&&expectedCursor!==config.cursor))return {status:'configuration-modifiee'};
+    if(!Array.isArray(unavailableHours)||unavailableHours.length>MAX_HOURS||unavailableHours.some(at=>!Number.isSafeInteger(at)||at<start||at>=end||at%HOUR))return fail();
+    const missing=new Set(unavailableHours);
     const id=String(start)+'-'+String(end);
     const old=await tx.get('runs',id);
     if(old?.complete===true)throw Error('Curseur incohérent.');
@@ -119,7 +122,7 @@ function createIntervalReview({store,now=Date.now}){
     const unique=new Map();
     let overflow=false;
     for(let i=0;i<all.length;i++){
-     if(!all[i])continue;
+     if(!all[i]||missing.has(start+i*HOUR))continue;
      present++;
      const {events}=readHour(all[i],start+i*HOUR,time);
      for(const {id,...row} of events){
@@ -133,11 +136,11 @@ function createIntervalReview({store,now=Date.now}){
     const summary=summarize([...unique.values()]);
     const result={version:1,id,start,end,expectedHours:config.intervalHours,coveredHours:present,complete,
      status:!complete?'couverture-incomplete':summary.total?'signaux-a-verifier':'aucun-probleme-detecte',
-     summary,generatedAt:time};
+     summary,generatedAt:time,source:receivedOnly?'received-sync-events':'certified-pilot'};
     // Same interval, one stable report/alert id. A missing hour is retryable.
     tx.set('runs',id,result);
     tx.set('control','latest',{id});
-    tx.set('projection','latest',{version:1,start,end,expectedHours:result.expectedHours,coveredHours:result.coveredHours,complete:result.complete,status:result.status,total:summary.total,groups:summary.groups,generatedAt:time});
+    tx.set('projection','latest',{version:1,start,end,expectedHours:result.expectedHours,coveredHours:result.coveredHours,complete:result.complete,status:result.status,total:summary.total,groups:summary.groups,generatedAt:time,source:result.source});
     if(complete)tx.set('control','settings',{...config,cursor:end});
     return result;
    });
@@ -151,10 +154,11 @@ function createIntervalReview({store,now=Date.now}){
   }
  };
 }
-function firestoreReviewStore(db){
+function firestoreReviewStore(db,{receivedOnly=false}={}){
+ const name=kind=>receivedOnly&&kind==='hours'?'frammanagerReceivedReviewHours':collections[kind];
  return {runTransaction:fn=>db.runTransaction(tx=>fn({
-  async get(kind,id){return (await tx.get(db.collection(collections[kind]).doc(id))).data();},
-  set(kind,id,data){tx.set(db.collection(collections[kind]).doc(id),data);}
+  async get(kind,id){return (await tx.get(db.collection(name(kind)).doc(id))).data();},
+  set(kind,id,data){tx.set(db.collection(name(kind)).doc(id),data);}
  }))};
 }
 function reportPdf(report){
@@ -169,7 +173,8 @@ function reportPdf(report){
  return exportPdf(rows,[],[
   'Periode UTC : '+new Date(report.start).toISOString()+' au '+new Date(report.end).toISOString(),
   'Couverture : '+report.coveredHours+'/'+report.expectedHours+' heures.',
-  report.complete===true?'Couverture certifiee des sources raccordees.':'Couverture incomplete : impossible de conclure.',
+  report.complete===true?'Lecture complete des donnees accessibles pour cette periode.':'Couverture incomplete : impossible de conclure.',
+  'Les evenements non recus, appareils hors ligne et refus de collecte ne sont pas observes.',
   'Analyse automatique IA non executee par cette revue.'
  ]);
 }

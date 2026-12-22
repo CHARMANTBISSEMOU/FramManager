@@ -8,6 +8,7 @@ const VERIFY_WAIT='Attendez avant de demander un nouveau lien. Regardez aussi da
 const VERIFY_THROTTLED='Firebase limite temporairement les renvois. Vérifiez votre boîte de réception et les indésirables : le premier lien peut déjà être arrivé.';
 const VERIFY_UNCERTAIN='L’envoi du lien n’a pas pu être confirmé. Vérifiez votre boîte de réception et les indésirables avant de réessayer.';
 const VERIFY_COOLDOWN_MS=60_000, VERIFY_THROTTLE_MS=5*60_000;
+const MFA_TTL_MS=5*60_000,MFA_EXPIRED='La seconde vérification a expiré. Recommencez la connexion.', MFA_INVALID='Code incorrect ou expiré. Utilisez le code actuel de votre authentificateur.', MFA_UNSUPPORTED='Ce compte utilise une seconde vérification non prise en charge ici. Contactez le support.';
 const CREATE='La création n’a pas abouti. Si vous avez déjà un compte, connectez-vous ou utilisez Mot de passe oublié.';
 const badLogin=['INVALID_LOGIN_CREDENTIALS','INVALID_PASSWORD','EMAIL_NOT_FOUND','USER_DISABLED','MFA_REQUIRED'];
 function emailAddress(raw){
@@ -19,10 +20,27 @@ function createFirebaseAuth({projectId,apiKey,fetchImpl=globalThis.fetch,emulato
  if(!/^[a-z][a-z0-9-]{4,29}$/.test(projectId??'')||!/^[a-z0-9_-]+$/i.test(apiKey??'')||typeof fetchImpl!=='function')throw Error('Connexion en ligne non configurée.');
  if(emulatorOrigin&&!/^http:\/\/(?:127\.0\.0\.1|localhost|10\.0\.2\.2):[1-9][0-9]{1,4}$/.test(emulatorOrigin))throw Error('Adresse de l’émulateur Firebase invalide.');
  const origin=service=>emulatorOrigin?emulatorOrigin+'/'+service:'https://'+service;
- let session=null,epoch=0,refresh=null;const watchers=new Set(),verificationByUid=new Map();
+ let session=null,epoch=0,refresh=null,mfa=null,mfaTimer=null;const watchers=new Set(),verificationByUid=new Map();
  function emit(){for(const f of watchers)try{f();}catch{}}
  function subscribe(fn){watchers.add(fn);return ()=>watchers.delete(fn);}
- function signOut(){epoch++;session=null;refresh=null;emit();}
+ function clearMfa(){if(mfaTimer!==null)clearTimeout(mfaTimer);mfaTimer=null;mfa=null;}
+ function signOut(){epoch++;session=null;refresh=null;clearMfa();emit();}
+ function mfaChallenge(){
+  if(mfa&&now()>=mfa.expiresAt){clearMfa();return null;}
+  return mfa?{required:true,expiresAt:mfa.expiresAt,factors:mfa.factors.map((_,index)=>({index,label:'Authentificateur '+(index+1)}))}:null;
+ }
+ function cancelMfa(){if(mfa||!session){clearMfa();epoch++;emit();}}
+ function assertMfa(challenge){if(challenge!==mfa||epoch!==challenge.epoch||now()>=challenge.expiresAt){if(challenge===mfa)cancelMfa();throw Error(MFA_EXPIRED);}}
+ function startMfa(a,email,e){
+  if(e!==epoch)throw Error('Cette connexion a été annulée.');
+  if(typeof a.mfaPendingCredential!=='string'||!a.mfaPendingCredential.length||a.mfaPendingCredential.length>16384)throw Error(MFA_UNSUPPORTED);
+  const factors=[...new Set((Array.isArray(a.mfaInfo)?a.mfaInfo:[]).filter(x=>x?.totpInfo&&typeof x.totpInfo==='object'&&!Array.isArray(x.totpInfo)&&
+   typeof x.mfaEnrollmentId==='string'&&x.mfaEnrollmentId.length>0&&x.mfaEnrollmentId.length<=512).map(x=>x.mfaEnrollmentId))];
+  if(!factors.length||factors.length>20)throw Error(MFA_UNSUPPORTED);
+  mfa={epoch:e,credential:a.mfaPendingCredential,uid:typeof a.localId==='string'&&a.localId?a.localId:null,email,factors,expiresAt:now()+MFA_TTL_MS,busy:false,attempts:0};
+  const c=mfa;mfaTimer=setTimeout(()=>{if(mfa===c)cancelMfa();},MFA_TTL_MS);mfaTimer?.unref?.();
+  emit();return null;
+ }
  async function post(service,path,body,form=false){
   let reply,data;
   try{
@@ -54,7 +72,7 @@ function createFirebaseAuth({projectId,apiKey,fetchImpl=globalThis.fetch,emulato
   signOut();const e=epoch;
   try{
    const a=await kit(signup?'signUp':'signInWithPassword',{email,password,returnSecureToken:true});
-   if(a.mfaPendingCredential)throw Error('La seconde vérification doit être effectuée depuis le portail de connexion.');
+   if(a.mfaPendingCredential){if(signup)throw Error(MFA_UNSUPPORTED);return startMfa(a,email,e);}
    const pending=tokens(a.localId,a.idToken,a.refreshToken,a.expiresIn);
    const lookup=await kit('lookup',{idToken:pending.idToken});
    if(e!==epoch)throw Error('Cette connexion a été annulée.');
@@ -67,6 +85,40 @@ function createFirebaseAuth({projectId,apiKey,fetchImpl=globalThis.fetch,emulato
    if(!signup&&badLogin.includes(error.firebaseCode))throw Error(INVALID);
    throw Error(error.message);
   }
+ }
+ async function finalizeMfa(index,code){
+  const challenge=mfa;if(!challenge)throw Error(MFA_EXPIRED);
+  assertMfa(challenge);
+  if(challenge.busy)throw Error('Vérification déjà en cours.');
+  if(!Number.isInteger(index)||!challenge.factors[index]||typeof code!=='string'||!/^\d{6}$/.test(code))throw Error('Choisissez votre authentificateur et saisissez six chiffres.');
+  challenge.busy=true;challenge.attempts++;
+  try{
+   let result;
+   try{result=await post('identitytoolkit.googleapis.com','/v2/accounts/mfaSignIn:finalize',{
+    mfaPendingCredential:challenge.credential,mfaEnrollmentId:challenge.factors[index],totpVerificationInfo:{verificationCode:code}});}
+   catch(e){
+    assertMfa(challenge);
+    if(['INVALID_TOTP_CODE','INVALID_CODE','INVALID_VERIFICATION_CODE','INVALID_TOTP_VERIFICATION_CODE','CODE_EXPIRED'].includes(e.firebaseCode)&&challenge.attempts<5)throw Error(MFA_INVALID);
+    // Unknown/uncertain outcomes, expired sessions and throttling cannot be
+    // retried blindly; no session is established from a partial response.
+    cancelMfa();throw Error(e.message===SLOW?SLOW:MFA_EXPIRED);
+   }
+   assertMfa(challenge);
+   if(typeof result?.idToken!=='string'||!result.idToken||typeof result.refreshToken!=='string'||!result.refreshToken){cancelMfa();throw Error(NETWORK);}
+   let lookup;
+   try{lookup=await kit('lookup',{idToken:result.idToken});}catch{if(challenge===mfa)cancelMfa();throw Error(NETWORK);}
+   assertMfa(challenge);
+   const verified=Array.isArray(lookup?.users)&&lookup.users.length===1?lookup.users[0]:null;
+   if(!verified||typeof verified.localId!=='string'||!verified.localId||
+      (challenge.uid&&verified.localId!==challenge.uid)||
+      typeof verified.email!=='string'||verified.email.toLowerCase()!==challenge.email.toLowerCase()||verified.emailVerified!==true){
+    cancelMfa();throw Error('Le compte vérifié ne correspond pas à la connexion demandée.');
+   }
+   // The finalize response omits expiresIn. Use a conservative local TTL,
+   // then the normal secure-token refresh verifies UID/project and expiry.
+   session={...tokens(verified.localId,result.idToken,result.refreshToken,300),email:verified.email,emailVerified:true};
+   clearMfa();emit();return getCurrentUser();
+  }finally{challenge.busy=false;}
  }
  const signIn=(email,password)=>login(email,password,false);
  const signUp=(email,password)=>login(email,password,true);
@@ -153,6 +205,6 @@ function createFirebaseAuth({projectId,apiKey,fetchImpl=globalThis.fetch,emulato
   session={...session,email:account.email??session.email,emailVerified:true};
   emit();return true;
  }
- return {signIn,signUp,requestPasswordReset,getCurrentUser,getSessionVersion:()=>epoch,getIdToken,sendVerification,verificationState,recheckVerification,signOut,subscribe};
+ return {signIn,signUp,mfaChallenge,finalizeMfa,cancelMfa,requestPasswordReset,getCurrentUser,getSessionVersion:()=>epoch,getIdToken,sendVerification,verificationState,recheckVerification,signOut,subscribe};
 }
 module.exports={createFirebaseAuth,RESET,INVALID,VERIFY_SENT,VERIFY_WAIT,VERIFY_THROTTLED,VERIFY_COOLDOWN_MS,VERIFY_THROTTLE_MS};

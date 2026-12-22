@@ -1,0 +1,63 @@
+    // Native company text chat pilot: membership + room mapping are trusted-server only.
+    function nativeChatIdentity() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function nativeChatMember(org) {
+      return get(/databases/$(database)/documents/organisations/$(org)/members/$(request.auth.uid)).data;
+    }
+    function nativeChatAllowed(org) {
+      return nativeChatIdentity()
+        && get(/databases/$(database)/documents/organisations/$(org)).data.active == true
+        && nativeChatMember(org).active == true
+        && nativeChatMember(org).chatLabel is string
+        && nativeChatMember(org).chatLabel.size() >= 1 && nativeChatMember(org).chatLabel.size() <= 80
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)/chatRooms/$(org)).data.active == true
+        && get(/databases/$(database)/documents/organisations/$(org)/conversations/company).data.scope == 'organisation'
+        && get(/databases/$(database)/documents/organisations/$(org)/conversations/company).data.nativeChatEnabled == true;
+    }
+    match /users/{uid}/chatRooms/{org} {
+      allow get: if nativeChatIdentity() && request.auth.uid == uid;
+      allow list: if nativeChatIdentity() && request.auth.uid == uid
+        && request.query.limit != null && request.query.limit <= 20;
+    }
+    match /organisations/{org}/members/{uid} {
+      // Own server-authoritative sender label; no client writes or member listing.
+      allow get: if nativeChatAllowed(org) && request.auth.uid == uid;
+    }
+    match /organisations/{org}/conversations/company {
+      allow get: if nativeChatAllowed(org);
+      match /messages/{mid} {
+        function ratePath() {
+          return /databases/$(database)/documents/organisations/$(org)/conversations/company/nativeChatRate/$(request.auth.uid);
+        }
+        allow get: if nativeChatAllowed(org);
+        allow list: if nativeChatAllowed(org)
+          && request.query.limit != null && request.query.limit <= 40;
+        allow create: if nativeChatAllowed(org)
+          && mid.matches('^[a-f0-9]{32}$')
+          && request.resource.data.keys().hasOnly(['senderUid','senderLabel','text','createdAt'])
+          && request.resource.data.keys().hasAll(['senderUid','senderLabel','text','createdAt'])
+          && request.resource.data.senderUid == request.auth.uid
+          && request.resource.data.senderLabel == nativeChatMember(org).chatLabel
+          && request.resource.data.text is string
+          && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 2000
+          && request.resource.data.createdAt == request.time
+          && getAfter(ratePath()).data.messageId == mid
+          && getAfter(ratePath()).data.sentAt == request.time;
+      }
+      match /nativeChatRate/{uid} {
+        function validChatRate() {
+          let d = request.resource.data;
+          let msg = /databases/$(database)/documents/organisations/$(org)/conversations/company/messages/$(d.messageId);
+          return nativeChatAllowed(org) && request.auth.uid == uid
+            && d.keys().hasOnly(['messageId','sentAt'])
+            && d.keys().hasAll(['messageId','sentAt'])
+            && d.messageId is string && d.messageId.matches('^[a-f0-9]{32}$')
+            && d.sentAt == request.time && !exists(msg)
+            && getAfter(msg).data.senderUid == uid
+            && getAfter(msg).data.createdAt == request.time;
+        }
+        allow create: if validChatRate();
+        allow update: if validChatRate() && resource.data.sentAt + duration.value(5,'s') <= request.time;
+      }
+    }

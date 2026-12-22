@@ -3,6 +3,7 @@ import {AppState,View,TextInput} from 'react-native';
 import {Text} from '../layout/AppText';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
+import NativeControl from './NativeControl';
 const reviewModel=require('./native-review.cjs');
 import {Action,Field,Intro,Tile,ui} from '../access/chrome';
 const {createNativeAdmin}=require('./admin-native.cjs');
@@ -17,9 +18,10 @@ export default function NativeAdmin({onClose}){
  if(!api.current&&nativeAdminReady)api.current=createNativeAdmin({projectId,apiKey});
  const [phase,P]=useState('login'),[email,E]=useState(''),[password,W]=useState(''),[factors,F]=useState([]),[factor,I]=useState(''),[code,C]=useState('');
  const [rows,R]=useState([]),[id,T]=useState(''),[detail,D]=useState(null),[draft,V]=useState(''),[error,X]=useState(''),[busy,B]=useState(false);
+ const [controlSection,CS]=useState(''),[controlData,CD]=useState(null),[controlPeriod,CP]=useState(null);
  const [caps,K]=useState({}),[reviewOpen,O]=useState(false),[review,RV]=useState(null),[hours,H]=useState('168');
  const locked=useRef(false),mounted=useRef(true),attempt=useRef(null),generation=useRef(0);
- const reset=()=>{K({});O(false);RV(null);H('168');generation.current++;api.current?.close();P('login');R([]);T('');D(null);V('');W('');C('');F([]);I('');attempt.current=null;};
+ const reset=()=>{CS('');CD(null);CP(null);K({});O(false);RV(null);H('168');generation.current++;api.current?.close();P('login');R([]);T('');D(null);V('');W('');C('');F([]);I('');attempt.current=null;};
  useEffect(()=>{
   mounted.current=true;
   const s=AppState.addEventListener('change',st=>{if(st!=='active')reset();});
@@ -33,6 +35,7 @@ export default function NativeAdmin({onClose}){
   finally{locked.current=false;if(mounted.current)B(false);}
  }
  function load(quiet=false){return act(async valid=>{
+  if(controlSection){if(controlSection==='usage'&&!controlPeriod)return;const d=await api.current.controlState(controlSection,controlPeriod);if(valid())CD(d);return;}
   if(reviewOpen){const state=await api.current.reviewState();if(valid())RV(state);return;}
   const d=id?await api.current.thread(id):await api.current.list();
   if(valid()){if(id)D(d);else R(d);}
@@ -41,7 +44,7 @@ export default function NativeAdmin({onClose}){
   if(phase!=='inbox')return;
   load();const timer=setInterval(()=>load(true),30000);
   return ()=>clearInterval(timer);
- },[phase,id,reviewOpen]);
+ },[phase,id,reviewOpen,controlSection,controlPeriod]);
  if(!nativeAdminReady)return <Intro title="Administration indisponible"/>;
  return <View style={ui.box}>
  <Intro title="Super-administration" caption="Accès privé · session courte avec authentificateur."/>
@@ -58,8 +61,9 @@ export default function NativeAdmin({onClose}){
  </>}
  {phase==='inbox'&&<>
  <Action mode="outline" label="Actualiser" disabled={busy} onPress={()=>load()}/>
- {caps.reviews&&<Action mode="outline" label={reviewOpen?'Revenir aux signalements':'Paramètres et revue des incidents'} onPress={()=>{if(!locked.current){O(!reviewOpen);RV(null);H('168');}}}/>}
- {reviewOpen?<>{review&&<>
+ {Object.entries({directory:'Profils et entreprises',usage:'Rythme d’utilisation',bands:'Bandes'}).filter(([k])=>caps[k]).map(([k,label])=><Action key={k} mode="outline" label={controlSection===k?'Revenir aux signalements':label} disabled={busy} onPress={()=>{if(!locked.current){CS(controlSection===k?'':k);CD(null);CP(null);O(false);RV(null);}}}/>)}
+ {caps.reviews&&<Action mode="outline" label={reviewOpen?'Revenir aux signalements':'Paramètres et revue des incidents'} onPress={()=>{if(!locked.current){O(!reviewOpen);CS('');CD(null);CP(null);RV(null);H('168');}}}/>}
+ {controlSection?<NativeControl key={controlSection} section={controlSection} data={controlData} busy={busy} onLoad={p=>{CD(null);CP(p);}}/>:reviewOpen?<>{review&&<>
  <Text style={ui.tileTitle}>Fréquence : {review.intervalHours} heures{!review.configured?' (par défaut, non configurée)':''}</Text>
  {review.pending!=null&&<Text>Demande en attente du service de revue : {review.pending} h.</Text>}
  {caps.reviewWrite&&<><Field label="Nouvelle fréquence (1 à 168 heures)" value={hours} onChangeText={H} keyboardType="number-pad" maxLength={3}/>

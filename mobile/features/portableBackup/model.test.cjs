@@ -56,3 +56,25 @@ test('Android SAF mocked: scope chosen, save verified, list JSON, import reads o
  await a.rejects(files.savePortable({...saf,readAsStringAsync:async()=>''},raw),/confirmé/);
  a.equal(await files.savePortable({...saf,requestDirectoryPermissionsAsync:async()=>({granted:false})},raw),false);
 });
+
+test('transfert complet: tarif par âge, rapport chauffage et vétérinaire, vente et participant',()=>{
+ const feed=require('../feed/model.cjs'),recipe=require('../feed/recipes.cjs'),bandSettings=require('../bandSettings/model.cjs');
+ let s=profile.createLocalProfile(access.initialState(),'local-qa-complet','Test indépendant');
+ s=access.createCompany(s,{id:'org1',name:'Entreprise test'});
+ s=access.createFarm(s,'org1',{id:'farm1',name:'Ferme test'});
+ s=access.createBand(s,'org1','farm1',{id:'band1',name:'Bande test',type:'Chair',arrivalDate:'2026-10-10',received:100});
+ s=feed.create(s,{id:'mag',name:'Magasin test'});
+ s=recipe.saveRecipe(s,'mag',{id:'belgo',name:'Belgo test',ingredients:[{id:'mais',name:'Maïs',packKg:1},{id:'son',name:'Son',packKg:40}],stages:[
+  {id:'pre',name:'Pré-démarrage',from:1,to:15,quantities:{mais:100,son:''}},
+  {id:'fin',name:'Finition',from:16,to:'',quantities:{mais:80,son:20}}]});
+ s=recipe.saveTariff(s,'mag',{id:'tarif1',formulaId:'belgo',prices:{mais:'150',son:'4500'},effectiveDate:'2026-10-05',targets:[{orgId:'org1',farmId:'farm1',bandId:'band1'}]});
+ s=access.updateBand(s,'org1','farm1','band1',b=>{
+  b=bandSettings.changeParticipants(b,[{id:'part1',name:'Participant test',subjects:'100'}]);
+  b=reports.saveReport(b,'2026-10-10',{deaths:'1',sacks:'2',fuel:{type:'Bois',quantity:'2',price:'1000'},products:[{id:'prod1',name:'Produit test',quantity:'20',price:'2.5'}]},'rep1',[],s);
+  return sales.saveSale(b,'2026-10-11',[{id:'row1',quantity:'5',unitPrice:'3000'}],'s1');
+ });
+ const copy=m.exportFile(s,'2026-10-12T00:00:00Z'),restored=m.restore(access.initialState(),copy.content),b=restored.organisations[0].farms[0].bands[0];
+ a.equal(b.live,94);a.equal(feed.reference(restored,b,'2026-10-10').price,7500);
+ a.equal(b.reports['2026-10-10'].heating,2000);a.equal(b.reports['2026-10-10'].products[0].price,2.5);
+ a.equal(b.salesRecords['2026-10-11'].net,15000);a.equal(b.participants.length,1);
+});

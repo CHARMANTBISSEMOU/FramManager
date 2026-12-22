@@ -1,3 +1,4 @@
+import SharedCompanyChat,{sharedChatReady} from './SharedCompanyChat';
 import React,{useRef,useState} from 'react';
 import {View} from 'react-native';
 import {Text} from '../layout/AppText';
@@ -8,6 +9,7 @@ const makeId=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)
 export default function CompanyChat({state,route,go,back,commit}){
  const [text,setText]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const sending=useRef(false);
+ const [shared,setShared]=useState(false);
  const isPdf=route.name==='company-chat-pdf', orgId=route.orgId,canSend=m.canRead(state,orgId)&&(!isPdf||m.canSendReport(state,route));
  const list=m.rooms(state);
  const send=async()=>{
@@ -32,7 +34,9 @@ export default function CompanyChat({state,route,go,back,commit}){
  {error?<Text accessibilityRole="alert">{error}</Text>:null}
  <Action label="Envoyer le PDF" disabled={busy||!canSend} onPress={send}/>
  <Action mode="outline" label="Annuler" disabled={busy} onPress={back}/></>;
- if(!orgId)return <><Intro title="Chats d’entreprise" caption="Conversations enregistrées sur cet appareil uniquement."/>
+ if(!orgId&&shared&&sharedChatReady)return <SharedCompanyChat onClose={()=>setShared(false)} go={go}/>;
+ if(!orgId)return <><Intro title="Chats d’entreprise" caption="Conversations locales enregistrées sur cet appareil uniquement."/>
+ {sharedChatReady&&<Action mode="outline" label="Chats partagés (texte uniquement)" onPress={()=>setShared(true)}/>}
  {list.map(o=><Tile key={o.id} title={o.name} onPress={()=>go({name:'company-chat',orgId:o.id})}/>)}
  {!list.length&&<Text>Aucune entreprise accessible.</Text>}</>;
  if(!m.canRead(state,orgId))return <Intro title="Conversation non autorisée"/>;

@@ -22,3 +22,6 @@ déjà présents. Une couverture incomplète reste explicitement incomplète.
 Le bouton ne lance aucune IA. L'absence de service actif signifie demande en
 attente, pas revue effectuée. Cette interface actualise silencieusement les
 informations au premier plan, sans constituer une notification push.
+
+## Profils, entreprises et bandes
+L'interface native peut lire uniquement les documents exacts `frammanagerAdminControlProjections/{directory,usage,bands}`, avec respectivement `control.directory`, `control.usage`, `control.bands` en plus du grant vivant, MFA et scope tickets existants. Pas de list Firestore, écriture, actions compte/bande, données métier privées ni sauvegardes. Le producteur certifié reste à raccorder. Les listes max 500 sont affichées par tranches de 50; aucun chiffre si source absente/non certifiée, zéro uniquement lorsque la liste certifiée est vide. Les diagrammes utilisent des comptes-jours actifs / éligibles sur période UTC, fin exclue, groupes 1/7/30/365 jours (pas mois calendaires), max 366 jours. Jour manquant ou aucun compte éligible = taux non disponible. L'API native relit chaque document sous contrôle des règles et efface les vues au verrouillage et à la perte de session; aucune nouvelle dépendance native.

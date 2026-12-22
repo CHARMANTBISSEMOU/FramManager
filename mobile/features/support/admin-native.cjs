@@ -6,6 +6,7 @@ const value=(f,k)=>f?.[k]?.stringValue;
 const date=f=>f?.createdAt?.timestampValue;
 const col='frammanagerSupportTickets';
 const review=require('./native-review.cjs');
+const control=require('./native-control.cjs');
 function createNativeAdmin({projectId,apiKey,fetchImpl=globalThis.fetch,now=Date.now}){
  if(!/^[a-z][a-z0-9-]{4,29}$/.test(projectId??'')||!/^[a-z0-9_-]+$/i.test(apiKey??''))throw Error('Administration non configurée.');
  const doc='projects/'+projectId+'/databases/(default)/documents';
@@ -43,8 +44,9 @@ function createNativeAdmin({projectId,apiKey,fetchImpl=globalThis.fetch,now=Date
   const grant=await req(root+'/frammanagerAdminGrants/'+user.localId,null,t.idToken);
   if(e!==epoch||value(grant.fields,'role')!=='super-admin')throw Error('Accès refusé.');
   const caps=grant.fields?.capabilities?.arrayValue?.values??[];
-  session={token:t.idToken,uid:user.localId,expires:now()+240000};
-  return {reviews:caps.some(x=>x.stringValue==='reviews'),reviewWrite:caps.some(x=>x.stringValue==='reviews.write')};
+  const scopes=caps.map(x=>x.stringValue);
+  session={token:t.idToken,uid:user.localId,expires:now()+240000,scopes};
+  return {reviews:caps.some(x=>x.stringValue==='reviews'),reviewWrite:caps.some(x=>x.stringValue==='reviews.write'),directory:scopes.includes('control.directory'),usage:scopes.includes('control.usage'),bands:scopes.includes('control.bands')};
  }
  async function call(path,body,missing=false){
   const s=session;
@@ -85,6 +87,13 @@ function createNativeAdmin({projectId,apiKey,fetchImpl=globalThis.fetch,now=Date
   const n=review.interval(value),s=session;if(!s)throw Error('Reconnectez-vous.');
   await call(':commit',{writes:[{update:{name:doc+'/frammanagerNativeReviewRequests/'+s.uid,fields:{intervalHours:{integerValue:String(n)}}},updateTransforms:[{fieldPath:'requestedAt',setToServerValue:'REQUEST_TIME'}]}]});
  }
- return {begin,finish,list,thread,reply,close,reviewState,changeInterval};
+ async function controlState(section,period){
+  const s=session;if(!s||!['directory','usage','bands'].includes(section)||!s.scopes.includes('control.'+section))throw Error('Accès non autorisé.');
+  const result=await call('/frammanagerAdminControlProjections/'+section,null,true);
+  if(section==='directory')return {users:control.list(result,'users'),organisations:control.list(result,'organisations')};
+  if(section==='bands')return control.list(result,'bands');
+  return control.usage(result,period);
+ }
+ return {begin,finish,list,thread,reply,close,reviewState,changeInterval,controlState};
 }
 module.exports={createNativeAdmin};

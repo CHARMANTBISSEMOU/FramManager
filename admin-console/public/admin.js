@@ -83,7 +83,7 @@ async function showReviews(requestId){
   if(!live())return;
   $('detail-title').textContent='Revues périodiques';
   $('details').hidden=false;
-  section.replaceChildren(node('p','La vérification couvre les heures certifiées. Un journal non raccordé ne permet pas de conclure.'));
+  section.replaceChildren(node('p','La vérification couvre les heures certifiées. Les appareils hors ligne, les refus de collecte et les incidents non transmis ne sont pas observés.'));
   if(scopes.has('reviews.write')){
    const form=node('form',''),label=node('label','Fréquence de vérification (heures, de 1 à 168)'),input=document.createElement('input'),save=node('button','Enregistrer la fréquence');
    input.id='review-hours';input.type='number';input.min='1';input.max='168';input.step='1';input.required=true;input.value=String(config?.intervalHours??168);
@@ -105,7 +105,7 @@ async function showReviews(requestId){
   }
   section.append(node('p',config?'Fréquence : '+config.intervalHours+' h.':'Aucune fréquence configurée.'));
   if(last&&typeof last.id==='string'&&/^\d{1,16}-\d{1,16}$/.test(last.id)&&Number.isSafeInteger(last.start)&&Number.isSafeInteger(last.end)){
-   const labels={'signaux-a-verifier':'Des signaux doivent être vérifiés.','couverture-incomplete':'Couverture incomplète : conclusion impossible.','aucun-probleme-detecte':'Aucun problème détecté dans les sources certifiées.'};
+   const labels={'signaux-a-verifier':'Des signaux doivent être vérifiés.','couverture-incomplete':'Couverture incomplète : conclusion impossible.','aucun-probleme-detecte':'Aucun signal reçu dans la période. Cela ne garantit pas l’absence de panne.'};
    const label=last.complete===true?(labels[last.status]??'Résultat indisponible.'):'Couverture incomplète : conclusion impossible.';
    section.append(node('h3','Dernier résultat'),node('p',label),node('p','Du '+new Date(last.start).toLocaleString('fr')+' au '+new Date(last.end).toLocaleString('fr')),node('p','Couverture : '+last.coveredHours+'/'+last.expectedHours+' heures.'));
    const link=node('a','Télécharger le rapport PDF');link.href='/api/admin/reviews/'+last.id+'/pdf';section.append(link);

@@ -29,12 +29,12 @@ function projection(doc){
   return {event:eventNames[g.event],surface:surfaces[g.surface],release:releases[g.release],count:g.count};
  });
  if(groups.reduce((n,g)=>n+g.count,0)!==d.total||d.complete&&d.coveredHours!==d.expectedHours)throw Error('Rapport incohérent.');
- const status=!d.complete?'Couverture incomplète — impossible de conclure':d.total?'Signaux à vérifier':'Aucun problème détecté dans les sources vérifiées';
+ const status=!d.complete?'Couverture incomplète — impossible de conclure':d.total?'Signaux à vérifier':'Aucun signal reçu dans la période (pannes non transmises inconnues)';
  return {start:d.start,end:d.end,expectedHours:d.expectedHours,coveredHours:d.coveredHours,complete:d.complete,total:d.total,status,groups};
 }
 const escape=s=>String(s).replace(/[<>&"']/g,x=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[x]));
 function html(d){
  const line=x=>new Date(x).toISOString();
- return '<!doctype html><html lang="fr"><meta charset="utf-8"><style>body{font-family:Arial,sans-serif;padding:36px}table{border-collapse:collapse;width:100%}td,th{padding:8px;text-align:left;border-bottom:1px solid #ccc}</style><h1>FramManager — Revue des incidents</h1><p>Période UTC : '+line(d.start)+' au '+line(d.end)+'</p><p>'+escape(d.status)+' · '+d.coveredHours+'/'+d.expectedHours+' heures certifiées</p><p>Signaux relevés : '+d.total+'</p><table><thead><tr><th>Signal</th><th>Source</th><th>Version</th><th>Nombre</th></tr></thead><tbody>'+d.groups.map(g=>'<tr><td>'+escape(g.event)+'</td><td>'+escape(g.surface)+'</td><td>'+escape(g.release)+'</td><td>'+g.count+'</td></tr>').join('')+'</tbody></table><p>Analyse IA non exécutée. Les signaux ne prouvent pas la cause.</p></html>';
+ return '<!doctype html><html lang="fr"><meta charset="utf-8"><style>body{font-family:Arial,sans-serif;padding:36px}table{border-collapse:collapse;width:100%}td,th{padding:8px;text-align:left;border-bottom:1px solid #ccc}</style><h1>FramManager — Revue des incidents</h1><p>Période UTC : '+line(d.start)+' au '+line(d.end)+'</p><p>'+escape(d.status)+' · '+d.coveredHours+'/'+d.expectedHours+' heures certifiées</p><p>Signaux relevés : '+d.total+'</p><table><thead><tr><th>Signal</th><th>Source</th><th>Version</th><th>Nombre</th></tr></thead><tbody>'+d.groups.map(g=>'<tr><td>'+escape(g.event)+'</td><td>'+escape(g.surface)+'</td><td>'+escape(g.release)+'</td><td>'+g.count+'</td></tr>').join('')+'</tbody></table><p>Analyse IA non exécutée. Les signaux ne prouvent pas la cause. Les pannes non transmises ne sont pas observées.</p></html>';
 }
 module.exports={decodeDoc,interval,projection,html};

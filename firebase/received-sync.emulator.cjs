@@ -1,0 +1,26 @@
+'use strict';
+const {test,after}=require('node:test'),assert=require('node:assert/strict');
+const {initializeApp,deleteApp}=require('firebase-admin/app');
+const {getFirestore}=require('firebase-admin/firestore');
+const {readReceivedHour}=require('../admin-console/received-sync-source.cjs');
+const {HOUR,createIntervalReview,firestoreReviewStore}=require('../admin-console/interval-review.cjs');
+const {runReceivedReview}=require('../admin-console/received-sync-source.cjs');
+const projectId='demo-frammanager';
+if(process.env.FIRESTORE_EMULATOR_HOST!=='127.0.0.1:8080'||process.env.GCLOUD_PROJECT!==projectId)throw Error('Firestore de test local requis.');
+const app=initializeApp({projectId},'received-sync-emulator'),db=getFirestore(app);
+after(async()=>{await db.terminate();await deleteApp(app);});
+test('source reçue réelle sur Firestore local, intervalle fermé, deux comptes fictifs et couverture exacte',async()=>{
+ const start=Math.floor(Date.now()/HOUR)*HOUR-4*HOUR;
+ const event=(uid,id,when,kind)=>db.doc('frammanagerSyncDiagnosticOwners/'+uid+'/syncDiagnosticEvents/'+id).set({event:kind,surface:'mobile',release:'unknown',createdAt:new Date(when)});
+ await event('qa-owner-1','1'.repeat(32),start+1000,'sync-verification-failed');
+ await event('qa-owner-2','2'.repeat(32),start+HOUR+1000,'sync-conflict');
+ await event('qa-owner-2','3'.repeat(32),start+2*HOUR+1000,'storage-write-failed');
+ const first=await readReceivedHour(db,start,start+2*HOUR);
+ assert.equal(first.events.length,1);assert.equal(first.events[0].event,'sync-verification-failed');assert(!JSON.stringify(first).includes('qa-owner'));
+ let t=start;
+ const review=createIntervalReview({store:firestoreReviewStore(db),receivedOnly:true,now:()=>t});
+ await review.configure({intervalHours:2});t+=2*HOUR;
+ const result=await runReceivedReview({db,review,now:()=>t});
+ assert.equal(result.complete,true);assert.equal(result.coveredHours,2);assert.equal(result.summary.total,2);assert.equal(result.source,'received-sync-events');
+ assert.equal((await review.getSettings()).cursor,t);assert(!JSON.stringify(result).includes('qa-owner'));
+});

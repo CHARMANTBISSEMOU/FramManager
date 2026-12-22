@@ -130,3 +130,95 @@ test('la vérification ne réutilise pas un renouvellement lancé avant la confi
  assert.equal(await a.getIdToken(),'auth-2');
  assert.equal(refreshes,2);
 });
+const pending={localId:'same-uid',mfaPendingCredential:'pending-secret-test',mfaInfo:[
+ {mfaEnrollmentId:'sms',phoneInfo:'+000dummy'},
+ {mfaEnrollmentId:'auth1',totpInfo:{}},{mfaEnrollmentId:'auth2',totpInfo:{}}
+]};
+test('TOTP réel via REST v2 : aucun jeton avant finalisation, même UID et accès au coffre privé',async()=>{
+ const {createFirestoreBackup}=require('../cloudBackup/firestore.cjs');
+ const calls=[];
+ const a=createFirebaseAuth(cfg(async(url,opt)=>{
+  calls.push({url,body:JSON.parse(opt.body)});
+  if(url.includes('signInWithPassword'))return response(pending);
+  if(url.includes('/v2/accounts/mfaSignIn:finalize')){
+   assert.deepEqual(JSON.parse(opt.body),{mfaPendingCredential:pending.mfaPendingCredential,mfaEnrollmentId:'auth2',totpVerificationInfo:{verificationCode:'012345'}});
+   return response({idToken:'id-final',refreshToken:'refresh-final'});
+  }
+  assert.match(url,/accounts:lookup/);
+  assert.equal(JSON.parse(opt.body).idToken,'id-final');
+  return response({users:[{localId:'same-uid',email:'qa@example.invalid',emailVerified:true}]});
+ }));
+ assert.equal(await a.signIn('qa@example.invalid','test-pass'),null);
+ assert.equal(await a.getIdToken(),null);
+ const challenge=a.mfaChallenge();assert.equal(challenge.required,true);
+ assert.deepEqual(challenge.factors,[{index:0,label:'Authentificateur 1'},{index:1,label:'Authentificateur 2'}]);
+ assert.ok(!JSON.stringify(challenge).includes('secret'));assert.ok(!JSON.stringify(challenge).includes('auth2'));
+ assert.deepEqual(await a.finalizeMfa(1,'012345'),{uid:'same-uid',email:'qa@example.invalid',emailVerified:true});
+ assert.equal(a.mfaChallenge(),null);
+ const model=require('../cloudBackup/model.cjs'), access=require('./model.cjs');
+ const {createLocalProfile}=require('./local-profile.cjs');
+ let snapshot=createLocalProfile(access.initialState(),'local-qa-test-long','Test');
+ snapshot=access.createCompany(snapshot,{id:'test-company',name:'Test company',registered:'Décembre 2026'});
+ snapshot=access.createFarm(snapshot,'test-company',{id:'farm',name:'Test farm'});
+ snapshot=access.createBand(snapshot,'test-company','farm',{id:'band',name:'Test band',arrivalDate:'2026-12-01',received:250,type:'Chair'});
+ const packed=model.pack(snapshot);
+ const backup=createFirestoreBackup({projectId:'demo-frammanager',auth:a,fetchImpl:async(url,opt)=>{
+  assert.match(url,/backupVaults\/same-uid(?:\/pieces\/p00)?$/);assert.equal(opt.headers.Authorization,'Bearer id-final');
+  if(url.endsWith('/pieces/p00'))return response({fields:{revision:{integerValue:'2'},index:{integerValue:'0'},body:{stringValue:packed.parts[0]}}});
+  return response({fields:{revision:{integerValue:'2'},count:{integerValue:'1'},format:{integerValue:'1'},localFiles:{integerValue:'0'},savedAt:{stringValue:'2026-12-01T00:00:00Z'}},updateTime:'2026-12-01T00:00:00Z'});
+ }});
+ assert.equal((await backup.status()).revision,2);
+ const copy=await backup.read('same-uid');
+ const restored=model.restoreOnEmpty(access.initialState(),copy.state,copy.meta);
+ assert.equal(restored.organisations[0].farms[0].bands[0].received,250);
+ assert.equal(model.backupMeta(restored,'same-uid'),2);
+});
+test('mauvais code, limite locale, expiration, annulation et absence de second facteur TOTP',async()=>{
+ let now=0,finalizations=0;
+ const a=createFirebaseAuth(cfg(async(url)=>{
+  if(url.includes('signInWithPassword'))return response(pending);
+  finalizations++;return response({error:{message:'INVALID_TOTP_CODE'}},400);
+ },()=>now));
+ await a.signIn('qa@example.invalid','test-pass');
+ await assert.rejects(a.finalizeMfa(0,'abc'),/six chiffres/);
+ assert.equal(finalizations,0);
+ await assert.rejects(a.finalizeMfa(0,'123456'),/Code incorrect/);
+ assert.equal(a.getCurrentUser(),null);assert.ok(a.mfaChallenge());
+ now=300001;await assert.rejects(a.finalizeMfa(0,'123456'),/expiré/);
+ assert.equal(finalizations,1);
+ await a.signIn('qa@example.invalid','test-pass');a.cancelMfa();
+ await assert.rejects(a.finalizeMfa(0,'123456'),/expiré/);
+ assert.equal(a.mfaChallenge(),null);
+ await a.signIn('qa@example.invalid','test-pass');
+ for(let n=0;n<5;n++)await assert.rejects(a.finalizeMfa(0,'123456'));
+ assert.equal(a.mfaChallenge(),null);
+ const sms=createFirebaseAuth(cfg(async()=>response({...pending,mfaInfo:[pending.mfaInfo[0]]})));
+ await assert.rejects(sms.signIn('qa@example.invalid','test-pass'),/non prise en charge/);
+ assert.equal(await sms.getIdToken(),null);
+});
+test('pas de double finalisation; déconnexion/annulation en cours invalide le résultat tardif',async()=>{
+ let entered,release;const started=new Promise(r=>entered=r),hold=new Promise(r=>release=r);
+ const a=createFirebaseAuth(cfg(async(url)=>{
+  if(url.includes('signInWithPassword'))return response(pending);
+  if(url.includes('finalize')){entered();await hold;return response({idToken:'id-final',refreshToken:'refresh-final'});}
+  throw Error('lookup interdit après annulation');
+ }));
+ await a.signIn('qa@example.invalid','test-pass');
+ const first=a.finalizeMfa(0,'123456');await started;
+ await assert.rejects(a.finalizeMfa(0,'123456'),/déjà en cours/);
+ a.signOut();release();await assert.rejects(first,/expiré/);assert.equal(a.getCurrentUser(),null);
+});
+test('lookup après TOTP doit confirmer le même compte; la réponse seule ne suffit jamais',async()=>{
+ for(const verified of [{localId:'other',email:'qa@example.invalid',emailVerified:true},
+  {localId:'same-uid',email:'other@example.invalid',emailVerified:true},
+  {localId:'same-uid',email:'qa@example.invalid',emailVerified:false}]){
+  const a=createFirebaseAuth(cfg(async(url)=>{
+   if(url.includes('signInWithPassword'))return response(pending);
+   if(url.includes('finalize'))return response({idToken:'wrong-id',refreshToken:'r'});
+   return response({users:[verified]});
+  }));
+  await a.signIn('qa@example.invalid','test-pass');
+  await assert.rejects(a.finalizeMfa(0,'123456'),/ne correspond pas/);
+  assert.equal(await a.getIdToken(),null);
+ }
+});
