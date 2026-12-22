@@ -51,3 +51,20 @@ test("poids individuels, eau sur période commune et performances clôturées", 
   assert.throws(() => metrics(b, { ...f, previous: date }));
   assert.throws(() => sample("12;;34"));
 });
+test("historique révisable et rapprochement du budget figé", () => {
+  const { savePoint, timeline, balance, freeze } = require("./measures.cjs");
+  const a = savePoint(b, { date, weights: "100" });
+  const c = savePoint(b, { ...a, date: arrivalDate, weights: "40" });
+  const d = savePoint(b, { ...c, date, weights: "90" });
+  assert.equal(d.series.length, 3);
+  assert.deepEqual(
+    timeline(b, d).map((x) => x.gmq),
+    [null, 50],
+  );
+  const q = { sold: 10, revenue: 200, margin: 100, kg: 20 };
+  const target = freeze(q);
+  q.kg = 40;
+  assert.equal(target.kg, 20);
+  assert.match(balance(b, { ...d, target }, String).join(" "), /gaspillage/);
+  assert.throws(() => freeze({}));
+});

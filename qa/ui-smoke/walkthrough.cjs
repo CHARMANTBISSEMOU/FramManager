@@ -7,9 +7,9 @@ global.cancelAnimationFrame=()=>{frame=null;};
 const flatten=v=> Array.isArray(v)?Object.assign({},...v.map(flatten)):v||{};
 const rn={
  ...Object.fromEntries(['View','Text','TextInput','Pressable','ScrollView','Image','Switch','StatusBar','SafeAreaView','SafeAreaProvider','KeyboardAvoidingView','ActivityIndicator','Modal'].map(n=>[n,fake(n)])),
- StyleSheet:{create:v=>v,flatten,hairlineWidth:1},Platform:{OS:'android',select:o=>o.android??o.default},useWindowDimensions:()=>({width:360,height:720,scale:2,fontScale:1}),
+ StyleSheet:{create:v=>v,flatten,hairlineWidth:1},Platform:{OS:'android',select:o=>o.android??o.default},useWindowDimensions:()=>({width:Number(process.env.FRAM_TEST_WIDTH)||360,height:Number(process.env.FRAM_TEST_HEIGHT)||720,scale:2,fontScale:1}),
  Keyboard:{metrics:()=>undefined,addListener:()=>({remove(){}})},BackHandler:{addEventListener:()=>({remove(){}})},Linking:{openURL:async()=>{}},
- Alert:{alert:title=>{lastAlert=title;}},UIManager:{},findNodeHandle:()=>null,Dimensions:{get:()=>({width:360,height:720})}
+ Alert:{alert:title=>{lastAlert=title;}},UIManager:{},findNodeHandle:()=>null,Dimensions:{get:()=>({width:Number(process.env.FRAM_TEST_WIDTH)||360,height:Number(process.env.FRAM_TEST_HEIGHT)||720})}
 };
 rn.TextInput.State={currentlyFocusedInput:()=>null};
 const files=new Map();

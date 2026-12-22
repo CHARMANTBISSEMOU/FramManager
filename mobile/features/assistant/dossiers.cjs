@@ -96,7 +96,26 @@ function valid(key, data) {
     return ["A", "B"].every(
       (k) => data[k] && typeof data[k] === "object" && !Array.isArray(data[k]),
     );
-  return Object.values(data).every(
+  const { series = [], target, ...fields } = data;
+  if (
+    !Array.isArray(series) ||
+    !series.every(
+      (p) =>
+        p &&
+        typeof p.date === "string" &&
+        typeof p.weights === "string" &&
+        Object.values(p).every((v) => typeof v === "string"),
+    )
+  )
+    return false;
+  if (
+    target !== undefined &&
+    !["sold", "kg", "revenue", "margin"].every((k) =>
+      Number.isFinite(target?.[k]),
+    )
+  )
+    return false;
+  return Object.values(fields).every(
     (x) => typeof x === "string" || typeof x === "boolean",
   );
 }

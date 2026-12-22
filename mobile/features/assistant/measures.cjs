@@ -116,3 +116,112 @@ function metrics(b, f) {
   };
 }
 module.exports = { fields, metrics, sample };
+
+function savePoint(b, f) {
+  metrics(b, f);
+  if (!f.date || !f.weights?.trim()) return f;
+  const point = {
+    date: f.date,
+    weights: f.weights,
+    litres: f.litres ?? "",
+    notes: f.notes ?? "",
+  };
+  const series = [...(f.series ?? [])];
+  if (!series.length || JSON.stringify(series.at(-1)) !== JSON.stringify(point))
+    series.push(point);
+  return { ...f, series };
+}
+function timeline(b, f) {
+  const revisions = new Map((f.series ?? []).map((p) => [p.date, p]));
+  let last;
+  return [...revisions.values()]
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map((p) => {
+      const m = metrics(b, p);
+      const day = 1 + (stamp(p.date) - stamp(b.arrivalDate)) / 86400000;
+      const gmq = last ? (m.mean - last.mean) / (day - last.day) : null;
+      last = { day, ...m };
+      return { ...p, ...last, gmq };
+    });
+}
+const targets = {
+  sold: "Vendus",
+  kg: "Aliment (kg)",
+  revenue: "Recettes (FCFA)",
+  margin: "Marge (FCFA)",
+};
+function freeze(q) {
+  if (!Object.keys(targets).every((k) => Number.isFinite(q[k])))
+    throw Error("Calculez un devis complet.");
+  return Object.fromEntries(Object.keys(targets).map((k) => [k, q[k]]));
+}
+function balance(b, f, format) {
+  const r = actual(b);
+  const lines = [
+    b.name +
+      " • " +
+      b.arrivalDate +
+      " • " +
+      (b.archived ? "archivée" : "partielle"),
+    "Mortalité enregistrée " +
+      format(r.mortality) +
+      " % • présents " +
+      format(b.live),
+  ];
+  for (const [k, label] of Object.entries(targets)) {
+    const gap =
+      r[k] != null && f.target && b.archived && !b.live
+        ? r[k] - f.target[k]
+        : null;
+    lines.push(
+      label +
+        " • prévu " +
+        format(f.target?.[k]) +
+        " • réalisé " +
+        format(r[k]) +
+        " • écart " +
+        format(gap),
+    );
+  }
+  if (!b.archived || b.live)
+    lines.push(
+      "Bilan provisoire. Vérifiez les sorties et les invendus avant clôture.",
+    );
+  else if (r.margin == null)
+    lines.push(
+      "Complétez les rapports et les prix avant de comparer la marge.",
+    );
+  else if (f.target) {
+    if (r.kg > f.target.kg)
+      lines.push(
+        "Pour la prochaine bande, contrôler le gaspillage et comparer les poids à âge égal.",
+      );
+    if (r.revenue < f.target.revenue)
+      lines.push(
+        "Distinguer volume vendu et prix obtenu avant de revoir les commandes.",
+      );
+    if (r.margin < f.target.margin)
+      lines.push(
+        "Réexaminer les charges et la durée de maintien avant la prochaine mise en place.",
+      );
+  }
+  return [
+    ...lines,
+    ...timeline(b, f).map(
+      (x) =>
+        x.date +
+        " • J" +
+        x.day +
+        " • " +
+        format(x.mean) +
+        " g • GMQ " +
+        format(x.gmq) +
+        " g/j • eau " +
+        format(x.water) +
+        " L/kg • " +
+        x.notes,
+    ),
+    f.notes || "",
+  ];
+}
+Object.assign(module.exports, { savePoint, timeline, freeze, balance });

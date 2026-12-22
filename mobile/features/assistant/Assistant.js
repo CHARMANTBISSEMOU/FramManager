@@ -983,7 +983,10 @@ function planLines(plan) {
   ];
 }
 function Sizing({ project, plan, update, step, tariffs, start, end }) {
-  let result, error;
+  let result,
+    error,
+    points = [],
+    lines = [];
   try {
     if (
       plan.recipe &&
@@ -1243,7 +1246,12 @@ function Comparisons({ scope, q }) {
     [metric, choose] = useState("mortality");
   const values = scope.bands.map((x) => {
     try {
-      return actual(x)[metric];
+      const r = actual(x);
+      return {
+        ...r,
+        days: age(x),
+        price: r.sold > 0 ? r.revenue / r.sold : null,
+      }[metric];
     } catch {
       return null;
     }
@@ -1252,12 +1260,16 @@ function Comparisons({ scope, q }) {
   return (
     <>
       <Field
-        label="Filtrer par bande, souche, bâtiment, formule ou saison"
+        label="Filtrer par bande, souche, bâtiment, formule, saison ou arrivée (AAAA-MM)"
         value={filter}
         onChangeText={search}
       />
       {Object.entries({
         mortality: "Mortalité (%)",
+        days: "Durée (jours)",
+        price: "Prix moyen par tête",
+        sold: "Volume vendu",
+        revenue: "Recettes (FCFA)",
         kg: "Aliment (kg)",
         margin: "Marge (FCFA)",
       }).map(([k, label]) => (
@@ -1296,14 +1308,24 @@ function BandDetail({ b, scope, q, value, max, filter }) {
   const tags = data;
   if (
     !open &&
-    ![b.name, tags.strain, tags.building, tags.formula, tags.season].some((x) =>
-      x?.toLowerCase().includes(filter.trim().toLowerCase()),
-    )
+    ![
+      b.name,
+      b.arrivalDate,
+      tags.strain,
+      tags.building,
+      tags.formula,
+      tags.season,
+    ].some((x) => x?.toLowerCase().includes(filter.trim().toLowerCase()))
   )
     return null;
-  let result, error;
+  let result,
+    error,
+    points = [],
+    lines = [];
   try {
     result = measurements.metrics(b, data);
+    points = measurements.timeline(b, data);
+    lines = measurements.balance(b, data, n);
   } catch (e) {
     error = e.message;
   }
@@ -1349,9 +1371,10 @@ function BandDetail({ b, scope, q, value, max, filter }) {
       {open && ready && (
         <>
           <Note>
-            Mesures facultatives de ce dossier uniquement. La nouvelle fiche
-            remplace la précédente. Le rapport de la bande reste inchangé. Le
-            tiret signale une donnée absente ou une méthode inapplicable.
+            Mesures facultatives de ce dossier uniquement. Les pesées sont
+            conservées. Une correction à la même date remplace le point du
+            graphique. Le rapport de la bande reste inchangé. Le tiret signale
+            une donnée absente ou une méthode inapplicable.
           </Note>
           <Inputs
             labels={measurements.fields}
@@ -1372,8 +1395,49 @@ function BandDetail({ b, scope, q, value, max, filter }) {
           <Action
             disabled={!!error}
             label="Enregistrer les mesures"
-            onPress={() => save(data)}
+            onPress={() => {
+              try {
+                save(measurements.savePoint(b, data));
+              } catch (e) {
+                tell(e.message);
+              }
+            }}
           />
+          {!data.target && (
+            <Button
+              label="Figer le devis sélectionné pour ce bilan"
+              onPress={() => {
+                try {
+                  save({
+                    ...measurements.savePoint(b, data),
+                    target: measurements.freeze(q),
+                  });
+                } catch (e) {
+                  tell(e.message);
+                }
+              }}
+            />
+          )}
+          {points.map((x) => (
+            <View key={x.date}>
+              <Note>
+                J{x.day} • {n(x.mean)} g • {x.count} sujets
+              </Note>
+              <View
+                style={{
+                  height: 7,
+                  backgroundColor: "#167565",
+                  width:
+                    (100 * x.mean) / Math.max(...points.map((p) => p.mean)) +
+                    "%",
+                }}
+              />
+            </View>
+          ))}
+          {lines.map((line, i) => (
+            <Note key={i}>{line}</Note>
+          ))}
+          {!error && <Export title={"Bilan • " + b.name} lines={lines} />}
         </>
       )}
       <Note>{status}</Note>
