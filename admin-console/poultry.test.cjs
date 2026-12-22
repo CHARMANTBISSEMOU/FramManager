@@ -1,0 +1,151 @@
+const test = require("node:test"),
+  assert = require("node:assert/strict");
+const { createService, provider } = require("./poultry.cjs"),
+  { laboratory } = require("./poultry-corpus.cjs");
+const kb = require("../mobile/features/assistant/knowledge.cjs"),
+  { client, respond } = require("../mobile/features/assistant/dialogue.cjs");
+const { providerTransport } = require("./ai-providers.cjs");
+const auth = {
+  getIdToken: async () => "mock",
+  getSessionVersion: () => 1,
+  getCurrentUser: () => ({ emailVerified: true }),
+};
+const request = {
+  org: "org",
+  farm: "farm",
+  band: "b",
+  question: "Comment comparer le coût des aliments ?",
+};
+async function start(t, generate, options = {}) {
+  const server = createService({
+    verify: async (token) =>
+      token === "mock" ? { uid: "test", email_verified: true } : null,
+    authorize: async (_, s) =>
+      s.org === "org" && s.farm === "farm" && s.band === "b",
+    generate,
+    ...options,
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const url = "http://127.0.0.1:" + server.address().port;
+  return { url, send: client({ url, auth, local: true }) };
+}
+test("dialogue HTTP authentifié, historique minimal et trois transports isolés", async (t) => {
+  for (const type of ["gemini", "grok", "cerebras"]) {
+    const generate = provider(
+      {
+        keys: {
+          useForAnalysis: (_, act) =>
+            act({ provider: type, key: "fixture-only-key", model: "test" }),
+        },
+        transport: providerTransport(async (url, options) => {
+          assert.ok(!options.body.includes("confidentiel"));
+          const text = JSON.stringify(kb.evidence([kb.cards[1]]));
+          return Response.json(
+            type === "gemini"
+              ? { candidates: [{ content: { parts: [{ text }] } }] }
+              : { choices: [{ message: { content: text } }] },
+          );
+        }),
+      },
+      "abc",
+    );
+    const { send } = await start(t, generate);
+    const output = await send({
+      ...request,
+      history: [{ question: "confidentiel", refs: [{ id: "feed" }] }],
+    });
+    const reply = respond({ ...request, remote: output });
+    assert.match(reply.refs[0].citation, /FAO/);
+    for (const bad of [{ org: "wrong" }, { farm: "other" }, { band: "other" }])
+      await assert.rejects(send({ ...request, ...bad }));
+  }
+});
+test("hors service, réponse non étayée, annulation, délai et session", async (t) => {
+  for (const fn of [
+    null,
+    async () => ({}),
+    async () => ({ ...kb.evidence([kb.cards[0]]), advice: "dose" }),
+    () => new Promise(() => {}),
+  ]) {
+    const { send } = await start(t, fn, { timeout: 40 });
+    await assert.rejects(send(request));
+  }
+  const { send, url } = await start(t, () => new Promise(() => {}), {
+    timeout: 100,
+  });
+  const ctrl = new AbortController(),
+    run = send({ ...request, signal: ctrl.signal });
+  ctrl.abort();
+  await assert.rejects(run);
+  assert.equal(
+    (await fetch(url + "/v1/dialogue", { method: "POST" })).status,
+    401,
+  );
+});
+test("index documentaire versionné, abstention et contradiction", () => {
+  assert.equal(kb.search("xzzxxx").length, 0);
+  assert.equal(kb.search("souche lente hubbard")[0].id, "slow");
+  assert.throws(() => kb.update([], []));
+  assert.throws(() => kb.update([], [kb.cards[0], kb.cards[0]]));
+  assert.throws(() =>
+    kb.update(kb.cards, [{ ...kb.cards[0], summary: "différent" }]),
+  );
+  assert.throws(() =>
+    kb.validate(
+      { evidence: [{ id: "cost", claim: "abc", revision: 1 }] },
+      kb.cards,
+    ),
+  );
+});
+test("corpus fictif, refus, déduplication, seuil, retrait et suppression de publication", () => {
+  const lab = laboratory({
+    enabled: true,
+    secret: require("node:crypto").randomBytes(32),
+  });
+  const period = "2025-Q1";
+  for (let i = 0; i < 10; i++) {
+    const user = { uid: "u" + i, owner: true },
+      base = { org: "o" + i, farm: "farm" };
+    const sample = {
+      ...base,
+      period,
+      band: "A",
+      mortality: i,
+      conversion: 1.8,
+      closed: true,
+      approved: true,
+      trash: false,
+    };
+    assert.throws(() => lab.run("submit", user, sample));
+    lab.run("consent", user, {
+      ...base,
+      policy: "lab-1",
+      operator: true,
+      enterprise: true,
+    });
+    for (const change of [
+      { trash: true },
+      { mortality: null },
+      { name: "privé" },
+    ])
+      assert.throws(() => lab.run("submit", user, { ...sample, ...change }));
+    assert.ok(lab.run("submit", user, sample).added);
+    assert.ok(!lab.run("submit", user, sample).added);
+    const result = lab.run("aggregate", user, { ...base, period });
+    if (i < 9) assert.ok(result.insufficient);
+    else {
+      assert.equal(result.medianMortality, 4.5);
+      assert.ok(!JSON.stringify(result).includes("farm"));
+      lab.run("withdraw", user, base);
+    }
+  }
+  assert.ok(
+    lab.run("aggregate", { uid: "u0" }, { org: "o0", farm: "farm", period })
+      .insufficient,
+  );
+  lab.close();
+});
