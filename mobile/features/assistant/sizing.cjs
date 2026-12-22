@@ -38,6 +38,15 @@ function sizing(input) {
       ["area", "density", "weight", "loss"].includes(k),
       ["area", "density", "orders", "capacity"].includes(k),
     );
+  for (const charge of input.charges ?? []) {
+    const qty = value(charge.qty, "Quantité de charge", true);
+    const unitPrice = value(charge.price, "Prix de charge");
+    if (!charge.name?.trim()) throw Error("Précisez la charge et son unité.");
+    const total = Number((BigInt(qty) * BigInt(unitPrice) + 500n) / 1000n);
+    if (!Number.isSafeInteger(v.fixed + total))
+      throw Error("Charge trop élevée.");
+    v.fixed += total;
+  }
   if (v.weight === 0 || v.loss > 100000)
     throw Error("Vérifiez le poids et le pourcentage non vendu.");
   if ((v.area == null) !== (v.density == null))

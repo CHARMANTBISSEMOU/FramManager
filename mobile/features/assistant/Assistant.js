@@ -86,7 +86,7 @@ function useFile(key, initial) {
     Storage.getItem(key)
       .then((raw) => {
         if (!alive) return;
-        if (raw) set(JSON.parse(raw));
+        if (raw) set({ ...initial, ...JSON.parse(raw) });
         enable(true);
       })
       .catch(() => {
@@ -163,7 +163,11 @@ function summary(q) {
     "Durée " + n(q.days) + " j • " + n(q.sacks) + " sacs équivalents de 50 kg",
     "Aliment " + n(q.food) + " FCFA • charges " + n(q.cost) + " FCFA",
     "Ventes " + n(q.revenue) + " FCFA • marge " + n(q.margin) + " FCFA",
-    "Seuil " + n(q.floor) + " FCFA/tête • ROI " + n(q.roi) + " %",
+    "Seuil " +
+      n(q.floor) +
+      (q.byKg ? " FCFA/kg • ROI " : " FCFA/tête • ROI ") +
+      n(q.roi) +
+      " %",
     "Vif vendu " +
       n(q.kg) +
       " kg • IC " +
@@ -186,10 +190,17 @@ const planGroups = [
   {},
   { price: groups[2][1].price, delay: groups[2][1].delay },
 ];
+function inputLabels(form, step) {
+  const labels = form.plan ? planGroups[step] : groups[step][1];
+  return step === 2 && form.byKg
+    ? { ...labels, price: "Prix par kg vif (FCFA)" }
+    : labels;
+}
 function Study({ scope }) {
   const { data, set, save, ready, status, tell } = useFile(scope.key, {
     A: {},
     B: {},
+    C: {},
   });
   const [slot, choose] = useState("A"),
     [step, move] = useState(0),
@@ -215,7 +226,7 @@ function Study({ scope }) {
         Hypothèses saisies en FCFA. Laissez vide si inconnu. Les dates
         délimitent le cycle, sans correction saisonnière.
       </Note>
-      {["A", "B"].map((k) => (
+      {["A", "B", "C"].map((k) => (
         <Button key={k} label={"Scénario " + k} onPress={() => choose(k)} />
       ))}
       {ready && (
@@ -250,7 +261,7 @@ function Study({ scope }) {
             />
           )}
           <Inputs
-            labels={form.plan ? planGroups[step] : groups[step][1]}
+            labels={inputLabels(form, step)}
             form={form}
             change={change}
           />
@@ -263,6 +274,19 @@ function Study({ scope }) {
             />
           )}
           {step === 2 && (
+            <Button
+              label={form.byKg ? "Vendre par tête" : "Vendre au kg vif"}
+              onPress={() =>
+                change({
+                  ...form,
+                  byKg: !form.byKg,
+                  price: "",
+                  marketSource: "",
+                })
+              }
+            />
+          )}
+          {step === 2 && !form.byKg && (
             <Market bands={scope.bands} form={form} change={change} />
           )}
           {step === 2 && <Payments form={form} change={change} />}
@@ -280,14 +304,16 @@ function Study({ scope }) {
         </>
       )}
       <Note>{status}</Note>
-      <Section>Comparaison • calcul local v1</Section>
-      {["A", "B"].map((k) => (
-        <Text key={k}>
-          {k} • {data[k].label} {data[k].source || "Tarifs à documenter"}
-          {"\n"}
-          {summary(evaluate(data[k]))}
-        </Text>
-      ))}
+      <Section>Comparaison • calcul local v2</Section>
+      {["A", "B", "C"]
+        .filter((k) => k === slot || Object.keys(data[k]).length)
+        .map((k) => (
+          <Text key={k}>
+            {k} • {data[k].label} {data[k].source || "Tarifs à documenter"}
+            {"\n"}
+            {summary(evaluate(data[k]))}
+          </Text>
+        ))}
       <Note>
         Aliment = kg × tarif. Les autres charges excluent cet aliment. Les
         tranches décalent les paiements et encaissements sans modifier le coût.
@@ -297,35 +323,37 @@ function Study({ scope }) {
         <Export
           title="Devis prévisionnel"
           lines={[
-            "Simulation locale v1 • hypothèses à confirmer • FCFA",
-            ...["A", "B"].flatMap((k) => [
-              k + " • " + (data[k].label || "Sans titre"),
-              data[k].source || "Tarifs à documenter",
-              data[k].marketSource || "",
-              ...planLines(data[k].plan),
-              ...(data[k].installments ?? []).map(
-                (x) =>
-                  (x.incoming ? "Encaissement" : "Paiement") +
-                  " • " +
-                  x.date +
-                  " • " +
-                  x.amount +
-                  " FCFA",
-              ),
-              ...(data[k].plan ? [] : (data[k].ingredients ?? [])).map((x) =>
-                [
-                  x.name || "Ingrédient",
-                  (x.used || "—") + " kg utilisés",
-                  (x.price || "—") + " FCFA / " + (x.pack || "—") + " kg",
-                ].join(" • "),
-              ),
-              ...groups.flatMap(([, fields], i) =>
-                Object.entries(data[k].plan ? planGroups[i] : fields).map(
-                  ([key, label]) => label + " • " + (data[k][key] || "—"),
+            "Simulation locale v2 • hypothèses à confirmer • FCFA",
+            ...["A", "B", "C"]
+              .filter((k) => k === slot || Object.keys(data[k]).length)
+              .flatMap((k) => [
+                k + " • " + (data[k].label || "Sans titre"),
+                data[k].source || "Tarifs à documenter",
+                data[k].marketSource || "",
+                ...planLines(data[k].plan),
+                ...(data[k].installments ?? []).map(
+                  (x) =>
+                    (x.incoming ? "Encaissement" : "Paiement") +
+                    " • " +
+                    x.date +
+                    " • " +
+                    x.amount +
+                    " FCFA",
                 ),
-              ),
-              summary(evaluate(data[k])),
-            ]),
+                ...(data[k].plan ? [] : (data[k].ingredients ?? [])).map((x) =>
+                  [
+                    x.name || "Ingrédient",
+                    (x.used || "—") + " kg utilisés",
+                    (x.price || "—") + " FCFA / " + (x.pack || "—") + " kg",
+                  ].join(" • "),
+                ),
+                ...groups.flatMap(([, fields], i) =>
+                  Object.entries(inputLabels(data[k], i)).map(
+                    ([key, label]) => label + " • " + (data[k][key] || "—"),
+                  ),
+                ),
+                summary(evaluate(data[k])),
+              ]),
             references.economy,
           ]}
         />
@@ -774,6 +802,9 @@ function planLines(plan) {
   return [
     "Budget et bâtiment • " + (plan.building || "Bâtiment non précisé"),
     ...lines(budgetLabels),
+    ...(plan.charges ?? []).map((x) =>
+      [x.name, x.qty + " × " + x.price + " FCFA"].join(" • "),
+    ),
     ...plan.phases.map(
       (x, i) =>
         (x.name || "Phase " + (i + 1)) +
@@ -811,6 +842,43 @@ function Sizing({ plan, update, step, tariffs }) {
             }}
             form={plan}
             change={update}
+          />
+          <Note>
+            Charges supplémentaires de la bande, à exclure des montants déjà
+            saisis.
+          </Note>
+          {(plan.charges ?? []).map((row, i) => (
+            <React.Fragment key={i}>
+              <Inputs
+                labels={{
+                  name: "Poste et unité (chauffage, santé, transport…)",
+                  qty: "Quantité prévue",
+                  price: "Prix unitaire (FCFA)",
+                }}
+                form={row}
+                change={(v) =>
+                  update({
+                    ...plan,
+                    charges: plan.charges.map((x, j) => (i === j ? v : x)),
+                  })
+                }
+              />
+              <Button
+                label="Retirer la charge"
+                onPress={() =>
+                  update({
+                    ...plan,
+                    charges: plan.charges.filter((_, j) => i !== j),
+                  })
+                }
+              />
+            </React.Fragment>
+          ))}
+          <Button
+            label="Détailler une charge"
+            onPress={() =>
+              update({ ...plan, charges: [...(plan.charges ?? []), {}] })
+            }
           />
         </>
       )}

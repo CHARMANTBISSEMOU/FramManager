@@ -77,3 +77,14 @@ test("recherche exacte sur plusieurs phases et budgets", () => {
     assert.equal(r.max, best);
   }
 });
+test("charge détaillée, seuil au kilo et vente au poids", () => {
+  const plan = {
+    ...p,
+    charges: [{ name: "Transport trajet", qty: "2", price: "2500" }],
+  };
+  const q = quote({ plan, byKg: true, price: 1000 });
+  assert.equal(q.plan.free, 0);
+  assert.equal(q.revenue, 190000);
+  assert.equal(q.floor, 126000 / 190);
+  assert.equal(q.margin, 64000);
+});

@@ -158,7 +158,20 @@ function quote(form) {
       ? Math.round(feed * rate)
       : null;
   const cost = food != null && other != null ? food + other : null;
-  const revenue = sold != null && price != null ? sold * price : null;
+  const revenue =
+    sold == null || price == null
+      ? null
+      : form.byKg
+        ? weight == null
+          ? null
+          : Number(
+              (BigInt(sold) *
+                BigInt(price) *
+                BigInt(Math.round(weight * 1000)) +
+                500n) /
+                1000n,
+            )
+        : sold * price;
   const margin = cost != null && revenue != null ? revenue - cost : null;
   const kg = sold != null && weight ? sold * weight : null;
   if ([food, cost, revenue].some((x) => x != null && !Number.isSafeInteger(x)))
@@ -182,7 +195,8 @@ function quote(form) {
     kg,
     ic: ratio(feed, kg),
     perKg: ratio(food, kg),
-    floor: ratio(cost, sold),
+    byKg: !!form.byKg,
+    floor: ratio(cost, form.byKg ? kg : sold),
     salesMargin: ratio(margin == null ? null : margin * 100, revenue),
     roi: ratio(margin == null ? null : margin * 100, cost),
     timeline,
