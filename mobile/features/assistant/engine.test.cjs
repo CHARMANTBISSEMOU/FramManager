@@ -106,3 +106,43 @@ test("âge recalculé, inventaire restant et rapport manquant", () => {
   assert.equal(actual(b).margin, 400);
   assert.equal(actual({ ...b, live: 1 }).margin, null);
 });
+test("tranches déduites une seule fois et réduction du déficit", () => {
+  const installments = [
+    { date: "2026-02-11", amount: 500000 },
+    { date: A.end, amount: 800000, incoming: true },
+  ];
+  const q = quote({ ...A, installments });
+  assert.equal(q.timeline.need, 1405000);
+  assert.equal(q.timeline.schedule.at(-1).balance, 1230000);
+  assert.equal(q.margin, quote(A).margin);
+  assert.throws(() =>
+    quote({
+      ...A,
+      installments: [{ date: A.start, incoming: true, amount: 1 }],
+    }),
+  );
+  assert.throws(() =>
+    quote({ ...A, installments: [{ date: A.end, amount: A.out + 1 }] }),
+  );
+});
+test("seules les formules personnelles à la date choisie sont proposées", () => {
+  const { tariffs } = require("./finance.cjs");
+  const store = {
+    owner: "a",
+    name: "M",
+    formulas: [
+      {
+        id: "x",
+        name: "F",
+        versions: [{ effectiveDate: A.start, direct: 3000 }],
+      },
+    ],
+  };
+  const state = {
+    session: "a",
+    organisations: [],
+    feedStores: [store, { ...store, owner: "b" }],
+  };
+  assert.equal(tariffs(state, "o", "f", A.end).length, 1);
+  assert.deepEqual(tariffs(state, "o", "f", "2025-12-31"), []);
+});

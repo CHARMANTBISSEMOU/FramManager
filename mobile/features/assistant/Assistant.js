@@ -170,6 +170,7 @@ function summary(q) {
       " • aliment " +
       n(q.perKg) +
       " FCFA/kg vif",
+    "Marge sur ventes " + n(q.salesMargin) + " %",
     "Financement supplémentaire " + n(q.timeline?.need) + " FCFA",
     ...(q.timeline?.schedule ?? []).map(
       (x) => x.day + " • solde " + n(x.balance) + " FCFA",
@@ -254,6 +255,7 @@ function Study({ scope }) {
           />
           {form.plan && (
             <Sizing
+              tariffs={step === 1 ? scope.tariffs(form.start) : []}
               plan={form.plan}
               step={step}
               update={(plan) => change({ ...form, plan })}
@@ -262,6 +264,7 @@ function Study({ scope }) {
           {step === 2 && (
             <Market bands={scope.bands} form={form} change={change} />
           )}
+          {step === 2 && <Payments form={form} change={change} />}
           {step === 1 && !form.plan && <Recipe form={form} change={change} />}
           {step > 0 && (
             <Button label="Étape précédente" onPress={() => move(step - 1)} />
@@ -285,9 +288,9 @@ function Study({ scope }) {
         </Text>
       ))}
       <Note>
-        Aliment = kg × tarif. Les autres charges excluent cet aliment.
-        Trésorerie simplifiée avec un paiement initial et un encaissement
-        différé. Vérifiez les écarts d’âge avant comparaison.
+        Aliment = kg × tarif. Les autres charges excluent cet aliment. Les
+        tranches décalent les paiements et encaissements sans modifier le coût.
+        Vérifiez les écarts d’âge avant comparaison.
       </Note>
       {ready && (
         <Export
@@ -299,6 +302,15 @@ function Study({ scope }) {
               data[k].source || "Tarifs à documenter",
               data[k].marketSource || "",
               ...planLines(data[k].plan),
+              ...(data[k].installments ?? []).map(
+                (x) =>
+                  (x.incoming ? "Encaissement" : "Paiement") +
+                  " • " +
+                  x.date +
+                  " • " +
+                  x.amount +
+                  " FCFA",
+              ),
               ...(data[k].plan ? [] : (data[k].ingredients ?? [])).map((x) =>
                 [
                   x.name || "Ingrédient",
@@ -722,7 +734,7 @@ function planLines(plan) {
     ),
   ];
 }
-function Sizing({ plan, update, step }) {
+function Sizing({ plan, update, step, tariffs }) {
   let result, error;
   try {
     result = sizing(plan);
@@ -759,6 +771,46 @@ function Sizing({ plan, update, step }) {
           {plan.phases.map((row, i) => (
             <React.Fragment key={i}>
               <Section>Phase {i + 1}</Section>
+              {tariffs.map((t, j) =>
+                t.amount == null ? (
+                  <Note key={j}>
+                    {t.name} • prix incomplet {t.missing?.join(", ")}
+                  </Note>
+                ) : (
+                  <Button
+                    key={j}
+                    label={
+                      t.name +
+                      " • " +
+                      n(t.amount) +
+                      " FCFA/sac" +
+                      (t.available != null
+                        ? " • stock actuel " + n(t.available) + " sacs"
+                        : "")
+                    }
+                    onPress={() =>
+                      replace(
+                        plan.phases.map((x, k) =>
+                          k === i
+                            ? {
+                                ...row,
+                                name: t.name,
+                                amount: String(t.amount),
+                                pack: "",
+                              }
+                            : x,
+                        ),
+                      )
+                    }
+                  />
+                ),
+              )}
+              {!!tariffs.length && (
+                <Note>
+                  Le tarif est copié à la date de début. Confirmez la masse du
+                  sac et actualisez le tarif si la période change.
+                </Note>
+              )}
               <Inputs
                 labels={{
                   name: "Formule, période et source du prix",
@@ -830,6 +882,48 @@ function Sizing({ plan, update, step }) {
           )}
         </>
       )}
+    </>
+  );
+}
+
+function Payments({ form, change }) {
+  const rows = form.installments ?? [];
+  const replace = (installments) => change({ ...form, installments });
+  return (
+    <>
+      <Section>Échelonner les règlements</Section>
+      <Note>
+        Le reste est payé au début et encaissé après le délai indiqué. Le calcul
+        d’effectif suppose par prudence que toutes les dépenses précèdent les
+        recettes.
+      </Note>
+      {rows.map((row, i) => (
+        <React.Fragment key={i}>
+          <Section>
+            {row.incoming ? "Encaissement" : "Paiement"} {i + 1}
+          </Section>
+          <Inputs
+            labels={{
+              date: "Date de tranche (AAAA-MM-JJ)",
+              amount: "Montant de tranche (FCFA)",
+            }}
+            form={row}
+            change={(v) => replace(rows.map((x, j) => (i === j ? v : x)))}
+          />
+          <Button
+            label="Retirer cette tranche"
+            onPress={() => replace(rows.filter((_, j) => i !== j))}
+          />
+        </React.Fragment>
+      ))}
+      <Button
+        label="Décaler une dépense"
+        onPress={() => replace([...rows, { incoming: false }])}
+      />
+      <Button
+        label="Fractionner les encaissements"
+        onPress={() => replace([...rows, { incoming: true }])}
+      />
     </>
   );
 }

@@ -29,6 +29,8 @@ function context(state, orgId, farmId, vet) {
     : [];
   return {
     bands,
+    tariffs: (date) =>
+      require("./finance.cjs").tariffs(state, orgId, farmId, date),
     inventory: vet ? stock.list(state, orgId, farmId, "vet") : null,
     key: JSON.stringify([
       "poultry-v1",
@@ -164,10 +166,7 @@ function quote(form) {
   const timeline =
     start && end && [capital, out, delay, revenue].every((x) => x != null)
       ? cash(
-          [
-            [start, -out],
-            [addDays(end, delay), revenue],
-          ],
+          require("./finance.cjs").split({ ...v, revenue }, form.installments),
           capital,
         )
       : null;
@@ -184,6 +183,7 @@ function quote(form) {
     ic: ratio(feed, kg),
     perKg: ratio(food, kg),
     floor: ratio(cost, sold),
+    salesMargin: ratio(margin == null ? null : margin * 100, revenue),
     roi: ratio(margin == null ? null : margin * 100, cost),
     timeline,
   };
