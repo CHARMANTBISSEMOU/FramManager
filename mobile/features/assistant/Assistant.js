@@ -432,12 +432,18 @@ function Vet({ scope }) {
         />
       ))}
       {b && (
-        <Consult key={b.id} band={b} file={JSON.stringify([scope.key, b.id])} />
+        <Consult
+          inventory={scope.inventory}
+          today={today}
+          key={b.id}
+          band={b}
+          file={JSON.stringify([scope.key, b.id])}
+        />
       )}
     </>
   );
 }
-function Consult({ band: b, file }) {
+function Consult({ band: b, file, inventory, today }) {
   const { data, save, ready, status, tell } = useFile(file, {
     history: [],
     plans: [],
@@ -445,13 +451,21 @@ function Consult({ band: b, file }) {
   const [form, edit] = useState({}),
     [plan, update] = useState({});
   const result = orient(form, b);
+  let estimate = null,
+    supplyError = "";
+  try {
+    estimate = require("./supply.cjs").supply(plan, inventory, today);
+  } catch (e) {
+    supplyError = e.message;
+  }
   function append(isPlan) {
     try {
+      if (isPlan && supplyError) throw Error(supplyError);
       if (isPlan)
         save({
           ...data,
-          plans: [...data.plans, reminder(plan, b)].sort((a, b) =>
-            a.due.localeCompare(b.due),
+          plans: [...data.plans, { ...reminder(plan, b), estimate }].sort(
+            (a, b) => a.due.localeCompare(b.due),
           ),
         });
       else save({ ...data, history: [record(form, b), ...data.history] });
@@ -536,7 +550,8 @@ function Consult({ band: b, file }) {
       {data.plans.map((x, i) => (
         <Text key={i}>
           {x.due} • {x.event} • {x.origin} v{x.version} • accord déclaré de{" "}
-          {x.professional} le {x.approved}
+          {x.professional} le {x.approved}{" "}
+          {x.estimate && supplyText(x.estimate)}
         </Text>
       ))}
       {!b.archived && (
@@ -557,6 +572,45 @@ function Consult({ band: b, file }) {
             form={plan}
             change={(value) => update({ ...value, agreement: false })}
           />
+          <Note>
+            Facultatif • produit figurant au protocole. Le calcul concerne cette
+            seule échéance, sans réservation.
+          </Note>
+          {inventory.items
+            .filter((x) => !x.archived)
+            .map((x) => (
+              <Button
+                key={x.id}
+                label={"Préparation • " + x.name}
+                onPress={() =>
+                  update({
+                    ...plan,
+                    itemId: x.id,
+                    unit: x.unit,
+                    quantity: "",
+                    agreement: false,
+                  })
+                }
+              />
+            ))}
+          {!!plan.itemId && (
+            <>
+              <Field
+                label={"Quantité totale du protocole (" + plan.unit + ")"}
+                value={plan.quantity}
+                onChangeText={(quantity) =>
+                  update({ ...plan, quantity, agreement: false })
+                }
+              />
+              <Note>{estimate ? supplyText(estimate) : supplyError}</Note>
+              <Button
+                label="Retirer le produit du rappel"
+                onPress={() =>
+                  update({ ...plan, itemId: null, agreement: false })
+                }
+              />
+            </>
+          )}
           <Button
             label={
               (plan.agreement ? "✓ " : "") + "Je confirme l’accord vétérinaire"
@@ -1069,4 +1123,17 @@ function BandDetail({ b, scope, q, value, max, filter }) {
       <Note>{status}</Note>
     </>
   );
+}
+
+function supplyText(x) {
+  return [
+    x.name + " • " + n(x.requested) + " " + x.unit + " prévus",
+    "Stock au " + x.today + " • " + n(x.available) + " " + x.unit,
+    x.warning,
+    "Manque " + n(x.missing) + " " + x.unit,
+    x.packs != null ? n(x.packs) + " contenants" : "",
+    "Achat estimé " + n(x.cost) + " FCFA",
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }

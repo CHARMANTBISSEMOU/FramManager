@@ -40,3 +40,27 @@ test("échéance attribuée seulement sur accord déclaré", () => {
     reminder({ ...plan, agreement: true, due: "2025-01-01" }, b),
   );
 });
+test("préparation du stock sans déduire une dose ni réserver de produit", () => {
+  const { supply } = require("./supply.cjs");
+  const today = "2026-01-01";
+  const item = {
+    id: "x",
+    unit: "g",
+    name: "Fictif",
+    prices: [
+      {
+        effectiveDate: today,
+        amount: 500,
+        packaging: { measure: "g", capacity: 100 },
+      },
+    ],
+  };
+  const inventory = { items: [item], movements: [] };
+  const plan = { itemId: "x", unit: "g", quantity: "150", due: "2026-02-01" };
+  assert.equal(supply(plan, inventory, today).cost, 1000);
+  assert.throws(() => supply({ ...plan, unit: "ml" }, inventory, today));
+  inventory.movements.push({ itemId: "x", date: today, deltaMilli: 200000 });
+  item.vetVersions = [{ expiry: "2026-01-10" }];
+  assert.equal(supply(plan, inventory, today).missing, null);
+  assert.equal(inventory.movements.length, 1);
+});
