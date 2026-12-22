@@ -60,7 +60,7 @@ async function follow(label,target){await tap(label);has(target); await back();}
  const h=root.root.findAllByType('View').filter(x=>x.props.style?.minHeight===52);assert(h.length);
  const backButton=choose('Retour'); assert.equal(backButton.props.style({pressed:false}).height,44);
  assert(!choose('Grande'));assert(!choose('Mise à jour de l’application'));
- has('Non synchronisées');await tap('Suivre le guide');has('Bande de démonstration');await tap('Quitter le guide');has('Affichage');
+ has('Non synchronisées');await tap('Réinitialiser mes données');has('Réinitialiser mes données');has('Non connecté');assert(!choose('Effacer ici et sur Firebase'));assert(choose('Connexion Firebase'));await back();await tap('Suivre le guide');has('Bande de démonstration');await tap('Quitter le guide');has('Affichage');
  await tap('Taille du texte : Standard');await tap('Grande');assert.equal(JSON.parse(raw).devicePreferences.textSize,'l');await back();has('Entreprises');
  await tap('＋ Créer une entreprise');has('Créer mon espace local');await input('Votre nom','Essai sur simulateur');await tap('Créer et continuer');has('Créer une entreprise');
  await input('Nom de l’entreprise','Entreprise essai');await tap('Créer l’entreprise');has('Entreprise essai');

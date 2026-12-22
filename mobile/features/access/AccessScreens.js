@@ -1,4 +1,5 @@
 import PortableBackup from '../portableBackup/PortableBackup';
+import WorkspaceReset from '../workspaceReset/WorkspaceReset';
 import CloudAccount,{cloudAccountReady} from '../cloudBackup/CloudAccount';
 import {cloudServices} from '../cloudBackup/services';
 import React, {useEffect,useState} from 'react';
@@ -104,6 +105,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
    <Section>Données</Section>
    <Tile title="Export et import des données" detail="Fichier JSON portable · hors ligne" onPress={()=>go({name:'portable-backup'})}/>
    <SyncStatus state={state} user={cloudUser}/>
+   <Action mode="danger" label="Réinitialiser mes données" onPress={()=>go({name:'workspace-reset'})}/>
    {cloudUser&&cloudAccountReady?<Action mode="outline" label="Ouvrir la synchronisation" onPress={()=>go({name:'cloud-account'})}/>:null}
    {adminConsoleUrl&&state.session?<><Section>Administration</Section>
     <Tile title="Console de super-administration" detail="Application web séparée · authentification et habilitation vérifiées sur le serveur" onPress={()=>Linking.openURL(adminConsoleUrl).catch(()=>Alert.alert('Console indisponible','Le navigateur n’a pas pu ouvrir la console.'))}/>
@@ -111,6 +113,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
    {cloudUser?<Action mode="outline" label="Se déconnecter" onPress={()=>{cloudServices.auth.signOut();refreshCloud(v=>v+1);}}/>:null}
   </>;
  }
+ if(name==='workspace-reset')return <WorkspaceReset state={state} commit={commit} go={go} reset={reset}/>;
  if(name==='portable-backup')return <PortableBackup state={state} commit={commit}/>;
  if(name==='cloud-account')return <CloudAccount state={state} commit={commit}/>;
  if(name==='account')return <>

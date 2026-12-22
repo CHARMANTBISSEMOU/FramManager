@@ -11,7 +11,7 @@ jobs:
     params:
       platform: android
       channel: preview
-      message: "Sauvegarde vérifiée sur Firebase, corbeille des bandes et export/import JSON"
+      message: "Réinitialisation vérifiée des données locales et Firebase"
     hooks:
       before_update:
         - run: |

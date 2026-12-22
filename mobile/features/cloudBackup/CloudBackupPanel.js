@@ -67,14 +67,15 @@ export default function CloudBackupPanel({auth,backup,sync,state,commit,onSignOu
  return <View style={{gap:10}}>
   <Section>Sauvegarde et récupération</Section>
   <Text style={ui.muted}>Compte : {user.email}</Text>
-  {!user.emailVerified?<Text style={ui.note}>Confirmez votre adresse e-mail, puis utilisez « Vérifier mon adresse » pour accéder à la sauvegarde.</Text>:<>
+  {state.cloudResetPending?<Text style={ui.note}>Une réinitialisation a été interrompue. Terminez-la dans Paramètres avant de sauvegarder ou récupérer des données.</Text>:null}
+   {!user.emailVerified?<Text style={ui.note}>Confirmez votre adresse e-mail, puis utilisez « Vérifier mon adresse » pour accéder à la sauvegarde.</Text>:<>
    <Text style={ui.muted}>Les données métier sont sauvegardées dans ce compte. Les photos et les PDF locaux ne sont pas inclus.</Text>
    {remote?<Tile title={'Sauvegarde n° '+remote.revision} detail={new Date(remote.savedAt).toLocaleString('fr-FR')}/>:available?<Text style={ui.muted}>Aucune sauvegarde disponible.</Text>:null}
-   <Action label="Vérifier ma sauvegarde" mode="outline" disabled={busy} onPress={status}/>
-   {!pristine(state)&&state.localProfile&&<Action label="Sauvegarder maintenant" disabled={busy} onPress={()=>Alert.alert('Sauvegarder dans ce compte ?',user.email+' recevra une copie des données métier de cet appareil.',[
+   <Action label="Vérifier ma sauvegarde" mode="outline" disabled={busy||!!state.cloudResetPending} onPress={status}/>
+   {!pristine(state)&&state.localProfile&&<Action label="Sauvegarder maintenant" disabled={busy||!!state.cloudResetPending} onPress={()=>Alert.alert('Sauvegarder dans ce compte ?',user.email+' recevra une copie des données métier de cet appareil.',[
     {text:'Annuler',style:'cancel'},{text:'Sauvegarder',onPress:save},
    ])}/>}
-   {backupMeta(state,user.uid)!==null&&<Toggle title="Sauvegarder mes changements automatiquement"
+   {!state.cloudResetPending&&backupMeta(state,user.uid)!==null&&<Toggle title="Sauvegarder mes changements automatiquement"
     detail="Quand ce compte est connecté et qu’Internet est disponible."
     value={state.cloudBackupPreference?.uid===user.uid&&state.cloudBackupPreference?.enabled===true}
     onChange={enabled=>run(()=>commit(current=>({...current,cloudBackupPreference:{uid:user.uid,enabled}})))}/>}

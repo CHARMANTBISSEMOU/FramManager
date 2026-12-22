@@ -15,7 +15,7 @@ export default function useCloudBackupAuto(state,commit,ready){
  },[]);
  useEffect(()=>{
   const uid=cloudServices?.auth.getCurrentUser()?.uid;
-  if(!uid||!ready||state.cloudBackupPreference?.uid!==uid||!state.cloudBackupPreference.enabled||
+  if(!uid||!ready||state.cloudResetPending||state.cloudBackupPreference?.uid!==uid||!state.cloudBackupPreference.enabled||
      backupMeta(state,uid)===null||state.cloudBackupMeta.localMutation===mutationOf(state))return;
   let active=true, retry;
   const run=async()=>{

@@ -1,0 +1,5 @@
+# Réinitialisation du contenu métier
+
+Paramètres > Données > Réinitialiser mes données : compte Firebase confirmé, saisir EFFACER, confirmer une seconde fois. Réinitialise le contenu métier de l'espace local et la copie privée du même compte Firebase. Le profil (nom et identifiant), l'option de taille de texte et le compte Auth restent. Les copies JSON/PDF déjà exportées et fichiers en dehors du stockage métier ne sont pas effacés.
+
+La copie distante est remplacée en une écriture atomique par un instantané vide, conservant uniquement les données du profil et les réglages d'accessibilité. Les fragments anciens sont supprimés et leur absence est lue avant validation locale. Aucune suppression de compte ni changement des règles Firestore existantes. Une ancienne copie d'un autre appareil ne peut pas écraser automatiquement la nouvelle révision. Si le réseau ou l'enregistrement local échoue, le marqueur persistant garde l'autosauvegarde désactivée, l'utilisateur peut relancer. Ne pas réinitialiser des espaces en ligne partagés via ce bouton.
