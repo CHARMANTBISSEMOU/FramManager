@@ -476,7 +476,7 @@ function Consult({ band: b, file }) {
               due: "Date prévue (AAAA-MM-JJ)",
             }}
             form={plan}
-            change={update}
+            change={(value) => update({ ...value, agreement: false })}
           />
           <Button
             label={
