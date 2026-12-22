@@ -11,7 +11,7 @@ jobs:
     params:
       platform: android
       channel: preview
-      message: "Magasin : anciens prix préremplis et coût du sac par âge"
+      message: "Magasin : tarifs liés et coûts par âge et période"
     hooks:
       before_update:
         - run: |

@@ -78,12 +78,14 @@ function referenceAt(changes,day,date,items=[]){
  if(!stage)return null;
  const item=items.find(x=>x.id===stage.itemId);
  const price=stage.override??stock.priceAt(item,date)?.amount??null;
- return {itemId:stage.itemId??null,price,ruleId:rule.id};
+ return {itemId:stage.itemId??null,price,ruleId:rule.id,formulaName:rule.name,stageId:'age-'+(rule.stages.indexOf(stage)+1),stageName:'Âge '+(rule.stages.indexOf(stage)+1)};
 }
 function bandReference(state,b,day,date,items=[]){
  const local=referenceAt(history(b),day,date,items);
  const override=(b.feedOverrides??[]).filter(x=>day>=x.from&&day<=x.to).at(-1);
- if(override)return override.price===null?(sharedFeed.reference(state,b,date)??local):{itemId:local?.itemId??null,price:override.price,source:'band'};
+ if(override)return override.price===null?(sharedFeed.reference(state,b,date)??local):{...(sharedFeed.reference(state,b,date)??local??{}),tariffId:null,tariffCode:null,storeId:null,storeName:null,itemId:local?.itemId??null,price:override.price,source:'band'};
+ const dated=require('../feed/recipes.cjs').bandTariff(b,date);
+ if(dated)return dated;
  if(local?.price!=null&&entryAt(history(b),day)?.stages?.filter(x=>day>=x.from).at(-1)?.override!=null)return local;
  return sharedFeed.reference(state,b,date)??local;
 }

@@ -132,6 +132,7 @@ async function follow(label,target){await tap(label);has(target); await back();}
  const open=root.root.findAllByType('Pressable').find(n=>n.findAllByType('Text').some(t=>text(t).startsWith('Ouvrir les ')));assert(open);
  await act(async()=>{await open.props.onPress();await timeout();});
  assert(!root.root.findAllByType('TextInput').some(x=>x.props.accessibilityLabel==='Quantité'));
+ await input('Aliment consommé (sacs)','2');
  await tap('Chauffage');insideBlueForm('Quantité');await tap('Type de chauffage');await tap('Gaz');await input('Quantité','2');await input('Prix unitaire','2000');has('Total chauffage du jour');
  await tap('＋ Ajouter une ligne');insideBlueForm('Quantité consommée (g ou ml)');await tap('Créer dans la pharmacie');insideBlueForm('Nom du produit','#D6EBFA');await input('Nom du produit','Produit liquide');
  await tap('Catégorie (facultative)');await tap('Vitamines');await tap('Unité de mesure');await tap('L');await input('Quantité directe (L, facultatif)','2');
@@ -140,7 +141,11 @@ async function follow(label,target){await tap(label);has(target); await back();}
  has('Montant : prix à compléter');await tap('Enregistrer');
  const currentBand=()=>JSON.parse(raw).organisations[0].farms[0].bands[0];
  const currentReport=()=>Object.values(currentBand().reports)[0];
+ assert.equal(currentReport().sacks,2);assert.equal(currentReport().feedRate.price,8000,JSON.stringify({report:currentReport(),tariffs:currentBand().datedFeedTariffs,arrival:currentBand().arrivalDate}));
  assert.equal(currentReport().heating,4000);assert.equal(currentReport().products[0].price,null);
+ await act(async()=>root.unmount());await render();await tap('Entreprise essai');await tap('Ferme essai');await tap('Bande essai');await tap('Dépenses');await tap('Aliment');
+ has('Consommation par âge et tarif');has('Finition');has('Formule essai');has('16 000 FCFA');
+ await tap('Choisir ou modifier un tarif du Magasin');await tap('Magasin essai');await tap('Historique des tarifs');has('Prix et formules des fermes liées');has('Bande essai');has('Tarif 2');
  const liquid=vetData().items.find(x=>x.name==='Produit liquide');assert.equal(liquid.category,'Vitamines');assert.equal(liquid.unit,'ml');
  await act(async()=>root.unmount());await render();await tap('Pharmacie');await tap('Ferme essai');await tap('Produit liquide');await tap('Renseigner le prix de cet achat');
  await input('Prix total de l’achat (FCFA)','6000');await tap('Enregistrer le prix d’achat');

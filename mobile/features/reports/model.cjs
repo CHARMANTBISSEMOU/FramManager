@@ -165,5 +165,31 @@ function journal(b){
  }
  return entries.sort((a,b)=>(b.date??'').localeCompare(a.date??''));
 }
+// Group the dated, actually recorded prices, never recalculate history for display.
+function feedPeriods(b){
+ const rows=journal(b).filter(x=>x.category==='feed'&&x.source==='report').sort((a,b)=>a.date.localeCompare(b.date));
+ const periods=[];
+ for(const row of rows){
+  if(row.quantity==null)continue;
+  const day=bandDay(b,row.date),stored=row.feedRate;
+  const rule=settings.entryAt(settings.history(b),day);
+  const stage=rule?.stages?.filter(x=>x.from<=day).at(-1);
+  const link=(b.datedFeedTariffs??[]).filter(t=>t.id===stored?.tariffId&&(!stored.storeId||t.storeId===stored.storeId)&&t.from<=row.date).sort((a,b)=>a.from.localeCompare(b.from)).at(-1);
+  const sharedStage=link?.totals.find(x=>x.from<=day&&(x.to===null||x.to>=day));
+  const fallbackStage=settings.formulas[rule?.formulaId]?.stages.find(x=>day>=x.from&&(x.to===null||day<=x.to));
+  const age=stored?.stageName??sharedStage?.name??(stage?'Âge '+(rule.stages.indexOf(stage)+1):fallbackStage?'Âge '+(settings.formulas[rule.formulaId].stages.indexOf(fallbackStage)+1):'Âge non défini');
+  const formula=stored?.formulaName??rule?.name??(stored?null:settings.formulas[rule?.formulaId]?.name)??'Prix de bande';
+  const price=stored?stored.price:row.amount!=null&&row.quantity>0?fallbackStage?.price??null:null;
+  const identity=JSON.stringify([stored?.storeId??link?.storeId,stored?.tariffId,link?.from,stored?.ruleId??(!stored?.tariffId?rule?.id:null),formula,age,stored?.stageId??sharedStage?.id??stage?.from??fallbackStage?.from,price]);
+  let p=periods.at(-1);
+  if(!p||p.identity!==identity){
+   p={identity,formula,age,price,code:stored?.tariffCode??null,storeName:stored?.storeName??null,from:row.date,to:row.date,firstDay:day,lastDay:day,days:1,recordedDays:0,quantity:0,amount:0,missingQuantity:0};periods.push(p);
+  }
+  p.to=row.date;p.lastDay=day;p.days=p.lastDay-p.firstDay+1;p.recordedDays++;
+  p.quantity+=row.quantity;
+  if(row.amount==null)p.missingQuantity+=row.quantity;else p.amount+=row.amount;
+ }
+ return periods;
+}
 const totalCharges=b=>journal(b).reduce((sum,x)=>sum+(x.amount??0),settings.effectiveAmount(b,'costs'));
-module.exports={heatingTotal,vetPreview,stamp,addDays,bandDay,period,scopeReportDay,records,reportDrafts,draftShape,saveDraft,saveReport,saveReportPeriod,reportEntered,reportSummary,addExpense,priceProduct,heatingDays,heatingPosition,editHeating,journal,totalCharges};
+module.exports={heatingTotal,vetPreview,stamp,addDays,bandDay,period,scopeReportDay,records,reportDrafts,draftShape,saveDraft,saveReport,saveReportPeriod,reportEntered,reportSummary,addExpense,priceProduct,heatingDays,heatingPosition,editHeating,journal,feedPeriods,totalCharges};

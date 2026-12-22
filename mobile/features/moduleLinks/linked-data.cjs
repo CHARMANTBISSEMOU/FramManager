@@ -29,13 +29,6 @@ function attachTariff(state,scope,linkId,tariffId,effectiveDate){
  const date=new Date(effectiveDate+'T00:00:00Z');
  if(!/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate)||!Number.isFinite(+date)||date.toISOString().slice(0,10)!==effectiveDate||effectiveDate<tariff.effectiveDate)
   throw new Error('Choisissez une date d’effet valide, au plus tôt le '+tariff.effectiveDate+'.');
- return a.updateBand(state,scope.orgId,scope.farmId,scope.bandId,b=>{
-  const current=b.datedFeedTariffs??[];
-  if(current.some(x=>x.storeId===shared.storeId&&x.id===tariffId&&x.from===effectiveDate))return b;
-  const item={id:tariffId,storeId:shared.storeId,storeName:shared.title,code:tariff.code,formulaId:tariff.formulaId,
-   formulaName:tariff.formulaName,from:effectiveDate,
-   totals:tariff.totals.map(({id,name,from,to,amount})=>({id,name,from,to,amount}))};
-  return {...b,datedFeedTariffs:[...current,item]};
- });
+ return a.updateBand(state,scope.orgId,scope.farmId,scope.bandId,b=>require('../feed/recipes.cjs').applyTariffToBand(state,b,{id:shared.storeId,name:shared.title},tariff,effectiveDate));
 }
 module.exports={available,source,attachTariff};

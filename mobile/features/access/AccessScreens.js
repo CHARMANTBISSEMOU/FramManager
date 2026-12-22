@@ -20,7 +20,7 @@ const {effectiveAmount}=require('../bandSettings/model.cjs');
 const {totalCharges,journal}=require('../reports/model.cjs');
 const balance=b=>effectiveAmount(b,'sales')-totalCharges(b);
 const uid=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
-const today=()=>new Date().toISOString().slice(0,10);
+const today=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
 const fc=n=>new Intl.NumberFormat('fr-FR').format(n)+' FCFA';
 const date=v=>new Intl.DateTimeFormat('fr-FR',{dateStyle:'long',timeZone:'UTC'}).format(new Date(v+'T00:00:00Z'));
 const codeCaption=code=>code.slice(0,3)+' '+code.slice(3);
@@ -265,7 +265,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
   const editing=name==='farm-settings',right=editing?'farm.settings':'farm.create';if(!allowed(right))return <Intro title="Action non autorisée"/>;
   return <><Intro title={editing?'Paramètres de la ferme':'Créer une ferme'} kicker={o.name}/>
    <Field label="Nom de la ferme" value={draft.name} onChangeText={v=>set('name',v)} maxLength={70}/>
-   {editing&&<><Field label="Types d’aliment" value={draft.feedLabels} onChangeText={v=>set('feedLabels',v)} maxLength={200}/><Field label="Produits vétérinaires" value={draft.vetProducts} onChangeText={v=>set('vetProducts',v)} placeholder="Un produit par ligne" multiline maxLength={3500}/><Field label="Libellés des dépenses diverses" value={draft.miscLabels} onChangeText={v=>set('miscLabels',v)} placeholder="Un libellé par ligne" multiline maxLength={3500}/><Field label="Préférences" value={draft.notes} onChangeText={v=>set('notes',v)} multiline maxLength={300}/></>}
+   {editing&&<><Tile title="Formules et tarifs du Magasin" detail="Gérer les prix depuis le module dédié" onPress={()=>go({name:'module-hub',kind:'feed',orgId,farmId})}/><Field label="Types d’aliment" value={draft.feedLabels} onChangeText={v=>set('feedLabels',v)} maxLength={200}/><Field label="Produits vétérinaires" value={draft.vetProducts} onChangeText={v=>set('vetProducts',v)} placeholder="Un produit par ligne" multiline maxLength={3500}/><Field label="Libellés des dépenses diverses" value={draft.miscLabels} onChangeText={v=>set('miscLabels',v)} placeholder="Un libellé par ligne" multiline maxLength={3500}/><Field label="Préférences" value={draft.notes} onChangeText={v=>set('notes',v)} multiline maxLength={300}/></>}
    {Err}<Action label={editing?'Enregistrer':'Créer la ferme'} onPress={()=>{const id=uid();run(s=>editing?m.updateFarm(s,orgId,farmId,draft):m.createFarm(s,orgId,{id,name:draft.name}),editing?back:()=>go({name:'farm',orgId,farmId:id},{replace:true}));}}/>
   </>;
  }
@@ -275,7 +275,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
     {!archived&&<Section>Bandes en cours</Section>}
     {list.length?list.map(x=><Tile key={x.id} title={x.name} detail={archived?'Bande terminée':'Jour '+x.day+' · '+x.type} onPress={()=>orgTarget('band',{bandId:x.id})}/>):<Text style={ui.muted}>{archived?'Aucune bande archivée.':'Aucune bande en cours accessible.'}</Text>}
     {!archived&&<><View style={ui.cluster}>{allowed('band.create')&&<Action label="＋ Nouvelle bande" onPress={()=>orgTarget('create-band')}/>}</View><View style={ui.cluster}>
-    <Tile title="Ouvrir le Magasin" detail="Formules et achats dans le module séparé" onPress={()=>go({name:'module-hub',kind:'feed'})}/>
+    <Tile title="Ouvrir le Magasin" detail="Formules, tarifs et achats" onPress={()=>go({name:'module-hub',kind:'feed',orgId,farmId})}/>
     {stock.canRead(state,orgId,farmId,'vet')&&<Tile title="Ouvrir la Pharmacie" detail="Raccourci vers le module séparé" onPress={()=>orgTarget('module-hub',{kind:'vet'})}/>}
     <Tile title="Modules liés" detail="Consulter les liaisons approuvées pour cette ferme" onPress={()=>orgTarget('module-links-available')}/>
     <Tile title="Archives" detail="Consulter les bandes terminées" onPress={()=>orgTarget('archives')}/>
