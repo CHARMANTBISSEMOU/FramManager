@@ -1,0 +1,437 @@
+import React, { useState, useEffect } from "react";
+import Storage from "expo-sqlite/kv-store";
+import { Text } from "../layout/AppText";
+import { Action, Section, Field, ui } from "../access/chrome";
+const {
+  context,
+  groups,
+  quote,
+  actual,
+  references,
+  ratio,
+} = require("./engine.cjs");
+const {
+  questions,
+  alerts,
+  orient,
+  record,
+  reminder,
+  answer,
+} = require("./advice.cjs");
+const stock = require("../inventory/model.cjs");
+const { profile, fields } = require("../inventory/profile.cjs");
+const format = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
+const n = (x) => (x == null ? "—" : format.format(x));
+const Note = ({ children }) => <Text style={ui.muted}>{children}</Text>;
+const Button = (props) => <Action mode="outline" {...props} />;
+class Boundary extends React.Component {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? (
+      <Note>
+        Assistant indisponible. Les autres fonctions restent accessibles.
+      </Note>
+    ) : (
+      this.props.children
+    );
+  }
+}
+export default function Assistant(props) {
+  return (
+    <Boundary>
+      <Entry {...props} />
+    </Boundary>
+  );
+}
+function Entry({ state, orgId, farmId, vet = false }) {
+  const [open, set] = useState(false);
+  const c = context(state, orgId, farmId, vet);
+  if (!c) return null;
+  return (
+    <>
+      <Button
+        label={
+          (open ? "Fermer • " : "") +
+          (vet ? "Vétérinaire IA" : "Assistant expert avicole")
+        }
+        onPress={() => set(!open)}
+      />
+      {open && (
+        <>
+          <Note>
+            Mode local • IA distante désactivée • données sur cet appareil
+          </Note>
+          {vet ? (
+            <Vet key={c.key} scope={c} />
+          ) : (
+            <Study key={c.key} scope={c} />
+          )}
+        </>
+      )}
+    </>
+  );
+}
+function useFile(key, initial) {
+  const [data, set] = useState(initial),
+    [status, tell] = useState(""),
+    [ready, enable] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    Storage.getItem(key)
+      .then((raw) => {
+        if (!alive) return;
+        if (raw) set(JSON.parse(raw));
+        enable(true);
+      })
+      .catch(() => {
+        if (alive) tell("Lecture impossible. Sauvegarde suspendue.");
+      });
+    return () => {
+      alive = false;
+    };
+  }, [key]);
+  async function save(value) {
+    if (!ready) return;
+    enable(false);
+    try {
+      await Storage.setItem(key, JSON.stringify(value));
+      set(value);
+      tell("Enregistré sur cet appareil.");
+    } catch {
+      tell("Échec de l’enregistrement. Réessayez.");
+    } finally {
+      enable(true);
+    }
+  }
+  return { data, set, save, ready, status, tell };
+}
+function Inputs({ labels, form, change }) {
+  return Object.entries(labels).map(([key, label]) => (
+    <Field
+      key={key}
+      label={label}
+      value={form[key] ?? ""}
+      maxLength={400}
+      onChangeText={(v) => change({ ...form, [key]: v })}
+    />
+  ));
+}
+function evaluate(form) {
+  try {
+    return quote(form);
+  } catch (e) {
+    return { error: e.message };
+  }
+}
+function summary(q) {
+  if (q.error) return q.error;
+  return [
+    "Durée " + n(q.days) + " j • " + n(q.sacks) + " sacs équivalents de 50 kg",
+    "Aliment " + n(q.food) + " FCFA • charges " + n(q.cost) + " FCFA",
+    "Ventes " + n(q.revenue) + " FCFA • marge " + n(q.margin) + " FCFA",
+    "Seuil " + n(q.floor) + " FCFA/tête • ROI " + n(q.roi) + " %",
+    "Vif vendu " +
+      n(q.kg) +
+      " kg • IC " +
+      n(q.ic) +
+      " • aliment " +
+      n(q.perKg) +
+      " FCFA/kg vif",
+    "Financement supplémentaire " + n(q.timeline?.need) + " FCFA",
+    ...(q.timeline?.schedule ?? []).map(
+      (x) => x.day + " • solde " + n(x.balance) + " FCFA",
+    ),
+    q.missing.length
+      ? "À compléter • " + q.missing.join(", ")
+      : "Hypothèses complètes, à confirmer.",
+  ].join("\n");
+}
+function Study({ scope }) {
+  const { data, set, save, ready, status, tell } = useFile(scope.key, {
+    A: {},
+    B: {},
+  });
+  const [slot, choose] = useState("A"),
+    [step, move] = useState(0),
+    [ask, type] = useState("");
+  const form = data[slot],
+    q = evaluate(form);
+  const change = (value) => {
+    set({ ...data, [slot]: value });
+    tell("Modifications à enregistrer.");
+  };
+  return (
+    <>
+      <Section>Étude et devis • {slot}</Section>
+      <Note>
+        Hypothèses saisies en FCFA. Laissez vide si inconnu. Les dates
+        délimitent le cycle, sans correction saisonnière.
+      </Note>
+      {["A", "B"].map((k) => (
+        <Button key={k} label={"Scénario " + k} onPress={() => choose(k)} />
+      ))}
+      {ready && (
+        <>
+          <Inputs
+            labels={{
+              label: "Formule ou projet",
+              source: "Source des tarifs et date",
+            }}
+            form={form}
+            change={change}
+          />
+          <Section>
+            {step + 1}/3 • {groups[step][0]}
+          </Section>
+          <Inputs labels={groups[step][1]} form={form} change={change} />
+          {step > 0 && (
+            <Button label="Étape précédente" onPress={() => move(step - 1)} />
+          )}
+          {step < 2 && (
+            <Button label="Étape suivante" onPress={() => move(step + 1)} />
+          )}
+          <Action
+            label="Enregistrer les scénarios"
+            onPress={() => save(data)}
+          />
+        </>
+      )}
+      <Note>{status}</Note>
+      <Section>Comparaison • calcul local v1</Section>
+      {["A", "B"].map((k) => (
+        <Text key={k}>
+          {k} • {data[k].label} {data[k].source || "Tarifs à documenter"}
+          {"\n"}
+          {summary(evaluate(data[k]))}
+        </Text>
+      ))}
+      <Note>
+        Aliment = kg × tarif. Les autres charges excluent cet aliment.
+        Trésorerie simplifiée avec un paiement initial et un encaissement
+        différé. Vérifiez les écarts d’âge avant comparaison.
+      </Note>
+      <Section>Avant, pendant ou après la bande</Section>
+      <Field
+        label="Question libre"
+        value={ask}
+        onChangeText={type}
+        maxLength={300}
+      />
+      {["Quel budget ?", "Comparer les formules", "Quelle marge ?"].map((x) => (
+        <Button key={x} label={x} onPress={() => type(x)} />
+      ))}
+      {!!ask && <Text>{answer(ask, q)}</Text>}
+      <Section>Bandes accessibles • rapports et bilans</Section>
+      {!scope.bands.length && (
+        <Note>Aucune bande avec les droits d’analyse requis.</Note>
+      )}
+      {scope.bands.map((b) => (
+        <History key={b.id} band={b} q={q} />
+      ))}
+      <Note>{references.economy}</Note>
+    </>
+  );
+}
+function History({ band: b, q }) {
+  try {
+    const r = actual(b);
+    return (
+      <Text>
+        {b.name} • {b.arrivalDate} • J{b.day} •{" "}
+        {b.archived ? "archivée" : "partielle"}
+        {"\n"}
+        {r.coverage} rapports • mortalité enregistrée {n(r.mortality)} % •
+        aliment {n(r.kg)} kg{"\n"}
+        {n(r.sold)} vendus • {n(b.live)} restants • recettes {n(r.revenue)} FCFA
+        • marge {n(r.margin)} FCFA{"\n"}
+        Écart de marge avec le scénario sélectionné{" "}
+        {n(
+          r.margin != null && q.margin != null ? r.margin - q.margin : null,
+        )}{" "}
+        FCFA
+      </Text>
+    );
+  } catch {
+    return <Note>{b.name} • bilan incomplet</Note>;
+  }
+}
+function Vet({ scope }) {
+  const [id, select] = useState(null),
+    [search, find] = useState("");
+  const b = scope.bands.find((x) => x.id === id);
+  const now = new Date(),
+    today = new Date(now - now.getTimezoneOffset() * 60000)
+      .toISOString()
+      .slice(0, 10);
+  return (
+    <>
+      <Section>Fiches de la pharmacie</Section>
+      <Field label="Chercher un produit" value={search} onChangeText={find} />
+      {scope.inventory.items
+        .filter(
+          (x) =>
+            !x.archived && x.name.toLowerCase().includes(search.toLowerCase()),
+        )
+        .map((x) => {
+          const p = profile(x),
+            rate = stock.applicableVetPrice(x, today);
+          return (
+            <Text key={x.id}>
+              {x.name} • {p.category} •{" "}
+              {n(stock.availableMilli(scope.inventory, x.id) / 1000)} {x.unit}{" "}
+              en stock{"\n"}
+              {n(rate?.amount)} FCFA /{" "}
+              {rate?.packaging ? rate.packaging.capacity + " " : ""}
+              {x.unit} • déclaration non vérifiée{"\n"}
+              {Object.entries(fields)
+                .filter(([k]) => k !== "notice")
+                .map(([k, label]) => label + " • " + (p[k] || "inconnu"))
+                .join("\n")}
+              {p.expiry && p.expiry <= today
+                ? "\nAttention, péremption à vérifier immédiatement."
+                : ""}
+            </Text>
+          );
+        })}
+      <Note>
+        Aucune substitution ou dose proposée. Confirmez la notice, le lot et le
+        délai de retrait avec un vétérinaire.
+      </Note>
+      <Section>Consultation et calendrier • choisir une bande</Section>
+      {!scope.bands.length && (
+        <Note>Aucune bande accessible avec les droits de rapport.</Note>
+      )}
+      {scope.bands.map((x) => (
+        <Button
+          key={x.id}
+          label={x.name + " • J" + x.day}
+          onPress={() => select(x.id)}
+        />
+      ))}
+      {b && (
+        <Consult key={b.id} band={b} file={JSON.stringify([scope.key, b.id])} />
+      )}
+    </>
+  );
+}
+function Consult({ band: b, file }) {
+  const { data, save, ready, status, tell } = useFile(file, {
+    history: [],
+    plans: [],
+  });
+  const [form, edit] = useState({}),
+    [plan, update] = useState({});
+  const result = orient(form, b);
+  function append(isPlan) {
+    try {
+      if (isPlan)
+        save({
+          ...data,
+          plans: [...data.plans, reminder(plan, b)].sort((a, b) =>
+            a.due.localeCompare(b.due),
+          ),
+        });
+      else save({ ...data, history: [record(form, b), ...data.history] });
+    } catch (e) {
+      tell(e.message);
+    }
+  }
+  return (
+    <>
+      <Section>
+        {b.name} • {b.live} présents • J{b.day}
+      </Section>
+      {Object.values(b.reports ?? {})
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .slice(0, 7)
+        .map((r) => (
+          <Note key={r.date}>
+            {r.date} • morts {n(r.deaths)} • sacs {n(r.sacks)} •{" "}
+            {r.products?.map((p) => p.name).join(", ")} {r.observations}
+          </Note>
+        ))}
+      <Text>{result.message}</Text>
+      {alerts.map((x) => (
+        <Button
+          key={x}
+          label={(form[x] ? "✓ " : "") + x}
+          onPress={() => edit({ ...form, [x]: !form[x] })}
+        />
+      ))}
+      <Note>
+        Laissez vide si inconnu. Une alerte reste possible même sans signal
+        détecté.
+      </Note>
+      {!!data.history.length && (
+        <Button
+          label="Reprendre la consultation"
+          onPress={() => edit(data.history[0].form)}
+        />
+      )}
+      <Button label="Nouvelle consultation" onPress={() => edit({})} />
+      <Inputs labels={questions} form={form} change={edit} />
+      <Text>
+        {result.message} {result.hypothesis}
+      </Text>
+      <Note>
+        À préciser • {result.missing.join(", ") || "rien"}
+        {"\n"}
+        {result.source}
+      </Note>
+      <Action
+        disabled={!ready}
+        label="J’accepte d’enregistrer ce suivi localement"
+        onPress={() => append(false)}
+      />
+      <Note>{status}</Note>
+      {data.history.map((x) => (
+        <Text key={x.at}>
+          {x.at} • {x.form.symptoms} • {x.form.follow} • {x.form.confirmed} •{" "}
+          {x.assessment.message}
+        </Text>
+      ))}
+      <Section>Calendrier sanitaire</Section>
+      {data.plans.map((x, i) => (
+        <Text key={i}>
+          {x.due} • {x.event} • {x.origin} v{x.version} • accord déclaré de{" "}
+          {x.professional} le {x.approved}
+        </Text>
+      ))}
+      {!b.archived && (
+        <>
+          <Note>
+            Recopiez uniquement une échéance validée. L’application ne vérifie
+            pas la signature.
+          </Note>
+          <Inputs
+            labels={{
+              origin: "Référence du protocole",
+              version: "Version",
+              professional: "Vétérinaire",
+              approved: "Accord (AAAA-MM-JJ)",
+              event: "Échéance prévue",
+              due: "Date prévue (AAAA-MM-JJ)",
+            }}
+            form={plan}
+            change={update}
+          />
+          <Button
+            label={
+              (plan.agreement ? "✓ " : "") + "Je confirme l’accord vétérinaire"
+            }
+            onPress={() => update({ ...plan, agreement: !plan.agreement })}
+          />
+          <Action
+            disabled={!ready}
+            label="Enregistrer le rappel local"
+            onPress={() => append(true)}
+          />
+          <Note>{status}</Note>
+        </>
+      )}
+    </>
+  );
+}

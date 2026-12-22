@@ -1,3 +1,4 @@
+import Assistant from '../assistant/Assistant';
 import React,{useRef,useState} from 'react';
 import {Alert,Image,View} from 'react-native';
 import {Text} from '../layout/AppText';
@@ -55,6 +56,7 @@ export default function Inventory({state,route,go,back,commit}){
   return <><Intro title={moduleTitle} kicker={farm.name} caption={kind==='feed'?'Aliments, prix et stock de cette ferme.':'Produits vétérinaires, prix et stock de cette ferme.'}/>
    {canWrite&&!archived&&<Action label={'Ajouter un '+noun} onPress={()=>goTo('inventory-add')}/>}
    {kind==='vet'&&!archived&&<>
+    <Assistant vet state={state} orgId={orgId} farmId={farmId}/>
     {canWrite&&<Tile title="Lier la pharmacie" detail="Demander l’accord du PDG de l’entreprise destinataire" onPress={()=>goTo('module-link-create')}/>}
     {pharmacyActions.filter(a=>a.id==='forecast'||canWrite).map(a=><Action key={a.id} mode="outline" label={a.label} onPress={()=>goTo(a.route,{subject:a.subject})}/>)}
    </>}

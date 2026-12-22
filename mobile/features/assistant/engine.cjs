@@ -11,11 +11,7 @@ const references = {
 function context(state, orgId, farmId, vet) {
   const org = a.orgOf(state, orgId),
     farm = org?.farms.find((x) => x.id === farmId);
-  if (
-    !a.canFarm(org, state.session, farm) ||
-    !a.can(org, state.session, "farm.access")
-  )
-    return null;
+  if (!a.canFarm(org, state.session, farm)) return null;
   const allowed = (r) => a.can(org, state.session, r);
   if (vet && !stock.canRead(state, orgId, farmId, "vet")) return null;
   const rights = vet

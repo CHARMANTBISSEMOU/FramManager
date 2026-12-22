@@ -1,3 +1,4 @@
+import Assistant from '../assistant/Assistant';
 import PortableBackup from '../portableBackup/PortableBackup';
 import NativeAdmin,{nativeAdminReady} from '../support/NativeAdmin';
 import CloudAccount,{cloudAccountReady} from '../cloudBackup/CloudAccount';
@@ -278,6 +279,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
  if(name==='farm'||name==='archives'){
    const archived=name==='archives',list=f.bands.filter(x=>!!x.archived===archived&&m.canBand(o,state.session,f,x));
    return <><Intro title={archived?'Archives':f.name} kicker={archived?f.name:o.name} caption={archived?'Bandes terminées en lecture seule.':'Choisissez la bande à consulter.'}/>
+    {!archived&&<Assistant state={state} orgId={orgId} farmId={farmId}/>}
     {!archived&&<Section>Bandes en cours</Section>}
     {list.length?list.map(x=><Tile key={x.id} title={x.name} detail={archived?'Bande terminée':'Jour '+x.day+' · '+x.type} onPress={()=>orgTarget('band',{bandId:x.id})}/>):<Text style={ui.muted}>{archived?'Aucune bande archivée.':'Aucune bande en cours accessible.'}</Text>}
     {!archived&&<><View style={ui.cluster}>{allowed('band.create')&&<Action label="＋ Nouvelle bande" onPress={()=>orgTarget('create-band')}/>}</View><View style={ui.cluster}>

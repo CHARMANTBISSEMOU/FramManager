@@ -1,0 +1,136 @@
+const React = require("react"),
+  renderer = require("react-test-renderer"),
+  { act } = React;
+const { DatabaseSync } = require("node:sqlite"),
+  assert = require("node:assert/strict"),
+  fs = require("node:fs"),
+  path = require("node:path"),
+  { createRequire } = require("node:module");
+global.IS_REACT_ACT_ENVIRONMENT = true;
+const db = new DatabaseSync(":memory:");
+db.exec("CREATE TABLE kv(k TEXT PRIMARY KEY,v TEXT)");
+const storage = {
+  getItem: async (k) => db.prepare("select v from kv where k=?").get(k)?.v,
+  setItem: async (k, v) =>
+    db.prepare("insert or replace into kv values(?,?)").run(k, v),
+};
+function load(file) {
+  const filename = path.resolve(__dirname, file + ".js"),
+    local = createRequire(filename);
+  const code = require("esbuild").transformSync(
+    fs.readFileSync(filename, "utf8"),
+    { loader: "jsx", format: "cjs" },
+  ).code;
+  const mod = {};
+  function resolve(id) {
+    if (id === "react") return React;
+    if (id === "expo-sqlite/kv-store") return storage;
+    if (id.endsWith(".cjs")) return local(id);
+    if (id.endsWith("/Assistant")) return load("Assistant");
+    if (id.endsWith("/VetProductFields"))
+      return load("../inventory/VetProductFields");
+    if (id.endsWith("/PeriodFields")) return { Choice: "Choice" };
+    if (id.endsWith("chrome"))
+      return {
+        Action: "Action",
+        Field: "Field",
+        Tile: "Tile",
+        Section: "Section",
+        Intro: "Intro",
+        ui: {},
+      };
+    if (id.endsWith("AppText")) return { Text: "Text" };
+    if (id === "react-native") return { View: "View" };
+    return {};
+  }
+  new Function("module", "require", code)(mod, resolve);
+  return mod.exports;
+}
+const band = {
+  id: "b",
+  name: "Lot fictif",
+  day: 3,
+  received: 10,
+  live: 10,
+  deaths: 0,
+  consumed: 0,
+  costs: 0,
+  sales: 0,
+  arrivalDate: "2026-01-01",
+};
+const farm = { id: "f", name: "Essai", preferences: {}, bands: [band] };
+const state = {
+  session: "s",
+  organisations: [
+    {
+      id: "o",
+      owner: "s",
+      roles: [],
+      members: [{ id: "s", active: true }],
+      stockModules: { vet: true },
+      farms: [farm],
+    },
+  ],
+};
+let root;
+async function mount(file, name) {
+  const component = load(file).default;
+  await act(async () => {
+    root?.unmount();
+    root = renderer.create(
+      React.createElement(component, {
+        state,
+        route: { orgId: "o", farmId: "f", kind: "vet", name },
+      }),
+    );
+  });
+}
+const control = (type, label) =>
+  root.root.findAllByType(type).find((x) => x.props.label === label)?.props;
+const press = (label) =>
+  act(async () => {
+    const p = control("Action", label);
+    assert.ok(p && !p.disabled, label);
+    p.onPress();
+  });
+const fill = (label, value) =>
+  act(async () => control("Field", label).onChangeText(value));
+async function run() {
+  await mount("../access/AccessScreens", "farm");
+  await press("Assistant expert avicole");
+  await fill("Poussins reçus vivants", "1000");
+  await press("Enregistrer les scénarios");
+  await press("Fermer • Assistant expert avicole");
+  await press("Assistant expert avicole");
+  assert.equal(control("Field", "Poussins reçus vivants").value, "1000");
+  await press("Étape suivante");
+  await fill("Consommation totale (kg)", "3300");
+  await fill("Prix par kg (FCFA)", "350");
+  assert.match(JSON.stringify(root.toJSON()).replace(/\s/g, ""), /1155000FCFA/);
+  await mount("../inventory/Inventory", "inventory-add");
+  assert.equal(control("Choice", "Catégorie").value, "Non classé");
+  await press("Afficher les informations vétérinaires (facultatif)");
+  await fill("Composition, concentration et unité", "Essai");
+  await mount("../inventory/Inventory", "inventory-list");
+  await press("Vétérinaire IA");
+  await press("Lot fictif • J3");
+  await fill("Signes et comportement", "Observation fictive");
+  await press("Mortalité brutale");
+  await press("J’accepte d’enregistrer ce suivi localement");
+  await press("Fermer • Vétérinaire IA");
+  await press("Vétérinaire IA");
+  await press("Lot fictif • J3");
+  await press("Reprendre la consultation");
+  assert.equal(
+    control("Field", "Signes et comportement").value,
+    "Observation fictive",
+  );
+  assert.match(JSON.stringify(root.toJSON()), /Contactez immédiatement/);
+  await act(async () => root.unmount());
+  db.close();
+  console.log("Parcours Ferme et Pharmacie réussis");
+}
+run().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});
