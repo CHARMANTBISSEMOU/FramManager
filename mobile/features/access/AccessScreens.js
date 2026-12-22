@@ -33,7 +33,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
  const allowed=right=>m.can(o,state.session,right);
  const orgTarget=(target,params={})=>go({name:target,orgId,farmId,bandId,...params});
  const [error,setError]=useState(''),[notice,setNotice]=useState('');
- const [draft,change]=useState(()=>({name:name==='farm-settings'?f?.name??'':'',description:'',published:false,code:'',type:'Poulets de chair',arrivalDate:today(),received:'',feedLabels:f?.preferences.feedLabels??'',notes:f?.preferences.notes??'',vetProducts:(f?.preferences?.vetProducts??[]).join('\n'),miscLabels:(f?.preferences?.miscLabels??[]).join('\n'),text:'',rights:o?.roles.find(r=>r.id===roleId)?.rights??[],roleName:o?.roles.find(r=>r.id===roleId)?.label??''}));
+ const [draft,change]=useState(()=>({name:name==='farm-settings'?f?.name??'':name==='company-edit'?o?.name??'':'',description:'',published:false,code:'',type:'Poulets de chair',arrivalDate:today(),received:'',feedLabels:f?.preferences.feedLabels??'',notes:f?.preferences.notes??'',vetProducts:(f?.preferences?.vetProducts??[]).join('\n'),miscLabels:(f?.preferences?.miscLabels??[]).join('\n'),text:'',rights:o?.roles.find(r=>r.id===roleId)?.rights??[],roleName:o?.roles.find(r=>r.id===roleId)?.label??''}));
  const [found,setFound]=useState(null);
  const [sizeOpen,setSizeOpen]=useState(false);
  const [,refreshCloud]=useState(0);
@@ -60,7 +60,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
  const Err=error?<Text accessibilityRole="alert" style={ui.error}>{error}</Text>:null;
  const Notice=notice?<Text style={ui.note} accessibilityLiveRegion="polite">{notice}</Text>:null;
  const openWithSession=target=>state.session?go(target):go({name:'login',resume:target});
- const protectedOrg=['company','company-evolution','company-modules','company-invitations','farm-invitations','roles','role-edit','member-role','create-farm','join-farm','requests','farm','farm-access','farm-settings','create-band','archives','band-trash','band-delete','band'];
+ const protectedOrg=['company','company-edit','company-evolution','company-modules','company-invitations','farm-invitations','roles','role-edit','member-role','create-farm','join-farm','requests','farm','farm-access','farm-settings','create-band','archives','band-trash','band-delete','band'];
  if(protectedOrg.includes(name)&&!member)return <Intro title="Espace indisponible" caption="Ce compte n’a pas accès à cette entreprise."/>;
  if(['farm','farm-access','farm-settings','create-band','archives','band-trash','band-delete','band'].includes(name)&&!farmOK)return <Intro title="Ferme indisponible" caption="Ce compte n’a pas accès à cette ferme."/>;
  if(['band','band-delete'].includes(name)&&!bandOK)return <Intro title="Bande indisponible" caption="Ce compte n’a pas accès à cette bande."/>;
@@ -175,9 +175,18 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
     {!context&&<View style={ui.cluster}><Text style={ui.tileTitle}>Vous n’avez pas de code ?</Text><Action mode="bare" label="Consulter l’annuaire public →" onPress={()=>go({name:'directory'})}/></View>}
    </>;
  }
+ if(name==='company-edit'){
+   if(o.owner!==state.session||!member)return <Intro title="Modification non autorisée" caption="Seul le PDG peut modifier le nom."/>;
+   return <><Intro title="Modifier l’entreprise" kicker={o.name} caption="Les fermes, bandes, membres et liaisons sont conservés."/>
+    <Field label="Nom de l’entreprise" value={draft.name} onChangeText={v=>set('name',v)} maxLength={70}/>
+    {Err}<Action label="Enregistrer le nom" onPress={()=>run(s=>m.renameCompany(s,orgId,draft.name),back)}/>
+    <Action label="Annuler" mode="outline" onPress={back}/>
+   </>;
+ }
  if(name==='company'){
    const farms=o.farms.filter(x=>m.canFarm(o,state.session,x));
    return <><Intro title={o.name} kicker="Entreprise"/>{o.photo&&avatar(o.photo)}
+    {o.owner===state.session&&member&&<Action compact mode="outline" label="Modifier l’entreprise" onPress={()=>orgTarget('company-edit')}/>}
     {o.owner===state.session&&<View style={ui.row}><Action compact mode="outline" label={o.photo?'Changer la photo de profil':'Ajouter une photo de profil'} onPress={companyPhoto}/>{o.photo&&<Action compact mode="quiet" label="Retirer la photo" onPress={()=>run(s=>m.updateCompanyPhoto(s,orgId,null))}/>}</View>}{Err}
     {allowed('company.invite')&&<Tile title="Invitations" detail="Codes d’invitation par rôle" onPress={()=>orgTarget('company-invitations')}/>}
     <Tile title="Chat de l’entreprise" detail="Messages et documents" onPress={()=>orgTarget('company-chat')}/>
