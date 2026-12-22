@@ -108,3 +108,36 @@ test('contrat Magasin : achat, inventaire et prévision ne publient pas de tarif
  assert.equal(ops.stockAt(m.mine(s)[0],maize.id,day3),120);
  assert.equal(ops.stockAt(m.mine(s)[0],bran.id,day3),1);
 });
+test('un tarif récent préremplit tous ses prix, zéro et vide distincts, puis s’applique aux seules bandes cochées',()=>{
+ let s=r.saveTariff(state(),'mag',input);
+ let store=m.mine(s)[0],formula=store.formulas[0];
+ const draft=r.initialTariffDraft(store,formula,'2026-11-01');
+ assert.deepEqual(draft.prices,{mais:'150',son:'4500'});
+ assert.equal(draft.previous.code,1);
+ assert.deepEqual(r.valueRecipe(formula.recipe,{...draft.prices,mais:'160'}).totals.map(x=>x.amount),[8000,7525]);
+ const second={...input,id:'new-tariff',effectiveDate:'2026-11-01',prices:{...draft.prices,mais:'160'},targets:[select('org1')]};
+ s=r.saveTariff(s,'mag',second);
+ assert.equal(m.reference(s,lookup(s,'org1'),'2026-10-25').price,7125);
+ assert.equal(m.reference(s,lookup(s,'org1'),'2026-11-01').price,7525);
+ assert.equal(m.reference(s,lookup(s,'org2'),'2026-11-01').price,7125);
+ assert.equal(m.reference(s,lookup(s,'org3'),'2026-11-01'),null);
+ s=r.saveTariff(s,'mag',{...input,id:'blank-zero',prices:{mais:'0',son:''},targets:[]});
+ store=m.mine(s)[0];formula=store.formulas[0];
+ assert.deepEqual(r.initialTariffDraft(store,formula,'2026-11-01').prices,{mais:'0',son:''});
+ s=r.saveRecipe(s,'mag',{...compose,ingredients:compose.ingredients.map(i=>i.id==='mais'?{...i,packKg:50}:i)});
+ store=m.mine(s)[0];formula=store.formulas[0];
+ const changed=r.initialTariffDraft(store,formula,'2026-11-01');assert.deepEqual(changed.prices,{mais:'',son:''});
+ assert.equal(changed.sources.mais.kind,'changed');assert.equal(changed.sources.son.kind,'missing');
+});
+test('un premier tarif propose les derniers prix de stock connus, sans publier ni modifier les bandes',()=>{
+ let s=state();const ops=require('../storeOps/model.cjs');
+ let store=m.mine(s)[0],formula=store.formulas[0];
+ const item=ops.recipeStockItem(store,formula.recipe.ingredients[0]);
+ s=ops.recordBatch(s,'mag','purchase',{id:'test-stock',date:'2026-10-10',rows:[{ingredientId:item.id,quantity:'3',mode:'total',amount:'451'}]});
+ store=m.mine(s)[0];formula=store.formulas[0];
+ const draft=r.initialTariffDraft(store,formula,'2026-10-10');
+ assert.deepEqual(draft.prices,{mais:'150',son:''});
+ assert.equal(draft.sources.mais.kind,'purchase');assert.equal(draft.sources.mais.rounded,true);
+ assert.equal(r.initialTariffDraft(store,formula,'2026-10-09').prices.mais,'');
+ assert.equal(m.reference(s,lookup(s,'org1'),'2026-10-10'),null);
+});

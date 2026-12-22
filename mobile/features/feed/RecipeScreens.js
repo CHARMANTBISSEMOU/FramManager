@@ -26,7 +26,8 @@ export default function RecipeScreens({state,route,store,save,go,back,err,busy})
  const [initial]=useState(()=>unpack(r.sourceRecipe(store,formula)));
  const [formulaId]=useState(()=>formula?.id??uid()),[title,setTitle]=useState(formula?.name??'');
  const [ingredients,setIngredients]=useState(initial.ingredients),[stages,setStages]=useState(initial.stages),[opened,setOpened]=useState(null);
- const [prices,setPrices]=useState({}),[company,setCompany]=useState([]),[selected,setSelected]=useState([]),[when,setWhen]=useState(localToday);
+ const [initialTariff]=useState(()=>route.name==='feed-price-edit'?r.initialTariffDraft(store,formula,localToday()):{prices:{},sources:{},previous:null});
+ const [prices,setPrices]=useState(initialTariff.prices),[company,setCompany]=useState([]),[selected,setSelected]=useState([]),[when,setWhen]=useState(localToday);
  const [review,setReview]=useState(false),[tariffId]=useState(uid),[localError,setLocalError]=useState('');
  const check=(list,key)=>list.includes(key);
  const toggle=(list,key)=>check(list,key)?list.filter(x=>x!==key):[...list,key];
@@ -112,10 +113,16 @@ export default function RecipeScreens({state,route,store,save,go,back,err,busy})
   const keys=f.bands.map(b=>r.targetKey(target(o,f,b)));
   setSelected(old=>keys.every(k=>old.includes(k))?old.filter(k=>!keys.includes(k)):Array.from(new Set([...old,...keys])));
  });
- return <><Intro title="Mettre à jour les prix" kicker={store.name+' / '+formula.name} caption="Renseignez les prix d’achat connus. Laissez les autres vides."/>
-  {recipe.ingredients.map(i=><Field key={i.id} label={i.name+' · FCFA pour '+(i.packKg?unit(i.packKg):'une unité à définir')} value={prices[i.id]??''}
-   onChangeText={v=>changed(()=>setPrices(old=>({...old,[i.id]:v})))} keyboardType="number-pad"/>)}
-  <Section>Prix du sac par âge</Section>
+ return <><Intro title="Mettre à jour les prix" kicker={store.name+' / '+formula.name} caption="Modifiez les prix d'achat par ingrédient ; les champs inconnus peuvent rester vides."/>
+  {initialTariff.previous?<Tile tint title={'Prix repris du tarif '+initialTariff.previous.code} detail={'Date d’effet : '+initialTariff.previous.effectiveDate+'. Modifiables sans modifier ce tarif.'}/>:<Text style={ui.muted}>Premier tarif : les prix d’achat ou d’inventaire connus sont proposés si disponibles.</Text>}
+  <Section>Prix des ingrédients</Section>
+  {recipe.ingredients.map(i=>{
+   const old=initialTariff.sources[i.id],v=initialTariff.prices[i.id];
+   const hint=old?.kind==='tariff'?'Ancien prix : '+format.format(Number(v))+' FCFA (tarif '+old.code+')':old?.kind==='missing'?'Ancien prix non renseigné':old?.kind==='changed'?'Ingrédient ou conditionnement modifié : vérifiez le prix':old?'Prix de référence '+(old.kind==='purchase'?'de l’achat':old.kind==='inventory'?'de l’inventaire':'enregistré')+' du '+old.date+(old.rounded?' (arrondi au FCFA)':''):'Aucun ancien prix connu';
+   return <View key={i.id} style={ui.box}><Field label={i.name+' · FCFA pour '+(i.packKg?unit(i.packKg):'une unité à définir')} value={prices[i.id]??''}
+    onChangeText={v=>changed(()=>setPrices(old=>({...old,[i.id]:v})))} keyboardType="number-pad"/><Text style={ui.muted}>{hint}</Text></View>;
+  })}
+  <Section>Coût du sac de 50 kg par âge</Section>
   {preview?preview.totals.map(t=><Tile key={t.id} title={t.name+' · '+cash(t.amount)} detail={range(t)+(!t.missing.length?'':' · À renseigner : '+t.missing.join(', '))}/>):
    <Text style={ui.muted}>Vérifiez les prix et les unités d’achat.</Text>}
   <Section>Entreprises et bandes concernées</Section>

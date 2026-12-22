@@ -74,6 +74,40 @@ function saveRecipe(s,storeId,input){
  const recipe=parseRecipe(input),row={id:formulaId,name:title,versions:old?.versions??[],recipe};
  return patchStore(s,{...store,formulas:old?store.formulas.map(x=>x===old?row:x):[...store.formulas,row]});
 }
+// A draft is independent of saved tariffs. Reuse only compatible purchase units.
+function initialTariffDraft(store,formula,when){
+ const recipe=sourceRecipe(store,formula);
+ const previous=(store.tariffs??[]).filter(t=>t.formulaId===formula?.id).reduce((a,b)=>!a||b.code>=a.code?b:a,null);
+ const prices={},sources={};
+ if(!recipe)return {prices,sources,previous};
+ const ops=require('../storeOps/model.cjs');
+ for(const i of recipe.ingredients){
+  prices[i.id]='';
+  const old=previous?.inputs?.find(p=>p.id===i.id);
+  if(old){
+   if(old.packKg===i.packKg&&clean(old.name)===clean(i.name)){
+    if(Number.isInteger(old.amount)&&old.amount>=0){prices[i.id]=String(old.amount);sources[i.id]={kind:'tariff',code:previous.code,date:previous.effectiveDate};}
+    else sources[i.id]={kind:'missing',code:previous.code};
+   }else sources[i.id]={kind:'changed'};
+   continue;
+  }
+  if(!(i.packKg>0))continue;
+  const item=ops.recipeStockItem(store,i);
+  const valuation=item?ops.lastValuation(store,item.id,when):null;
+  if(valuation&&Number.isFinite(valuation.unitPrice)&&valuation.unitPrice>=0&&valuation.unitPrice<=1e9){
+   const amount=Math.round(valuation.unitPrice);
+   prices[i.id]=String(amount);
+   sources[i.id]={kind:valuation.kind==='count'?'inventory':'purchase',date:valuation.date,rounded:amount!==valuation.unitPrice};
+   continue;
+  }
+  const legacy=(store.ingredients??[]).find(x=>x.id===i.id&&clean(x.name)===clean(i.name)&&(x.unit==='kg'?1:x.packKg)===i.packKg);
+  const historical=(legacy?.prices??[]).filter(x=>x.effectiveDate<=when).reduce((a,b)=>!a||b.effectiveDate>=a.effectiveDate?b:a,null);
+  if(historical&&Number.isInteger(historical.amount)&&historical.amount>=0){
+   prices[i.id]=String(historical.amount);sources[i.id]={kind:'legacy',date:historical.effectiveDate};
+  }
+ }
+ return {prices,sources,previous};
+}
 function valueRecipe(recipe,prices){
  const inputs=recipe.ingredients.map(i=>{
   const amount=number(prices?.[i.id],true);
@@ -149,4 +183,4 @@ function bandTariff(b,when){
  const stage=link.totals.find(x=>x.from<=age&&(x.to===null||x.to>=age));
  return {itemId:null,price:stage?.amount??null,source:'shared-store',tariffId:link.id,tariffCode:link.code,storeName:link.storeName,formulaName:link.formulaName,stageName:stage?.name??null};
 }
-module.exports={sourceRecipe,parseRecipe,saveRecipe,valueRecipe,eligible,saveTariff,targetKey,bandTariff,kg,ageConflicts};
+module.exports={initialTariffDraft,sourceRecipe,parseRecipe,saveRecipe,valueRecipe,eligible,saveTariff,targetKey,bandTariff,kg,ageConflicts};
