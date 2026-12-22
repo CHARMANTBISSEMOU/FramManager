@@ -36,8 +36,32 @@ Dans Ferme → Assistant expert avicole → Projet, choisir « Calculer l’effe
 - Le maximum est le plus grand entier qui satisfait simultanément le budget, les places libres et le débouché facultatif. Recherche dichotomique jusqu’à un million de sujets. La surface utile multipliée par la limite en kg/m² puis divisée par le poids cible donne une deuxième capacité arrondie vers le bas. L’utilisateur doit fournir cette limite validée. Tous les poussins sont comptés pour le bâtiment. Les ventes prévues sont arrondies vers le bas après application de la part non vendue. Ce calcul n’atteste ni la conformité du bâtiment ni la rentabilité.
 - Les variantes à 90 % et 75 % du maximum sont des points de comparaison modifiables. Une sélection devenue excessive bloque le devis de ce scénario jusqu’à correction. Laisser l’effectif vide pour suivre le maximum. Le mode manuel ne vérifie pas la capacité.
 - Chaque phase utilise des grammes par sujet initial, une masse par sac et un tarif. Les achats sont arrondis au sac supérieur par phase. La charge consommée est arrondie au franc par phase. La trésorerie finance les achats et le matériel. Le résultat inclut la consommation et l’amortissement. Les charges détaillées viennent **en plus** des charges fixes et unitaires. La réserve est indisponible pour le dimensionnement, mais reste dans le solde bancaire présenté.
-- Les prix du magasin personnel et du stock de la ferme sont proposés à la date de début selon les droits. Après copie, vérifier la masse du sac et le tarif, notamment en cas de changement de date. Le stock affiché reste informatif. Le calcul suppose tous les sacs à acheter et toutes les dépenses financées avant encaissement, même si le calendrier est plus favorable.
+- Les prix du magasin personnel et du stock de la ferme sont proposés à la date de début selon les droits. Après copie, vérifier la masse du sac et le tarif, notamment en cas de changement de date. Pour un aliment acheté saisi manuellement, le stock affiché reste informatif et le calcul suppose tous les sacs à acheter. Pour une recette Magasin, le stock des ingrédients est déduit selon la méthode ci-dessous. Dans les deux cas le dimensionnement suppose les dépenses financées avant les ventes.
 - À la dernière étape, tester les paiements échelonnés et les ventes à crédit. Le calcul refuse une somme de tranches supérieure au total. Le PDF reprend les hypothèses du scénario en cours, y compris les données non encore enregistrées.
+
+## Magasin → Ferme → Assistant → Aliment
+
+Créer dans le Magasin personnel une recette Belgo, avec Maïs à 150 FCFA/kg, Son à 4 500 FCFA par sac de 40 kg. Enregistrer les deux âges, puis utiliser « Mettre à jour les prix » et confirmer le tarif. Choisir une date de début postérieure ou égale au tarif. Dans chaque scénario, sélectionner le bouton du magasin, de la formule et du code tarif. Saisir les grammes par poussin pour chaque âge.
+
+| Âge | Composition pour 100 kg | FCFA par sac de 50 kg |
+|---|---|---:|
+| J1 à J15 | 100 kg Maïs | 7 500 |
+| J16 à la fin | 80 kg Maïs et 20 kg Son | 7 125 |
+
+Pour 100 poussins à 1 000 g par phase, la charge calculée est de 29 250 FCFA. Avec 120 kg de Maïs en stock et aucun Son, les achats sont de 60 kg de Maïs et un sac de Son, soit 13 500 FCFA. Les quantités d’un même ingrédient sont cumulées avant déduction du stock et arrondi. Les articles au kg peuvent être achetés au gramme, les sacs sont entiers. Stock inconnu signalé et non déduit. Le stock est celui du journal du magasin à la date de début, sans réservation ni correction des mouvements non enregistrés. En mode budget, ces achats remplacent les sacs finis dans les décaissements. En manuel, inclure ces achats une fois dans le montant total saisi.
+
+La sélection retient le dernier tarif applicable au démarrage, départagé par code, et le fige pour le cycle. Resélectionner pour actualiser les stocks ou après changement des dates. Les prix par âge proviennent de `store.tariffs` et les nouveaux tarifs conservent leur recette. Les anciens tarifs sans composition utilisent la recette actuelle uniquement si les entrées et les totaux recalculés concordent. Cette reconstruction reste à confirmer car une composition différente peut parfois donner les mêmes totaux. En cas de divergence, le devis de cette formule est suspendu. Les anciens tarifs, opérations et rapports ne sont jamais réécrits par l’assistant.
+
+## Échéancier et acomptes
+
+Choisir 2 100 000 FCFA de capital et un prix de 3 300 FCFA/tête. Pour A, saisir 2 405 000 FCFA de décaissement total, puis décaler 405 000 avant la vente. Encaisser 2 200 000 à la vente, le solde de 935 000 suit le délai indiqué. Pour B, saisir 2 352 500 FCFA au total, décaler 352 500 avant la vente et utiliser « Ajouter un acompte client » de 300 000 avant ce dernier paiement.
+
+| Scénario | Marge | Minimum de trésorerie | Financement sans réserve | Reliquat |
+|---|---:|---:|---:|---:|
+| A, 950 ventes | 730 000 | −305 000 | 305 000 | 935 000 |
+| B, 930 ventes | 716 500 | 47 500 | 0 | 2 769 000 |
+
+L’acompte est une fraction des ventes. Le supprimer rétablit le reliquat et le déficit de B à 252 500 FCFA. Le solde est calculé en fin de journée sans ordre intrajournalier. Si B doit conserver 50 000 FCFA de réserve, 2 500 FCFA restent à financer. Le PDF indique les acomptes, les autres tranches et le reliquat. Les flux sont en FCFA entiers.
 
 ## Mesures et bilan
 
@@ -51,12 +75,28 @@ Le calendrier sanitaire accepte un produit et une quantité totale déjà établ
 - `reports[date]` fournit morts, sacs, observations et administrations. `salesRecords[date]` fournit quantité et montant net acquis. Le bilan existant calcule recettes et charges. L’âge J1 commence à l’arrivée. Les sacs historiques sont supposés de 50 kg. Mortalité enregistrée sur l’effectif reçu, potentiellement partielle. Marge affichée seulement si clôture, aucun restant, couverture quotidienne des sacs et aucune charge sans prix détectée. Vérifier les oublis de saisie. Les écarts avec le scénario sélectionné sont descriptifs.
 - Le mois de vente sert à proposer la médiane des prix moyens nets de chaque bande de chair soldée avant la date cible, parmi ses ventes du même mois calendaire. Seuil exploratoire choisi pour la recette de trois bandes sur deux années distinctes, sans garantie statistique. Aucun ajustement saisonnier, de souche ou de poids. L’utilisateur doit accepter le prix. Coûts et ventes prévus sont distincts des flux de trésorerie. Les tranches saisies sont déduites des totaux. Le reliquat est payé au démarrage ou encaissé à la date de vente augmentée du délai. Le moteur accepte plusieurs mouvements et calcule le déficit en fin de journée.
 - `inventory.vet.items[].category` vaut « Non classé » par défaut en lecture, sans migration destructive. `vetVersions` contient les déclarations successives datées. Composition, notice, indications, retrait, péremption et source sont des textes facultatifs. Leur contenu suit le stockage et les sauvegardes existantes du catalogue. Ni leur authenticité ni les dates de péremption par lot ne sont garanties. La posologie reste consultable en édition et ne sert à aucun calcul.
-- Dossiers SQLite KV distincts de l’état métier, espace `poultry-v1` par session, entreprise, ferme, et par bande pour le suivi. Pas de synchronisation ajoutée. Les données persistent sur cet appareil. Le cloisonnement applicatif ne chiffre pas le disque. Prévoir effacement, politique de conservation et contrôle des sauvegardes avant utilisation réelle. L’historique de consultation est chronologique par bande. Le PDF de suivi reprend toutes ses entrées sauvegardées. Les PDF utilisent le cache local Expo et la feuille de partage du système.
+- Dossiers dans la clé métier SQLite, section facultative `assistantFiles` version 1. Les adresses `poultry-v1` distinguent profil, entreprise, ferme et bande. Les données persistent sur cet appareil. Le cloisonnement applicatif ne chiffre pas le disque. Prévoir effacement, politique de conservation et contrôle des sauvegardes avant utilisation réelle. L’historique de consultation est chronologique par bande. Le PDF de suivi reprend toutes ses entrées sauvegardées. Les PDF utilisent le cache local Expo et la feuille de partage du système.
 - Réponses par mots-clés, aucun modèle génératif. L’orientation locale privilégie la prudence, y compris pour toute mortalité positive des trois derniers rapports. Elle peut suralerter ou manquer un signe. Le calendrier consigne des échéances sans notification, prescription ni substitution. Aucun protocole clinique intégré.
 
 ## Références et validation
 
 Repères vérifiés par lecture ciblée le 22 décembre 2026, révision documentaire locale v1. [FAO 2004, chapitre 8](https://www.fao.org/4/Y5169E/y5169e09.htm) pour les charges payées et calculées. [OMSA 2024, chapitre 7.10](https://www.woah.org/fileadmin/Home/eng/Health_standards/tahc/2024/en_chapitre_aw_broiler_chicken.htm) pour les indicateurs de bien-être des poulets de chair. Aucun de ces textes ne valide les règles d’urgence du logiciel. Faire réviser par un vétérinaire avicole et un nutritionniste au Cameroun.
+
+## Persistance, export et réinitialisation
+
+- Le module `dossiers.cjs` vérifie à la lecture et à l’écriture les droits courants. À l’ouverture, les anciennes clés autorisées sont copiées avant suppression. Si l’écriture échoue, les clés restent récupérables à la prochaine ouverture. Les clés invalides ou inaccessibles ne sont pas importées. Un échec de nettoyage ne réintroduit pas un dossier supprimé.
+- Après enregistrement, l’inclusion dans un export portable et dans la sauvegarde privée se règle séparément pour chaque dossier. Les deux options sont désactivées par défaut. La seconde exige un compte déjà lié par un reçu de sauvegarde. L’autorisation est liée à son UID. Le fichier JSON portable est lisible et restaure le profil sur un espace vierge. Le protéger comme les PDF. Révoquer l’option ou effacer le dossier local ne détruit pas les copies externes. Une nouvelle sauvegarde vérifiée est nécessaire pour remplacer une ancienne copie privée.
+- Le bouton d’effacement confirmé cible uniquement le dossier affiché. Pour l’étude il couvre A/B/C ensemble, pour le vétérinaire il couvre toutes les consultations et le calendrier de la bande. Les mesures ont leur propre dossier. Un changement de profil ou la perte d’accès exclut ces données des projections.
+- La fonction de réinitialisation complète reste sur le chantier principal. Pour reproduire la combinaison testée, depuis la racine avec les commits disponibles, appliquer uniquement dans une copie détachée le delta du correctif. Conserver les contrôles de `pristine` sur les dossiers et `cloudResetPending`, le passage de l’UID à `pack/unpack`, le verrou de mutation et le nettoyage `beforeReset` lors du remplacement vérifié. L’écran final devra mentionner explicitement les dossiers locaux. Les anciens exports indépendants restent hors du périmètre.
+
+```sh
+git worktree add --detach /tmp/fram-reset-test HEAD
+git diff 1a0133d 492451c8216631752a914ab6d946bcbcd2d1c300 > /tmp/fram-reset-test.patch
+cd /tmp/fram-reset-test
+git apply --3way /tmp/fram-reset-test.patch
+cd mobile
+node --test features/*/*.test.cjs
+```
 
 ## Vérification automatisée
 
@@ -71,6 +111,8 @@ for test in ../qa/ui-smoke/*walkthrough.cjs; do NODE_PATH=/tmp/fram-ui/node_modu
 
 Le test de parcours monte AccessScreens et Inventory, avec composants natifs, impression et partage simulés et SQLite en mémoire. React Test Renderer est déprécié. Ce test ne valide ni le rendu Android, ni Metro, ni le PDF natif.
 
+Contrôle sur le code 4208d63 avec 199 tests sur la branche et 203 dans la combinaison locale, dont la réouverture après reset. Le parcours App.js crée Belgo depuis les formulaires du Magasin. Le parcours dédié vérifie aussi l’acompte, son retrait et le contenu du PDF simulé. Le transport Firestore des tests est fictif. Compilation du bundle Android Hermes avec `EXPO_OFFLINE=1 EXPO_NO_TELEMETRY=1 CI=1 node_modules/.bin/expo export --platform android --output-dir /tmp/assistant-android --max-workers 2` depuis mobile après `npm ci --ignore-scripts`. Aucun build natif Gradle, APK ou déploiement. Le SDK Android manque dans cet environnement.
+
 ## Travaux ultérieurs
 
-Restent à traiter les courbes validées par souche, les séries de pesées multiples, la modélisation des transferts et réformes, les ventes échelonnées par lot avec poids et prix différents, la consommation du stock initial, les prévisions saisonnières avancées, l’authentification des protocoles, les pièces jointes et la revue des droits. Les dossiers restent locaux et la sauvegarde est explicite. Le point d’extension `topicHint` accepte seulement trois thèmes fixes et renvoie une valeur autorisée ou rien. Il n’est pas branché à l’interface. Avant tout raccordement, développer un service authentifié côté serveur, protéger les secrets, vérifier droits et consentements, tester les pannes et faire valider les contenus. Aucune collecte collective ni activation en production. Refaire les tests après rapprochement avec la future version mobile sur une branche d’intégration autorisée.
+Restent à traiter les courbes validées par souche, les séries de pesées multiples, la modélisation des transferts et réformes, les ventes échelonnées par lot avec poids et prix différents, le stock initial des aliments finis, les prévisions saisonnières avancées, l’authentification des protocoles, les pièces jointes et la revue des droits. Les dossiers restent locaux et la sauvegarde est explicite. Le point d’extension `topicHint` accepte seulement trois thèmes fixes et renvoie une valeur autorisée ou rien. Il n’est pas branché à l’interface. Avant tout raccordement, développer un service authentifié côté serveur, protéger les secrets, vérifier droits et consentements, tester les pannes et faire valider les contenus. Aucune collecte collective ni activation en production. Refaire les tests après rapprochement avec la future version mobile sur une branche d’intégration autorisée.
