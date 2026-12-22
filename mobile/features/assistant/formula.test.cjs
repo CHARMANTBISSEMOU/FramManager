@@ -1,0 +1,69 @@
+const test = require("node:test"),
+  assert = require("node:assert/strict");
+const recipe = require("../feed/recipes.cjs"),
+  feed = require("../feed/model.cjs"),
+  ops = require("../storeOps/model.cjs"),
+  { quote } = require("./engine.cjs"),
+  { tariffs } = require("./finance.cjs"),
+  { select } = require("./formula.cjs");
+test("Belgo, inventaire par unité partagé entre phases sans écriture", () => {
+  const start = "2026-01-01";
+  let state = feed.create(
+    { session: "s", organisations: [] },
+    { id: "s", name: "Dépôt" },
+  );
+  state = recipe.saveRecipe(state, "s", {
+    id: "f",
+    name: "Belgo",
+    ingredients: [
+      { id: "m", name: "Maïs", packKg: 1 },
+      { id: "b", name: "Son", packKg: 40 },
+    ],
+    stages: [
+      { id: "a", name: "Pré", from: 1, to: 15, quantities: { m: 100 } },
+      {
+        id: "b",
+        name: "Fin",
+        from: 16,
+        to: null,
+        quantities: { m: 80, b: 20 },
+      },
+    ],
+  });
+  state = recipe.saveTariff(state, "s", {
+    id: "v",
+    formulaId: "f",
+    effectiveDate: start,
+    prices: { m: 150, b: 4500 },
+  });
+  const ingredientId = ops.recipeStockItem(state.feedStores[0], {
+    name: "Maïs",
+    packKg: 1,
+  }).id;
+  state = ops.record(state, "s", "count", {
+    id: "x",
+    ingredientId,
+    date: start,
+    quantity: 120,
+  });
+  const original = JSON.stringify(state);
+  assert.deepEqual(tariffs(state, "o", "f", "2025-12-31"), []);
+  const blend = select(tariffs(state, "o", "f", start)[0]);
+  blend.phases.forEach((p) => (p.grams = "1000"));
+  const q = quote({ blend, start, initial: 100 });
+  assert.equal(q.food, 29250);
+  assert.deepEqual(
+    q.blend.purchases.map((x) => [x.units, x.cost]),
+    [
+      [60, 9000],
+      [1, 4500],
+    ],
+  );
+  assert.equal(JSON.stringify(state), original);
+  delete state.feedStores[0].tariffs[0].recipe;
+  assert.equal(tariffs(state, "o", "f", start)[0].compatible, true);
+  assert.deepEqual(
+    tariffs({ ...state, session: "intrus" }, "o", "f", start),
+    [],
+  );
+});

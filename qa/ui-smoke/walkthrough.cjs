@@ -41,9 +41,9 @@ const text=(n)=>typeof n==='string'||typeof n==='number'?String(n):typeof n==='o
 function has(s){assert(root.root.findAllByType('Text').some(n=>text(n).includes(s)), 'Texte absent : '+s);}
 function choose(label){const list=root.root.findAllByType('Pressable');return list.find(n=>n.props.accessibilityLabel===label)||list.find(n=>n.findAllByType('Text').some(t=>text(t)===label));}
 async function tap(label){const n=choose(label);assert(n,'Bouton absent : '+label+' / '+root.root.findAllByType('Pressable').map(x=>x.props.accessibilityLabel||text(x.findAllByType('Text')[0])).join(', '));assert.notEqual(n.props.disabled,true,'Bouton désactivé : '+label);await act(async()=>{await n.props.onPress();await timeout();});}
-async function input(label,value){const n=root.root.findAllByType('TextInput').find(x=>x.props.accessibilityLabel===label);assert(n,'Champ absent : '+label);await act(async()=>n.props.onChangeText(value));}
+async function input(label,value,index=0){const n=root.root.findAllByType('TextInput').filter(x=>x.props.accessibilityLabel===label)[index];assert(n,'Champ absent : '+label);await act(async()=>n.props.onChangeText(value));}
 const back=()=>tap('Retour');
-async function toggle(label,value){const n=root.root.findAllByType('Switch').find(x=>x.props.accessibilityLabel===label);assert(n,'Interrupteur absent : '+label);await act(async()=>{await n.props.onValueChange(value);await timeout();});}
+async function toggle(label,value,index=0){const n=root.root.findAllByType('Switch').filter(x=>x.props.accessibilityLabel===label)[index];assert(n,'Interrupteur absent : '+label);await act(async()=>{await n.props.onValueChange(value);await timeout();});}
 async function follow(label,target){await tap(label);has(target); await back();}
 (async()=>{
  await loadApp();
@@ -99,13 +99,15 @@ async function follow(label,target){await tap(label);has(target); await back();}
  await tap('Article');await tap('Aliment · Aliment essai');await input('Quantité achetée (sac)','2');await input('Montant total (FCFA)','16000');has('Prix unitaire calculé'); await tap('Enregistrer les achats');has('Magasin essai');
  await follow('Faire un inventaire','Inventaire');await follow('Historique des stocks','Achat : Aliment');await follow('Estimer les besoins','Prévision alimentaire');
  
- await tap('Nouvelle formule alimentaire');await input('Nom de la formule','Formule essai');
+ await tap('Nouvelle formule alimentaire');await input('Nom de la formule','Belgo');
  await tap('＋ Ajouter un ingrédient');await input('Ingrédient 1','Maïs');
- await tap('＋ Ajouter un âge');await input('Nom de l’âge','Finition');await input('Premier jour','1');
- await toggle('Jusqu’à la fin',true);await input('Quantité (kg)','100');has('100 kg');has('2 sacs de 50 kg');
+ await tap('＋ Ajouter un ingrédient');await input('Ingrédient 2','Son');await toggle('Acheté au sac',true,1);await input('Poids du sac acheté (kg)','40');
+ await tap('＋ Ajouter un âge');await input('Nom de l’âge','Pré-démarrage');await input('Premier jour','1');await input('Dernier jour','15');await input('Quantité (kg)','100');
+ await tap('＋ Ajouter un âge');await input('Nom de l’âge','Finition');await input('Premier jour','16');await toggle('Jusqu’à la fin',true);
+ await input('Quantité (kg)','80');await input('Quantité (kg)','20',1);has('100 kg');has('2 sacs de 50 kg');
  await tap('Enregistrer la formule');
- await follow('Modifier une formule','Modifier une formule');await tap('Mettre à jour les prix');await tap('Formule essai');
- await input('Maïs · FCFA pour 1 kg','150');has('7 500 FCFA / sac');
+ await follow('Modifier une formule','Modifier une formule');await tap('Mettre à jour les prix');await tap('Belgo');
+ await input('Maïs · FCFA pour 1 kg','150');await input('Son · FCFA pour un sac de 40 kg','4500');has('7 125 FCFA / sac');has('7 500 FCFA / sac');
  await toggle('Entreprise essai',true);await toggle('Bande essai',true);await tap('Vérifier le tarif');has('1 bande(s) concernée(s)');
  await tap('Confirmer et appliquer');has('Tarif 1');has('7 500 FCFA / sac');
  const store=require(dir+'/features/feed/model.cjs'),saved=JSON.parse(raw), flock=saved.organisations[0].farms[0].bands[0];
@@ -113,7 +115,12 @@ async function follow(label,target){await tap(label);has(target); await back();}
  assert.equal(store.reference(saved,flock,recent.toISOString().slice(0,10)>ym?recent.toISOString().slice(0,10):ym)?.price,7500);
  await back();has('Choisissez la recette à tarifer');await back(); await follow('Historique des tarifs','Historique');await follow('Renseigner le prix d’un aliment acheté','Prix');
  await act(async()=>root.unmount()); await render(); has('Entreprise essai'); assert.equal(JSON.parse(raw).organisations[0].farms[0].bands[0].name,'Bande essai');
- await tap('Entreprise essai');await tap('Modules');await toggle('Pharmacie',true);
+ await tap('Entreprise essai');await tap('Ferme essai');await tap('Assistant expert avicole');await tap('Scénario C');
+ await input('Début (AAAA-MM-JJ)',ym);await input('Poussins reçus vivants','100');await tap('Étape suivante');
+ await tap('Magasin essai • Belgo • tarif 1 du '+ym);
+ await input('Pré-démarrage J1–15 • g par poussin','1000');await input('Finition J16–fin • g par poussin','1000');
+ has('7500 FCFA / 50 kg');has('7125 FCFA / 50 kg');has('Son • besoin 20 kg');has('Maïs • besoin 180 kg');
+ await tap('Fermer • Assistant expert avicole');await back();await tap('Modules');await toggle('Pharmacie',true);
  await tap('Pharmacie');assert(choose('Nouvel achat'));assert(choose('Faire un inventaire'));assert(choose('Prévisions de stock'));
  await tap('Nouvel achat');await tap('Nouveau produit');await input('Nom du produit','Produit essai');await tap('Créer et saisir l’achat');
  await input('Quantité achetée','500');await input('Prix total (FCFA)','5000');await tap('Enregistrer l’achat');

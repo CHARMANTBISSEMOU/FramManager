@@ -132,6 +132,7 @@ function evaluate(form) {
 function summary(q) {
   if (q.error) return q.error;
   return [
+    ...purchaseLines(q.plan ?? q.blend),
     ...(q.plan
       ? [
           q.plan.count +
@@ -145,7 +146,7 @@ function summary(q) {
             " FCFA • disponible après réserve " +
             n(q.plan.free) +
             " FCFA",
-          ...q.plan.detail.map(
+          ...(q.plan.purchases ? [] : q.plan.detail).map(
             (x) =>
               x.name +
               " • " +
@@ -214,6 +215,8 @@ const planGroups = [
   { price: groups[2][1].price, delay: groups[2][1].delay },
 ];
 function inputLabels(form, step) {
+  if (step === 1 && !form.plan && form.blend)
+    return { other: groups[1][1].other };
   const labels = form.plan ? planGroups[step] : groups[step][1];
   return step === 2 && form.byKg
     ? { ...labels, price: "Prix par kg vif (FCFA)" }
@@ -288,6 +291,14 @@ function Study({ scope }) {
             form={form}
             change={change}
           />
+          {step === 1 && (
+            <FormulaPicker
+              key={slot}
+              form={form}
+              change={change}
+              tariffs={scope.tariffs(form.start)}
+            />
+          )}
           {form.plan && (
             <Sizing
               tariffs={step === 1 ? scope.tariffs(form.start) : []}
@@ -313,7 +324,9 @@ function Study({ scope }) {
             <Market bands={scope.bands} form={form} change={change} />
           )}
           {step === 2 && <Payments form={form} change={change} />}
-          {step === 1 && !form.plan && <Recipe form={form} change={change} />}
+          {step === 1 && !form.plan && !form.blend && (
+            <Recipe form={form} change={change} />
+          )}
           {step > 0 && (
             <Button label="Étape précédente" onPress={() => move(step - 1)} />
           )}
@@ -354,6 +367,7 @@ function Study({ scope }) {
                 data[k].source || "Tarifs à documenter",
                 data[k].marketSource || "",
                 ...planLines(data[k].plan),
+                ...formulaLines(data[k].plan ?? data[k].blend),
                 ...(data[k].installments ?? []).map(
                   (x) =>
                     (x.advance
@@ -367,7 +381,10 @@ function Study({ scope }) {
                     x.amount +
                     " FCFA",
                 ),
-                ...(data[k].plan ? [] : (data[k].ingredients ?? [])).map((x) =>
+                ...(data[k].plan || data[k].blend
+                  ? []
+                  : (data[k].ingredients ?? [])
+                ).map((x) =>
                   [
                     x.name || "Ingrédient",
                     (x.used || "—") + " kg utilisés",
@@ -909,7 +926,7 @@ function Sizing({ plan, update, step, tariffs }) {
           />
         </>
       )}
-      {step === 1 && (
+      {step === 1 && !plan.recipe && (
         <>
           <Note>
             Ajoutez chaque phase une fois. Les quantités incluent les pertes
@@ -919,40 +936,42 @@ function Sizing({ plan, update, step, tariffs }) {
           {plan.phases.map((row, i) => (
             <React.Fragment key={i}>
               <Section>Phase {i + 1}</Section>
-              {tariffs.map((t, j) =>
-                t.amount == null ? (
-                  <Note key={j}>
-                    {t.name} • prix incomplet {t.missing?.join(", ")}
-                  </Note>
-                ) : (
-                  <Button
-                    key={j}
-                    label={
-                      t.name +
-                      " • " +
-                      n(t.amount) +
-                      " FCFA/sac" +
-                      (t.available != null
-                        ? " • stock actuel " + n(t.available) + " sacs"
-                        : "")
-                    }
-                    onPress={() =>
-                      replace(
-                        plan.phases.map((x, k) =>
-                          k === i
-                            ? {
-                                ...row,
-                                name: t.name,
-                                amount: String(t.amount),
-                                pack: "",
-                              }
-                            : x,
-                        ),
-                      )
-                    }
-                  />
-                ),
-              )}
+              {tariffs
+                .filter((t) => !t.stages)
+                .map((t, j) =>
+                  t.amount == null ? (
+                    <Note key={j}>
+                      {t.name} • prix incomplet {t.missing?.join(", ")}
+                    </Note>
+                  ) : (
+                    <Button
+                      key={j}
+                      label={
+                        t.name +
+                        " • " +
+                        n(t.amount) +
+                        " FCFA/sac" +
+                        (t.available != null
+                          ? " • stock actuel " + n(t.available) + " sacs"
+                          : "")
+                      }
+                      onPress={() =>
+                        replace(
+                          plan.phases.map((x, k) =>
+                            k === i
+                              ? {
+                                  ...row,
+                                  name: t.name,
+                                  amount: String(t.amount),
+                                  pack: "",
+                                }
+                              : x,
+                          ),
+                        )
+                      }
+                    />
+                  ),
+                )}
               {!!tariffs.length && (
                 <Note>
                   Le tarif est copié à la date de début. Confirmez la masse du
@@ -1247,4 +1266,146 @@ function supplyText(x) {
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+function purchaseLines(row) {
+  if (!row?.purchases) return [];
+  return [
+    ...row.detail.map(
+      (x) =>
+        x.name + " • " + n(x.kg) + " kg • charge " + n(x.expense) + " FCFA",
+    ),
+    ...row.purchases.map(
+      (x) =>
+        x.name +
+        " • besoin " +
+        x.kg +
+        " kg • stock " +
+        (x.stock ?? "inconnu, non déduit") +
+        " • achat " +
+        x.units +
+        " × " +
+        x.packKg +
+        " kg • " +
+        n(x.cost) +
+        " FCFA",
+    ),
+    "Achats ingrédients estimés • " +
+      n(row.purchases.reduce((a, x) => a + x.cost, 0)) +
+      " FCFA",
+  ];
+}
+function formulaLines(selection) {
+  if (!selection?.recipe) return [];
+  const { recipe, phases } = selection;
+  return [
+    recipe.name + " • stock enregistré au " + recipe.date,
+    ...recipe.ingredients.map(
+      (x) => x.name + " • " + (x.amount ?? "—") + " FCFA / " + x.packKg + " kg",
+    ),
+    ...phases.map(
+      (p) =>
+        p.name +
+        " • " +
+        (p.amount || "—") +
+        " FCFA / 50 kg • " +
+        (p.grams || "—") +
+        " g/sujet",
+    ),
+  ];
+}
+function FormulaPicker({ form, change, tariffs }) {
+  const [error, tell] = useState("");
+  const selected = form.plan ?? form.blend;
+  function apply(selection) {
+    tell("");
+    if (form.plan)
+      change({
+        ...form,
+        plan: {
+          ...form.plan,
+          manualPhases: form.plan.manualPhases ?? form.plan.phases,
+          ...selection,
+        },
+      });
+    else change({ ...form, blend: selection });
+  }
+  return (
+    <>
+      <Section>Formule du Magasin</Section>
+      {!form.start && (
+        <Note>
+          Indiquez le début du cycle pour consulter les tarifs applicables.
+        </Note>
+      )}
+      {tariffs
+        .filter((t) => t.stages)
+        .map((t, i) => (
+          <React.Fragment key={i}>
+            <Button
+              label={t.name}
+              onPress={() => {
+                try {
+                  apply(require("./formula.cjs").select(t, form.end));
+                } catch (e) {
+                  tell(e.message);
+                }
+              }}
+            />
+            {!t.compatible && (
+              <Note>
+                Composition historique non vérifiable, calcul suspendu.
+              </Note>
+            )}
+          </React.Fragment>
+        ))}
+      {!!error && <Note>{error}</Note>}
+      {selected?.recipe && (
+        <>
+          <Text>{formulaLines(selected).join("\n")}</Text>
+          <Note>
+            Tarif figé au démarrage. Les stocks sont déduits une fois par
+            ingrédient.{" "}
+            {selected.recipe.legacy
+              ? "Composition reconstituée depuis la recette actuelle, à confirmer."
+              : ""}{" "}
+            {!form.plan
+              ? "Incluez les achats dans les décaissements manuels."
+              : ""}
+          </Note>
+          {selected.phases.map((p, i) => (
+            <Field
+              key={i}
+              label={p.name + " • g par poussin"}
+              value={p.grams}
+              onChangeText={(grams) =>
+                apply({
+                  ...selected,
+                  phases: selected.phases.map((x, j) =>
+                    i === j ? { ...x, grams } : x,
+                  ),
+                })
+              }
+            />
+          ))}
+          <Button
+            label="Retirer la formule"
+            onPress={() =>
+              form.plan
+                ? change({
+                    ...form,
+                    plan: {
+                      ...form.plan,
+                      phases: form.plan.manualPhases,
+                      recipe: undefined,
+                      manualPhases: undefined,
+                    },
+                  })
+                : change({ ...form, blend: undefined })
+            }
+          />
+        </>
+      )}
+    </>
+  );
 }

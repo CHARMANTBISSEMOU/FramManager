@@ -121,7 +121,7 @@ function saveTariff(s,storeId,input){
   const k=targetKey(t);need(allowed.has(k)&&!seen.has(k),'Une bande sélectionnée n’est plus accessible.');seen.add(k);
   return {orgId:t.orgId,farmId:t.farmId,bandId:t.bandId};
  });
- const tariff={id:tariffId,code,formulaId:formula.id,formulaName:formula.name,effectiveDate,inputs,totals,targets:chosen};
+ const tariff={id:tariffId,code,formulaId:formula.id,formulaName:formula.name,effectiveDate,inputs,totals,recipe,targets:chosen};
  let next=patchStore(s,{...store,tariffs:[...history,tariff]});
  for(const t of chosen){
   const link={id:tariff.id,code,storeId,storeName:store.name,formulaId:formula.id,formulaName:formula.name,from:effectiveDate,

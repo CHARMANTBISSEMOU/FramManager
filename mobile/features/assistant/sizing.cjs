@@ -64,6 +64,17 @@ function sizing(input) {
   if (capacity > 1e6)
     throw Error("Maximum pris en charge • 1 000 000 de places.");
   if (!input.phases?.length) throw Error("Ajoutez une phase alimentaire.");
+  if (
+    input.recipe &&
+    (input.recipe.stages.length !== input.phases.length ||
+      input.phases.some(
+        (p, i) =>
+          p.pack !== "50" ||
+          input.recipe.stages[i].amount == null ||
+          Number(p.amount) !== input.recipe.stages[i].amount,
+      ))
+  )
+    throw Error("Tarif incomplet ou modifié. Sélectionnez une formule valide.");
   const phases = input.phases.map((p, i) => {
     const row = { name: p.name?.trim() || "Phase " + (i + 1) };
     for (const [k, label] of Object.entries(phaseLabels))
@@ -104,14 +115,20 @@ function sizing(input) {
         left: (bags * p.pack - used) / 1000,
       };
     });
+    const purchases = input.recipe
+      ? require("./formula.cjs").procurement(input.recipe, detail)
+      : null;
+    if (purchases) buy = purchases.reduce((sum, x) => sum + x.cost, 0);
     const base = v.fixed + count * (v.chick + v.unit),
       out = base + buy + v.equipment;
+    if (!Number.isSafeInteger(out)) throw Error("Montant trop élevé.");
     const free = v.capital - out - v.reserve;
     return {
       count,
       sold,
       food,
       detail,
+      purchases,
       feed: grams / 1000,
       other: base + v.depreciation,
       out,
@@ -148,6 +165,12 @@ function sizing(input) {
 }
 function resolvePlan(form) {
   if (!form.plan) return null;
+  if (
+    form.plan.recipe &&
+    (form.plan.recipe.date !== form.start ||
+      form.plan.recipe.end !== (form.end || ""))
+  )
+    throw Error("Période modifiée. Resélectionnez la formule.");
   const result = sizing(form.plan);
   const count = value(
     form.plan.selected ?? String(result.max),
