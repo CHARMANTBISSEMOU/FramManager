@@ -15,6 +15,12 @@ Depuis une copie de la branche, lancer `npm ci` puis `npm start -- --offline` da
 5. Dans Pharmacie de la ferme, ouvrir Vétérinaire IA, choisir la bande, signaler une mortalité brutale, vérifier l’alerte avant toute sauvegarde. Enregistrer avec accord, fermer, reprendre et consigner l’évolution. Pour vérifier le calendrier, recopier une visite fictive sur une bande active. Vérifier le refus sans accord ou avant l’arrivée. L’accord est déclaré par l’utilisateur et ne représente pas une authentification professionnelle.
 6. Vérifier volontairement les deux partages PDF sur appareil de test, annuler sans envoyer puis tester rapports, ventes et stock hors connexion.
 
+## Reprendre un devis dans le fil
+
+Depuis Ferme → Assistant expert avicole, ouvrir « Reprendre le devis dans le fil ». Choisir A, B ou C, puis une étude manuelle ou « Partir du budget et des places ». Chaque réponse confirmée enregistre le dossier des scénarios sur cet appareil, y compris les modifications en cours. Le modèle ne peut pas modifier de valeur. Poser une question entre deux étapes, fermer puis rouvrir le scénario. Les champs déjà renseignés proviennent du même devis et la première réponse absente détermine la prochaine question. Les corrections, recettes et lots complexes restent accessibles dans l’éditeur sous la discussion. Aucune écriture dans le Magasin ou les rapports.
+
+Le fil est propre à la ferme et éventuellement à la bande. Les messages indiquent le scénario. Le service ne reçoit pas les anciens messages, uniquement les identifiants des références récentes du scénario. Les fiches ajoutées sur les registres Cobb, le calendrier FIDA, les observations camerounaises de Teguia et Animals et la commercialisation FAO résument les sources décrites dans l’étude fournie. Elles n’ont pas reçu de certification professionnelle.
+
 ## Recette budget et bâtiment
 
 Dans Ferme → Assistant expert avicole → Projet, choisir « Calculer l’effectif selon mon budget ». Le mode manuel reste disponible et conserve ses propres chiffres. Le calcul commence dès que les données nécessaires sont renseignées. Une case vide ne signifie pas zéro.
@@ -78,7 +84,7 @@ Le calendrier sanitaire accepte un produit et une quantité totale déjà établ
 - Le mois de vente sert à proposer la médiane des prix moyens nets de chaque bande de chair soldée avant la date cible, parmi ses ventes du même mois calendaire. Seuil exploratoire choisi pour la recette de trois bandes sur deux années distinctes, sans garantie statistique. Aucun ajustement saisonnier, de souche ou de poids. L’utilisateur doit accepter le prix. Coûts et ventes prévus sont distincts des flux de trésorerie. Les tranches saisies sont déduites des totaux. Le reliquat est payé au démarrage ou encaissé à la date de vente augmentée du délai. Le moteur accepte plusieurs mouvements et calcule le déficit en fin de journée.
 - `inventory.vet.items[].category` vaut « Non classé » par défaut en lecture, sans migration destructive. `vetVersions` contient les déclarations successives datées. Composition, notice, indications, retrait, péremption et source sont des textes facultatifs. Leur contenu suit le stockage et les sauvegardes existantes du catalogue. Ni leur authenticité ni les dates de péremption par lot ne sont garanties. La posologie reste consultable en édition et ne sert à aucun calcul.
 - Dossiers dans la clé métier SQLite, section facultative `assistantFiles` version 1. Les adresses `poultry-v1` distinguent profil, entreprise, ferme et bande. Les données persistent sur cet appareil. Le cloisonnement applicatif ne chiffre pas le disque. Prévoir effacement, politique de conservation et contrôle des sauvegardes avant utilisation réelle. L’historique de consultation est chronologique par bande. Le PDF de suivi reprend toutes ses entrées sauvegardées. Les PDF utilisent le cache local Expo et la feuille de partage du système.
-- Recherche documentaire et discussion sauvegardée par ferme ou bande. Le service facultatif sélectionne des sources et des opérations bornées. L’orientation locale privilégie la prudence, y compris pour toute mortalité positive des trois derniers rapports. Elle peut suralerter ou manquer un signe. Le calendrier consigne des échéances sans notification, prescription ni substitution. Aucun protocole clinique intégré.
+- Recherche documentaire et discussion sauvegardée par ferme ou bande. Le service facultatif propose des explications et des questions nouvelles, avec des sources identifiées et des opérations bornées. L’orientation locale privilégie la prudence, y compris pour toute mortalité positive des trois derniers rapports. Elle peut suralerter ou manquer un signe. Le calendrier consigne des échéances sans notification, prescription ni substitution. Aucun protocole clinique intégré.
 
 ## Références et validation
 
@@ -89,7 +95,7 @@ Repères vérifiés par lecture ciblée le 22 décembre 2026, révision document
 - Le module `dossiers.cjs` vérifie à la lecture et à l’écriture les droits courants. À l’ouverture, les anciennes clés autorisées sont copiées avant suppression. Si l’écriture échoue, les clés restent récupérables à la prochaine ouverture. Les clés invalides ou inaccessibles ne sont pas importées. Un échec de nettoyage ne réintroduit pas un dossier supprimé.
 - Après enregistrement, l’inclusion dans un export portable et dans la sauvegarde privée se règle séparément pour chaque dossier. Les deux options sont désactivées par défaut. La seconde exige un compte déjà lié par un reçu de sauvegarde. L’autorisation est liée à son UID. Le fichier JSON portable est lisible et restaure le profil sur un espace vierge. Le protéger comme les PDF. Révoquer l’option ou effacer le dossier local ne détruit pas les copies externes. Une nouvelle sauvegarde vérifiée est nécessaire pour remplacer une ancienne copie privée.
 - Le bouton d’effacement confirmé cible uniquement le dossier affiché. Pour l’étude il couvre A/B/C ensemble, pour le vétérinaire il couvre toutes les consultations et le calendrier de la bande. Les mesures ont leur propre dossier. Un changement de profil ou la perte d’accès exclut ces données des projections.
-- Le reset global appartient au chantier mobile. Dans une copie détachée, le script integration.sh applique le delta de 1a0133d vers f0f58f0. Il reprend les cinq fichiers de pharmacie et rapport concernés depuis la version mobile, puis applique les adaptations de profil et d’écran dans integration-f0f58f0.patch. Le parcours vérifie le libellé mobile « Sans catégorie ». Ne pas appliquer ce raccordement à une autre révision sans revue.
+- Le reset global appartient au chantier mobile. Dans une copie détachée, le script integration.sh applique le delta de 1a0133d vers c68f574. Il reprend les cinq fichiers de pharmacie et rapport concernés depuis la version mobile, puis applique les adaptations de profil et d’écran dans integration-f0f58f0.patch. Le patch integration-walkthrough.patch conserve les contrôles des fonds bleu clair et les essais du Magasin. Le parcours vérifie le libellé mobile « Sans catégorie ». Ne pas appliquer ce raccordement à une autre révision sans revue.
 
 ## Vérification automatisée
 
@@ -104,7 +110,7 @@ for test in ../qa/ui-smoke/*walkthrough.cjs; do NODE_PATH=/tmp/fram-ui/node_modu
 
 Le test de parcours monte AccessScreens et Inventory, avec composants natifs, impression et partage simulés et SQLite en mémoire. React Test Renderer est déprécié. Ce test ne valide ni le rendu Android, ni Metro, ni le PDF natif.
 
-Pour tester également la combinaison, le commit f0f58f0 doit être disponible dans le dépôt. Depuis mobile, avec Git et Bash sous Linux, lancer les commandes suivantes.
+Pour tester également la combinaison, le commit c68f574 doit être disponible dans le dépôt. Depuis mobile, avec Git et Bash sous Linux, lancer les commandes suivantes.
 
 ```sh
 NODE_PATH=/tmp/fram-ui/node_modules FRAM_TEST_WIDTH=900 FRAM_TEST_HEIGHT=1200 node ../qa/ui-smoke/walkthrough.cjs

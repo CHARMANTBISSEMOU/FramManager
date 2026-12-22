@@ -1,6 +1,6 @@
 # Recette fonctionnelle de l’assistant avicole
 
-Code applicatif contrôlé à `513c49d`, script d’intégration à `ac45120`. Données fictives. « Testé » désigne le périmètre exact de la troisième colonne. « Partiel » distingue les fonctions utilisables de leurs limites. « Externe » indique une validation, une infrastructure ou des essais réels absents. Aucun feu vert de production.
+Code applicatif contrôlé à `ca32410`, script d’intégration à `7dac7fc`. Données fictives. « Testé » désigne le périmètre exact de la troisième colonne. « Partiel » distingue les fonctions utilisables de leurs limites. « Externe » indique une validation, une infrastructure ou des essais réels absents. Aucun feu vert de production.
 
 | Fonction | État | Preuve et limite |
 |---|---|---|
@@ -8,12 +8,13 @@ Code applicatif contrôlé à `513c49d`, script d’intégration à `ac45120`. D
 | Accès utilisateur, entreprise, ferme, bande et corbeille | Testé | engine.test, dossiers.test et parcours corbeille. Les droits économiques et cliniques sont distincts |
 | Discussion française, reprise et sélection de bande | Testé | screens.smoke ouvre et retrouve le fil de la bande sans le montrer dans le fil du projet |
 | Recherche locale et relances | Partiel | knowledge et dialogue classent les résumés selon les termes et le contexte récent. Pas de compréhension générale hors ligne |
-| Questions libres distantes | Partiel | Client JSX vers HTTP local, sélection structurée de passages et de calculs, refus et reprise. Aucune mesure de qualité sur modèle réel. Le service ne génère pas de texte clinique libre |
+| Questions libres distantes | Partiel | Client JSX vers HTTP local, explication originale, hypothèse distincte, relance, reformulation, refus hors corpus et reprise. Aucune mesure de qualité sur modèle réel. Le service ne génère pas de texte clinique libre |
 | Données propres à la ferme | Testé | Contexte et calculs locaux. Le serveur n’interroge aucune sauvegarde. Test de non-transmission des montants dans poultry.test |
 | Authentification et droits du service | Partiel | Jeton, périmètre, quotas, contrôle après réponse, refus autre entreprise, ferme et bande dans le serveur simulé. Habilitations réelles et règles finales à vérifier |
 | Gemini, Grok et Cerebras | Partiel | Trois requêtes via providerTransport et réponses simulées. Coffre et permissions réels non exercés |
 | Absence de clé, panne, délai, annulation et reprise | Testé | poultry.test et screens.smoke. Repli local sur réponse non étayée |
 | Calculs demandés par le modèle | Partiel | Analyse locale de prix, marge et liquidité. Cas +10 % aliment donnant 614 500 FCFA. Variation explicite signée requise |
+| Reprise du devis directement dans la conversation | Testé | interview.test et screens.smoke. Changement de scénario, budget, places, phases, confirmation et réouverture sur la réponse manquante. Seul le dossier local est écrit |
 | Projet guidé, choix et questions facultatives | Partiel | Guide et screens.smoke. Souche, couvoir, bâtiment, ambiance, énergie, appareil, prévention, marché. Les tableaux complexes restent en saisie structurée |
 | Effectif selon budget, bâtiment et débouché | Testé | sizing.test et parcours Ferme. Plafond simultané en places et kg/m², réserve, sacs entiers et variantes. Limite de densité à fournir par un professionnel |
 | Charges fixes et variables, matériel et amortissement | Testé | sizing.test et project.test distinguent décaissements et consommation. Chauffage et santé ajoutés sur choix explicite |
@@ -30,17 +31,17 @@ Code applicatif contrôlé à `513c49d`, script d’intégration à `ac45120`. D
 | Transferts, réformes et disparus | Partiel | Rapprochement indépendant des ventes datées et sorties déclarées, refus des incohérences pour les ratios concernés. Aucun ajustement du registre métier |
 | Capital, dépenses, produits, températures et notes | Partiel | Bilan avec données existantes et observations complémentaires. Température et humidité historisées aux pesées, aucun capteur ni série journalière autonome |
 | Prévision figée, réalisé et conseils | Partiel | measures.test, quatre écarts sur bande soldée, pistes de contrôle et export. Un objectif figé par dossier, aucune attribution causale |
-| Catégorie pharmacie libre ou absente | Testé | profile.test et intégration f0f58f0. Limite partagée de 90 caractères, refus au-delà, aucun raccourcissement silencieux |
+| Catégorie pharmacie libre ou absente | Testé | profile.test et intégration c68f574. Limite partagée de 90 caractères, refus au-delà, aucun raccourcissement silencieux |
 | Composition, posologie, usage, retrait, source | Testé | Versionnement de déclarations facultatives à l’édition sans réécriture des prix. Posologie exclue de la réponse clinique |
-| Achats kg/g/L/ml, prix manquant puis valorisation et chauffage total | Testé en combinaison | Régression de la copie f0f58f0. Ces changements du chantier mobile ne sont pas intégrés à la branche de l’assistant |
+| Achats kg/g/L/ml, prix manquant puis valorisation et chauffage total | Testé en combinaison | Régression de la copie c68f574. Ces changements du chantier mobile ne sont pas intégrés à la branche de l’assistant |
 | Recherche de produit et disponibilité | Partiel | Recherche par nom, présentation de famille, stock, prix et péremption. Pas de registre de notices certifiées ou de comparaison de substitutions |
 | Consultation et alerte hors ligne | Testé | advice.test et screens.smoke, dernière bande, pesées autorisées, événements et produits, questions successives, signes, urgence, reprise et suivi |
 | Orientation préclinique | Partiel | Ambiance, alimentation et maladie à examiner, évolution et baisse de consommation contextualisées. Seuil prudent non validé, pas de diagnostic différentiel clinique certifié |
 | Photos | Partiel | Sélection et retrait simulés, affichage temporaire. Aucune conservation dans le dossier, analyse d’image ou pièce jointe PDF |
 | Calendrier, contrôle des dates et manque à acheter | Partiel | advice.test et supply. Échéance sur accord déclaré, prix et stock instantanés, péremption. Pas de vérification de signature ni de réservation cumulée |
 | Notice vérifiée, protocole authentifié, examen vétérinaire | Externe | Revue professionnelle camerounaise et mécanisme de certification encore requis. Les saisies restent déclaratives |
-| Base de références | Partiel | Neuf fiches originales, édition, URL, thème, révision, validation structurelle, conflits explicitement signalés et abstention. Pas de contrôle automatique de vérité ou de mise à jour en ligne |
-| Corpus consenti | Partiel | SQLite en mémoire, HMAC, accord et retrait, refus des observations antérieures ou non approuvées, déduplication et exclusion de la corbeille déclarée. Tests synthétiques uniquement |
+| Base de références | Partiel | Quatorze fiches originales, édition, URL, thème, révision, validation structurelle, conflits explicitement signalés et abstention. Pas de contrôle automatique de vérité ou de mise à jour en ligne |
+| Corpus consenti | Partiel | SQLite sur fichier temporaire, HMAC, reçus et journal chaîné, accord et retrait par HTTP avec réouvertures, refus des observations antérieures ou non approuvées, déduplication et exclusion de la corbeille déclarée. Tests synthétiques uniquement |
 | Agrégats de comparaison | Partiel | Dix entreprises fictives minimum, médianes trimestrielles, gel puis suppression au retrait. Pas d’accès brut mobile ni de restitution collective en production |
 | Collecte et apprentissage réels | Externe | Désactivés. Gouvernance, sécurité durable, validation juridique et consentements réels absents. Aucun entraînement de modèle |
 | SQLite, migration et reprise | Testé | dossiers.test, écriture échouée, reprise, suppression ciblée, changement de compte, réouverture et droits |
@@ -53,7 +54,7 @@ Code applicatif contrôlé à `513c49d`, script d’intégration à `ac45120`. D
 
 ## Résultats reproductibles
 
-- Branche dédiée, 205 tests mobiles et 76 tests de console réussis.
-- Combinaison détachée, 215 tests mobiles réussis. Ce total inclut les tests de la branche.
+- Branche dédiée, 207 tests mobiles et 78 tests de console réussis.
+- Combinaison détachée, 217 tests mobiles réussis. Ce total inclut les tests de la branche.
 - Dans les deux copies, screens.smoke, les cinq parcours walkthrough et la seconde exécution du parcours principal en dimensions tablette ont réussi.
 - Les commandes et exemples sont dans [README](README.md). Les dépendances du pilote sont dans [ACTIVATION](ACTIVATION.md).
