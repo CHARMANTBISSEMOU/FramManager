@@ -12,7 +12,12 @@ const rn={
  Alert:{alert:title=>{lastAlert=title;}},UIManager:{},findNodeHandle:()=>null,Dimensions:{get:()=>({width:360,height:720})}
 };
 rn.TextInput.State={currentlyFocusedInput:()=>null};
-const mocks={'react-native':rn,'react-native-safe-area-context':rn,'expo-status-bar':rn,'expo-sqlite/kv-store':{getItem:async()=>raw,setItem:async(_,x)=>raw=x},'expo-updates':{isEnabled:false},
+const files=new Map();
+const kv={getItem:async k=>k==='frammanager-v2-local-state-v1'?raw:files.get(k)??null,setItem:async(k,x)=>{
+ files.set(k,x);
+ if(k==='frammanager-v2-local-state-v1')raw=x;
+}};
+const mocks={'react-native':rn,'react-native-safe-area-context':rn,'expo-status-bar':rn,'expo-sqlite/kv-store':kv,'expo-updates':{isEnabled:false},
  'expo-audio':{useAudioPlayer:()=>({play(){},pause(){},seekTo:async()=>{}}),useAudioPlayerStatus:()=>({playing:false,duration:9,currentTime:0})},
  'expo-print':{printToFileAsync:async({html})=>{assert.match(html,/Produit essai/);return {uri:'file:///devis.pdf'};}},
  'expo-sharing':{isAvailableAsync:async()=>true,shareAsync:async uri=>{shared=uri;}}};
@@ -68,6 +73,22 @@ async function follow(label,target){await tap(label);has(target); await back();}
  await input('Nom de l’entreprise','Entreprise essai');await tap('Créer l’entreprise');has('Entreprise essai');
  await follow('Invitations','Codes');await follow('Évolution','Bandes en cours');await follow('Modules','Suivre le stock');
  await tap('Créer ma première ferme');await input('Nom de la ferme','Ferme essai');await tap('Créer la ferme');has('Ferme essai');
+ const original=raw;
+ await tap('Assistant expert avicole');
+ await tap('Calculer l’effectif selon mon budget');
+ const {labels,phaseLabels}=require('../../mobile/features/assistant/sizing.cjs');
+ for(const [k,v] of Object.entries({capital:140000,reserve:10000,capacity:150,weight:2,fixed:10000,equipment:5000,depreciation:1000,chick:400,unit:100,loss:5}))await input(labels[k],String(v));
+ await tap('Étape suivante');
+ for(const [k,v] of Object.entries({grams:3000,pack:50,amount:10000}))await input(phaseLabels[k],String(v));
+ has('100 poussins');
+ await tap('Enregistrer les scénarios');
+ await tap('Fermer • Assistant expert avicole');
+ await tap('Assistant expert avicole');
+ has('100 poussins');
+ await input(labels.capacity,'70');
+ has('70 poussins');
+ await tap('Fermer • Assistant expert avicole');
+ assert.equal(raw,original,'Le calcul ne doit pas modifier les données métier');
  await follow('Archives','Aucune bande archivée');await follow('Accès à la ferme','Propriétaire');await follow('Paramètres de la ferme','Types d’aliment');
  await tap('＋ Nouvelle bande');await input('Nom de la bande','Bande essai');await input('Nombre de sujets reçus','100');await tap('Créer la bande');has('Bande essai');has('100 sujets');
  await follow('Rapports','Rapports');await follow('Ventes','Ventes');await follow('Dépenses','Dépenses');await follow('Résultat','Résultat');await follow('Paramètres de la bande','Paramètres');
