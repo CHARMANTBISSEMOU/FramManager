@@ -115,6 +115,25 @@ async function follow(label,target){await tap(label);has(target); await back();}
  await tap('Pharmacie');await tap('Prévisions de stock');await input('Nombre de sujets','100');assert(!choose('Exporter le PDF'));await tap('Calculer la prévision');
  assert(root.root.findAllByType('Text').some(n=>/Manque\s*:\s*20\s*g/.test(text(n))),root.root.findAllByType('Text').map(text).join(' | '));await tap('Exporter le PDF');assert.equal(shared,'file:///devis.pdf');
  await input('Nombre de sujets','120');assert(!choose('Exporter le PDF'));
+ await act(async()=>root.unmount());await render();
+ await tap('Entreprise essai');await tap('Ferme essai');await tap('Bande essai');await tap('Rapports');await tap('Saisir des rapports');
+ const open=root.root.findAllByType('Pressable').find(n=>n.findAllByType('Text').some(t=>text(t).startsWith('Ouvrir les ')));assert(open);
+ await act(async()=>{await open.props.onPress();await timeout();});
+ await tap('Chauffage');await tap('Type de chauffage');await tap('Gaz');await input('Quantité','2');await input('Prix unitaire','2000');has('Total chauffage du jour');
+ await tap('＋ Ajouter une ligne');await tap('Créer dans la pharmacie');await input('Nom du produit','Produit liquide');
+ await tap('Catégorie (facultative)');await tap('Vitamines');await tap('Unité de mesure');await tap('L');await input('Quantité directe (L, facultatif)','2');
+ await tap('Créer et utiliser');await input('Quantité consommée (ml)','100');
+ assert(!root.root.findAllByType('TextInput').some(x=>String(x.props.accessibilityLabel).startsWith('Prix par ')));
+ has('Montant : prix à compléter');await tap('Enregistrer');
+ const currentBand=()=>JSON.parse(raw).organisations[0].farms[0].bands[0];
+ const currentReport=()=>Object.values(currentBand().reports)[0];
+ assert.equal(currentReport().heating,4000);assert.equal(currentReport().products[0].price,null);
+ const liquid=vetData().items.find(x=>x.name==='Produit liquide');assert.equal(liquid.category,'Vitamines');assert.equal(liquid.unit,'ml');
+ await act(async()=>root.unmount());await render();await tap('Pharmacie');await tap('Ferme essai');await tap('Produit liquide');await tap('Renseigner le prix de cet achat');
+ await input('Prix total de l’achat (FCFA)','6000');await tap('Enregistrer le prix d’achat');
+ assert.equal(currentReport().products[0].price,3);assert.equal(currentReport().products[0].quantity,100);
+ assert.equal(vetData().movements.filter(x=>x.itemId===liquid.id).reduce((a,x)=>a+x.deltaMilli,0),1900000);
+
  await act(async()=>root.unmount());
  console.log('Parcours réel JSX simulé: Accueil, Paramètres, Retour de 44dp, persistance, Entreprise, Ferme, Bande, Rapports, Ventes, Dépenses, Résultat, annulation de l’archivage, achat et application du tarif Magasin, Pharmacie (achat, inventaire, prévision et partage PDF simulé).');
 })().catch(e=>{console.error(e);process.exitCode=1;});

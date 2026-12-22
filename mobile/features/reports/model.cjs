@@ -50,6 +50,8 @@ function saveReportPeriod(b,p,drafts,makeId,feedItems,state){
   try{return saveReport(next,d,drafts[d],makeId(),feedItems,state);}catch(e){throw new Error(d+' : '+e.message);}
  },b);
 }
+function heatingTotal(draft){try{const fuel=readFuel(draft?.fuel);return fuel?Math.round(fuel.quantity*fuel.price):num(draft?.heating,'Le chauffage');}catch{return null;}}
+function vetPreview(product){try{const quantity=num(product.quantity,'Quantité',{fraction:true,required:true}),price=num(product.price,'Prix',{rate:true,required:true});if(quantity<=0)return null;return vetAmount({...product,quantity,price});}catch{return null;}}
 function vetAmount(product){
  if(product.price===null)return null;
  const basis=product.priceBasis;
@@ -73,7 +75,7 @@ function saveReport(b,d,draft,mutationId,feedItems,state){
   const priceBasis=price!==null&&basis&&Number.isSafeInteger(basis.amount)&&basis.amount>=0&&basis.amount<=1e12
    &&Number.isFinite(basis.capacity)&&basis.capacity>=0.001&&basis.capacity<=1e9
    &&price===Number((basis.amount/basis.capacity).toFixed(12))?basis:null;
-  const product={id:x.id,name,quantity,price,...(priceBasis?{priceBasis}:{}),...(x.catalogId?{catalogId:x.catalogId,unit:x.unit}:{})};
+  const product={id:x.id,name,quantity,price,...(priceBasis?{priceBasis}:{}),...(x.catalogId?{catalogId:x.catalogId,unit:x.unit}:vet.measures.includes(x.unit)?{unit:x.unit}:{})};
   if(price!==null&&!Number.isSafeInteger(vetAmount(product)))throw new Error('Le montant du produit est trop élevé.');
   return product;
  });
@@ -117,16 +119,16 @@ function addExpense(b,input){
  const entry={id:input.id,date:input.date,category:input.category,label,amount,attachment:input.attachment??null};
  return {...b,manualExpenses:[...(b.manualExpenses??[]),entry],localOutbox:[...queue(b),{id:input.id,kind:'expense',key:input.id,baseRevision:null,payload:entry}]};
 }
-function priceProduct(b,d,productId,raw,mutationId){
+function priceProduct(b,d,productId,raw,mutationId,priceBasis){
  const r=records(b)[d], row=r?.products.find(x=>x.id===productId);
  if(!r||!row)throw new Error('Produit du rapport introuvable.');
  if(row.price!==null)throw new Error('Ce produit est déjà valorisé.');
  num(raw,'Le prix unitaire',{required:true,rate:true});
  const draft=draftShape({...b,reportDrafts:{}},d);
- const next=saveReport(b,d,{...draft,products:draft.products.map(x=>x.id===productId?{...x,price:raw}:x)},mutationId);
+ const next=saveReport(b,d,{...draft,products:draft.products.map(x=>x.id===productId?{...x,price:raw,priceBasis}:x)},mutationId);
  const unsaved=reportDrafts(b)[d];
  if(!unsaved)return next;
- return {...next,reportDrafts:{...reportDrafts(next),[d]:{...unsaved,products:unsaved.products.map(x=>x.id===productId&&!String(x.price??'').trim()?{...x,price:raw}:x)}}};
+ return {...next,reportDrafts:{...reportDrafts(next),[d]:{...unsaved,products:unsaved.products.map(x=>x.id===productId&&x.catalogId===row.catalogId&&x.unit===row.unit&&!String(x.price??'').trim()?{...x,price:raw,priceBasis}:x)}}};
 }
 const heatingDays=b=>Object.keys(records(b)).filter(d=>records(b)[d].heating!=null).sort();
 function heatingPosition(b,d){
@@ -159,9 +161,9 @@ function journal(b){
  for(const [d,r] of Object.entries(records(b))){
   if(r.sacks!=null&&b.feedCostMode!=='manual')entries.push({id:d+'/feed',date:d,source:'report',category:'feed',label:'Aliment',quantity:r.sacks,amount:settings.reportFeedCost(b,r,bandDay(b,d)),feedRate:r.feedRate??null});
   if(r.heating!==null)entries.push({id:d+'/heating',date:d,source:'report',category:'heating',label:r.fuel?'Chauffage · '+r.fuel.type:'Chauffage',quantity:r.fuel?.quantity,amount:r.heating});
-  for(const x of r.products)entries.push({id:d+'/'+x.id,productId:x.id,date:d,source:'report',category:'vet',label:x.name,quantity:x.quantity,unit:x.unit,amount:vetAmount(x)});
+  for(const x of r.products)entries.push({id:d+'/'+x.id,productId:x.id,catalogId:x.catalogId,date:d,source:'report',category:'vet',label:x.name,quantity:x.quantity,unit:x.unit,amount:vetAmount(x)});
  }
  return entries.sort((a,b)=>(b.date??'').localeCompare(a.date??''));
 }
 const totalCharges=b=>journal(b).reduce((sum,x)=>sum+(x.amount??0),settings.effectiveAmount(b,'costs'));
-module.exports={stamp,addDays,bandDay,period,scopeReportDay,records,reportDrafts,draftShape,saveDraft,saveReport,saveReportPeriod,reportEntered,reportSummary,addExpense,priceProduct,heatingDays,heatingPosition,editHeating,journal,totalCharges};
+module.exports={heatingTotal,vetPreview,stamp,addDays,bandDay,period,scopeReportDay,records,reportDrafts,draftShape,saveDraft,saveReport,saveReportPeriod,reportEntered,reportSummary,addExpense,priceProduct,heatingDays,heatingPosition,editHeating,journal,totalCharges};
