@@ -52,14 +52,14 @@ async function follow(label,target){await tap(label);has(target); await back();}
  await input('Recopiez le nom : Erreur de bande','Erreur de bande');await tap('Placer dans la corbeille');
  has('Aucune bande en cours accessible');let farm=JSON.parse(raw).organisations[0].farms[0];
  assert.equal(farm.bands.length,0);assert.equal(farm.trashedBands[0].band.received,100);
- await tap('Archives');has('Aucune bande archivée');await back();
+ await tap('Historique des bandes');await tap('Archives');has('Aucune bande archivée');await back();
  await tap('Corbeille des bandes');has('Erreur de bande');await tap('Restaurer la bande');assert.equal(lastAlert.title,'Restaurer la bande ?');
  await act(async()=>{await lastAlert.actions.find(x=>x.text==='Restaurer').onPress();await timeout();});
- has('Aucune bande dans la corbeille.');await back();has('Erreur de bande');
+ has('Aucune bande dans la corbeille.');await back();await back();has('Erreur de bande');
  farm=JSON.parse(raw).organisations[0].farms[0];assert.equal(farm.bands.length,1);assert.equal(farm.trashedBands.length,0);
  await tap('Erreur de bande');await tap('Terminer et archiver la bande');await act(async()=>{await lastAlert.actions.find(x=>x.text==='Archiver').onPress();await timeout();});
  await tap('Supprimer la bande');await input('Recopiez le nom : Erreur de bande','Erreur de bande');await tap('Placer dans la corbeille');
- await tap('Archives');has('Aucune bande archivée');await back();
+ await tap('Historique des bandes');await tap('Archives');has('Aucune bande archivée');await back();
  await tap('Corbeille des bandes');has('Terminée');await tap('Restaurer la bande');await act(async()=>{await lastAlert.actions.find(x=>x.text==='Restaurer').onPress();await timeout();});await back();await tap('Archives');has('Erreur de bande');
  await act(async()=>root.unmount());console.log('Parcours corbeille Android simulé réussi (bande active puis archivée).');
 })().catch(error=>{console.error(error);process.exitCode=1;});

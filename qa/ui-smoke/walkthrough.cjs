@@ -35,6 +35,7 @@ async function render(){await act(async()=>{root=create(R.createElement(App));aw
 const text=(n)=>typeof n==='string'||typeof n==='number'?String(n):typeof n==='object'&&n!==null&&n.children?n.children.map(text).join(' '):'';
 function has(s){assert(root.root.findAllByType('Text').some(n=>text(n).includes(s)), 'Texte absent : '+s);}
 function choose(label){const list=root.root.findAllByType('Pressable');return list.find(n=>n.props.accessibilityLabel===label)||list.find(n=>n.findAllByType('Text').some(t=>text(t)===label));}
+function rightHeader(label){const row=root.root.findAllByType('View').find(v=>flatten(v.props.style).justifyContent==='space-between'&&v.findAllByType('Pressable').some(x=>x.props.accessibilityLabel===label)&&v.findAllByType('Pressable').some(x=>x.props.accessibilityLabel==='Retour'));assert(row,'En-tête espacé absent');const labels=row.findAllByType('Pressable').map(x=>x.props.accessibilityLabel);assert(labels.indexOf('Retour')<labels.indexOf(label));}
 async function tap(label){const n=choose(label);assert(n,'Bouton absent : '+label+' / '+root.root.findAllByType('Pressable').map(x=>x.props.accessibilityLabel||text(x.findAllByType('Text')[0])).join(', '));assert.notEqual(n.props.disabled,true,'Bouton désactivé : '+label);await act(async()=>{await n.props.onPress();await timeout();});}
 async function input(label,value){const n=root.root.findAllByType('TextInput').find(x=>x.props.accessibilityLabel===label);assert(n,'Champ absent : '+label);await act(async()=>n.props.onChangeText(value));}
 function insideBlueForm(label,color='#E3F2FD'){
@@ -73,7 +74,7 @@ async function follow(label,target){await tap(label);has(target); await back();}
  await tap('Taille du texte : Standard');await tap('Grande');assert.equal(JSON.parse(raw).devicePreferences.textSize,'l');await back();has('Entreprises');
  await tap('＋ Créer une entreprise');has('Créer mon espace local');await input('Votre nom','Essai sur simulateur');await tap('Créer et continuer');has('Créer une entreprise');
  await input('Nom de l’entreprise','Entreprise essai');await tap('Créer l’entreprise');has('Entreprise essai');
- const companyId=JSON.parse(raw).organisations[0].id;
+ const companyId=JSON.parse(raw).organisations[0].id;rightHeader('Paramètres de l’entreprise');
  assert(!choose('Modifier l’entreprise'));assert(!choose('Modules'));assert(!choose('Invitations'));assert(!choose('Évolution'));
  await tap('Paramètres de l’entreprise');has('Paramètres de l’entreprise');assert(!choose('Paramètres de l’entreprise'));
  await tap('Modifier l’entreprise');has('Modifier l’entreprise');
@@ -85,7 +86,10 @@ async function follow(label,target){await tap(label);has(target); await back();}
  await follow('Invitations','Codes');await follow('Modules','Suivre le stock');await back();
  await tap('Suivi et échanges');await follow('Évolution','Bandes en cours');await follow('Chat de l’entreprise','Chat');await back();
  await tap('Créer ma première ferme');await input('Nom de la ferme','Ferme essai');await tap('Créer la ferme');has('Ferme essai');
- await follow('Archives','Aucune bande archivée');await follow('Accès à la ferme','Propriétaire');await follow('Paramètres de la ferme','Types d’aliment');
+ rightHeader('Paramètres de la ferme');assert(!choose('Archives'));assert(!choose('Corbeille des bandes'));assert(!choose('Ouvrir le Magasin'));assert(!choose('Accès à la ferme'));
+ await tap('Historique des bandes');await follow('Archives','Aucune bande archivée');await follow('Corbeille des bandes','Aucune bande dans la corbeille');await back();
+ await tap('Magasin et modules liés');await follow('Ouvrir le Magasin','Mes magasins');await follow('Modules liés','Modules liés à cette ferme');await back();
+ await tap('Paramètres de la ferme');assert(!choose('Paramètres de la ferme'));await follow('Accès à la ferme','Propriétaire');await follow('Modifier les paramètres','Types d’aliment');await back();
  await tap('＋ Nouvelle bande');await input('Nom de la bande','Bande essai');await input('Nombre de sujets reçus','100');await tap('Créer la bande');has('Bande essai');has('100 sujets');
  await follow('Rapports','Rapports');await follow('Ventes','Ventes');await follow('Dépenses','Dépenses');await follow('Résultat','Résultat');await follow('Paramètres de la bande','Paramètres');
  await tap('Terminer et archiver la bande');assert.match(lastAlert,/archiver/);assert(!JSON.parse(raw).organisations[0].farms[0].bands[0].archived);
@@ -116,7 +120,7 @@ async function follow(label,target){await tap(label);has(target); await back();}
  assert.equal(store.reference(repriced,repriced.organisations[0].farms[0].bands[0],ym)?.price,8000);
  await back();has('Choisissez la recette à tarifer');await back(); await follow('Historique des tarifs','Historique');await follow('Renseigner le prix d’un aliment acheté','Prix');
  await act(async()=>root.unmount()); await render(); has('Entreprise essai'); assert.equal(JSON.parse(raw).organisations[0].farms[0].bands[0].name,'Bande essai');
- await tap('Entreprise essai');await tap('Paramètres de l’entreprise');await tap('Modules');await toggle('Pharmacie',true);
+ await tap('Entreprise essai');await tap('Paramètres de l’entreprise');await tap('Modules');await toggle('Pharmacie',true);await back();await back();await tap('Ferme essai');await tap('Magasin et pharmacie');await follow('Ouvrir la Pharmacie','Actions de la pharmacie');await back();
  await tap('Pharmacie');assert(choose('Nouvel achat'));assert(choose('Faire un inventaire'));assert(choose('Prévisions de stock'));
  await tap('Nouvel achat');await tap('Nouveau produit');await input('Nom du produit','Produit essai');await tap('Créer et saisir l’achat');
  await input('Quantité achetée','500');await input('Prix total (FCFA)','5000');await tap('Enregistrer l’achat');
