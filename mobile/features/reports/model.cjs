@@ -165,6 +165,25 @@ function journal(b){
  }
  return entries.sort((a,b)=>(b.date??'').localeCompare(a.date??''));
 }
+// Veterinary expenses are a read-only aggregation of the original accounting rows.
+function vetExpenses(b){
+ const rows=journal(b).filter(x=>x.category==='vet');
+ const nameKey=x=>String(x.label??'').trim().normalize('NFC').toLocaleLowerCase('fr-FR').replace(/\s+/g,' ');
+ const idsByName=new Map();
+ for(const x of rows)if(x.catalogId){
+  const ids=idsByName.get(nameKey(x))??new Set();ids.add(x.catalogId);idsByName.set(nameKey(x),ids);
+ }
+ const groups=new Map();
+ for(const x of rows){
+  const ids=idsByName.get(nameKey(x)),catalogId=x.catalogId??(ids?.size===1?[...ids][0]:null);
+  const id=catalogId?'catalog:'+catalogId:'name:'+nameKey(x);
+  let g=groups.get(id);
+  if(!g){g={id,label:x.label,amount:0,pricedCount:0,missingCount:0,missingRowId:null};groups.set(id,g);}
+  if(x.amount===null){g.missingCount++;g.missingRowId??=x.id;}
+  else{g.amount+=x.amount;g.pricedCount++;}
+ }
+ return [...groups.values()].sort((a,b)=>a.label.localeCompare(b.label,'fr'));
+}
 // Group the dated, actually recorded prices, never recalculate history for display.
 function feedPeriods(b){
  const rows=journal(b).filter(x=>x.category==='feed'&&x.source==='report').sort((a,b)=>a.date.localeCompare(b.date));
@@ -192,4 +211,4 @@ function feedPeriods(b){
  return periods;
 }
 const totalCharges=b=>journal(b).reduce((sum,x)=>sum+(x.amount??0),settings.effectiveAmount(b,'costs'));
-module.exports={heatingTotal,vetPreview,stamp,addDays,bandDay,period,scopeReportDay,records,reportDrafts,draftShape,saveDraft,saveReport,saveReportPeriod,reportEntered,reportSummary,addExpense,priceProduct,heatingDays,heatingPosition,editHeating,journal,feedPeriods,totalCharges};
+module.exports={heatingTotal,vetPreview,stamp,addDays,bandDay,period,scopeReportDay,records,reportDrafts,draftShape,saveDraft,saveReport,saveReportPeriod,reportEntered,reportSummary,addExpense,priceProduct,heatingDays,heatingPosition,editHeating,journal,vetExpenses,feedPeriods,totalCharges};

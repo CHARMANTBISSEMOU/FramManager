@@ -187,6 +187,16 @@ export default function Reports({state,route,go,back,commit}){
    <Action label="Voir le journal des charges" mode="outline" onPress={()=>nav('expense-journal')}/>
   </>;
  }
+ if(route.name==='expense-vet'){
+  const groups=m.vetExpenses(b),missing=groups.reduce((sum,x)=>sum+x.missingCount,0);
+  return <><Intro kicker={K} title="Produits vétérinaires" caption="Coût cumulé par produit pour cette bande."/>
+   <Tile tint title={cash(groups.reduce((sum,x)=>sum+x.amount,0))} detail={'Charges confirmées'+(missing?' · '+missing+' prix à compléter':'')}/>
+   {groups.length?groups.map(x=><Tile key={x.id} title={x.label}
+    detail={(x.pricedCount?cash(x.amount)+(x.missingCount?' confirmés':''):'Non valorisé')+(x.missingCount?' · '+x.missingCount+' prix à compléter':'')}
+    onPress={x.missingRowId?()=>nav('expense-price',{rowId:x.missingRowId}):undefined}/>):<Text style={ui.muted}>Aucun produit vétérinaire utilisé.</Text>}
+   {!!missing&&<Action mode="outline" label="Prix à compléter" onPress={()=>nav('expense-pending')}/>}
+  </>;
+ }
  if(route.name==='expense-heating'){
   const days=m.heatingDays(b),manual=getRows('heating').filter(x=>x.source==='manual');
   return <><Intro kicker={K} title="Chauffage" caption="Choisissez le jour à corriger."/>

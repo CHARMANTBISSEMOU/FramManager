@@ -98,7 +98,10 @@ function Parcours({updateReady}) {
   <StatusBar style="dark"/>
   <View style={isHome?[ui.top,ui.topHome]:ui.pageTop}>
     {isHome?<View style={ui.topRow}><View style={ui.logo} accessibilityLabel="FramManager"><Text style={ui.logoText}>FM</Text></View>
-    </View>:<View style={ui.topRow}><Pressable accessibilityRole="button" accessibilityLabel="Retour" hitSlop={8} onPress={()=>salesForm&&salesRef.current?salesRef.current.requestBack():back()} style={({pressed})=>({width:44,height:44,borderRadius:22,backgroundColor:pressed?colors.soft:colors.base,alignItems:"center",justifyContent:"center"})}><Text style={{fontSize:30,lineHeight:32,color:colors.navy}}>‹</Text></Pressable>{salesForm&&<Action compact label="Enregistrer" onPress={()=>salesRef.current?.save()}/>} {route.name==='result-preview'&&<><Text accessibilityRole="header" style={ui.tileTitle}>Aperçu PDF</Text><View style={{width:62}}/></>}</View>}
+    </View>:<View style={[ui.topRow,route.name==='company'&&{justifyContent:"flex-start",gap:8}]}><Pressable accessibilityRole="button" accessibilityLabel="Retour" hitSlop={8} onPress={()=>salesForm&&salesRef.current?salesRef.current.requestBack():back()} style={({pressed})=>({width:44,height:44,borderRadius:22,backgroundColor:pressed?colors.soft:colors.base,alignItems:"center",justifyContent:"center"})}><Text style={{fontSize:30,lineHeight:32,color:colors.navy}}>‹</Text></Pressable>{route.name==='company'&&access.memberOf(access.orgOf(state,route.orgId),state.session)&&
+     <Pressable accessibilityRole="button" accessibilityLabel="Paramètres de l’entreprise" onPress={()=>go({name:'company-settings',orgId:route.orgId})} style={({pressed})=>({width:44,height:44,borderRadius:22,backgroundColor:pressed?colors.base:colors.soft,alignItems:'center',justifyContent:'center'})}>
+      <Text accessibilityElementsHidden importantForAccessibility="no" style={{fontSize:24,lineHeight:28,color:colors.navy}}>⚙</Text>
+     </Pressable>}{salesForm&&<Action compact label="Enregistrer" onPress={()=>salesRef.current?.save()}/>} {route.name==='result-preview'&&<><Text accessibilityRole="header" style={ui.tileTitle}>Aperçu PDF</Text><View style={{width:62}}/></>}</View>}
   </View>
   {updateReady&&<UpdateBanner routeName={route.name} waitForSave={waitForSave}/>}
   {storageMessage&&<Text accessibilityRole="alert" style={ui.note}>{storageMessage}</Text>}
