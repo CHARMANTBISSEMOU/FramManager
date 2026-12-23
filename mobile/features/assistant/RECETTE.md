@@ -105,3 +105,21 @@ Contrôles réussis sur la branche dédiée (213 tests mobiles, 81 serveur, parc
 
 ### Recette indépendante, contrôle 05 h 14
 Le commit de Codex fd6cf7c est repris avec la combinaison de test f6b5a49. Les trois scénarios sont rejoués depuis le vrai JSX simulé, et les douze montants (achats, charges alimentaires, marges et soldes finaux) correspondent aux résultats indépendants. Un tarif historique incomplet est ajouté volontairement à la fixture : le devis indique ce tarif non exploitable, laisse sélectionner un tarif valide ou saisir manuellement, sans toucher aux données du Magasin. Le statut financier ne garantit plus la complétude technique. Pagination légèrement resserrée sans réduire la police ; le PDF A4 fictif, avec avertissement de démonstration, rendu par WeasyPrint comporte six pages lisibles, aucune page orpheline. 232 tests mobiles combinés et 308 tests CJS hors émulateur, tests JSX réussis. L'impression native Android et le fournisseur IA réel restent non vérifiés.
+
+## Du bilan au projet • 387b207 sur la base 861ac70
+
+Cas contrôlé dans le composant Ferme monté avec React et stockage SQLite en mémoire. La bande fictive de 41 jours a reçu 100 poussins et vendu 96 sujets pour 288 000 FCFA. Ses 192 kg vendus donnent 1 500 FCFA de recettes et 500 FCFA de marge par kg. Les 192 000 FCFA de charges incluent déjà 1 000 FCFA de vitamines. Les 4 % de mortalité enregistrée sont distingués de la part non vendue dans le devis.
+
+Après saisie et réouverture, le passage A/B/C donne 1 650, 1 700 et 1 600 FCFA de recettes prévisionnelles par kg. À durée identique et consommation constante par poussin reçu, 320 kg pour 100 donnent un repère de 3 200 kg pour A/B ou 2 880 kg pour C. Cette extrapolation conditionnelle ne remplace pas une ration et ne contrôle pas automatiquement la comparabilité des souches. Une durée différente ou une série incomplète de morts ou d’aliment suspend cette extrapolation.
+
+Pour C, la marge totale augmente de 803 200 FCFA. Le calcul indépendant donne +768 000 FCFA de volume à marge unitaire historique constante, +172 800 FCFA de recettes unitaires et −137 600 FCFA de charges unitaires sur les 864 ventes prévues. Cette décomposition ne démontre aucune causalité. Les achats manuels peuvent inclure un stock restant à rapprocher.
+
+Rejouer depuis la racine après installation des dépendances de qa/ui-smoke.
+
+```sh
+node --test mobile/features/assistant/learning.test.cjs
+NODE_PATH="$PWD/qa/ui-smoke/node_modules" node mobile/features/assistant/screens.smoke.cjs
+bash mobile/features/assistant/integration-current.sh
+```
+
+Résultats de cette passe sur données fictives uniquement. 218 tests mobiles, 81 serveur, 236 mobiles sur la copie combinée f6b5a49, parcours simulés téléphone et tablette réussis. Le test couvre aussi les droits distincts du stock, la collision des identifiants entre fermes, une vente absente, les mouvements incomplets et un prix manquant. Le PDF reste inchangé. Pas de nouveau rendu natif, d’essai physique ou d’appel fournisseur.

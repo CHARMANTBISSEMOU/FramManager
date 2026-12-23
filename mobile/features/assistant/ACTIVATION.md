@@ -38,3 +38,16 @@ Chaque écriture et son reçu sont transactionnels. Le journal local au serveur 
 ### Recette du plafond partagé
 
 Avec les dépendances de `firebase/` et `admin-console/` installées, depuis `firebase/` : `GCLOUD_PROJECT=demo-frammanager npx firebase emulators:exec --only firestore --project demo-frammanager "node --test poultry-budget.emulator.cjs"`. Java 25 est nécessaire au CLI 16 ; la recette a également réussi avec Java 21 et le CLI 14.12.0 dans un environnement local isolé (Firestore emulator 1.19.8). Le test refuse toute autre destination. Pas de modification des règles déployées.
+
+## Passage du bilan au projet et décision de mise en service
+
+**Usage local.** Dans Ferme → Assistant expert avicole, choisir A, B ou C puis « Comparer au projet » sous la bande archivée. Dans « Mesures et bilan », renseigner le poids vif total vendu en kg si disponible, enregistrer et rouvrir. La comparaison utilise le projet courant, y compris les modifications en cours. Elle ne change ni le devis figé du bilan ni les rapports. Aucun compte fournisseur ou transfert collectif nécessaire.
+
+Les droits de ferme et de bande, les droits sur rapports, ventes, dépenses, résultats, finances et évolution sont cumulés. Le classement actuel des produits est lu uniquement si le module Pharmacie est actif et la consultation ou la gestion du stock autorisée. Seul le lien par identifiant de catalogue de la même ferme est utilisé. Un changement de catégorie peut donc changer le regroupement présenté. Les montants viennent des rapports. Les catégories ne constituent ni des indications thérapeutiques ni une preuve d’efficacité.
+
+**Avant tout pilote distant**, contrôler les étapes 1 à 5 ci-dessus et consigner dans le projet isolé les résultats suivants.
+
+- Avec les paramètres fournisseur absents, la comparaison locale, les dossiers, les rapports et les ventes restent utilisables. Avec le service de test et un fournisseur simulé, vérifier le refus d’un jeton révoqué, d’une bande hors périmètre et d’un accès retiré, puis le retour au mode local en cas de délai dépassé.
+- Confirmer sur appareil de test l’identité Firebase, la correspondance avec les droits locaux, la révocation au changement de compte et la confidentialité des journaux. Vérifier les règles du projet cible et le refus de lecture cliente des collections privées. Un succès en émulateur ne valide pas les règles déployées.
+- Faire valider le corpus, les alertes et les limites cliniques par un vétérinaire avicole, les repères alimentaires par un nutritionniste et le traitement de données par le responsable juridique. Faire approuver séparément les coûts et limites contractuelles avant de connecter un modèle. L’activation du dialogue n’autorise aucune collecte collective.
+- Si un contrôle échoue, maintenir le transport déconnecté. Le retrait des droits doit être testé côté serveur avant toute nouvelle ouverture. Les calculs historiques restent exclusivement locaux.
