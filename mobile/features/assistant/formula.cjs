@@ -74,11 +74,13 @@ function select(row, end) {
 function procurement(recipe, detail) {
   if (!recipe.compatible) throw Error("Composition historique non vérifiable.");
   return recipe.ingredients.map((item) => {
-    const kg = detail.reduce((sum, x, i) => {
+    let kg = 0;
+    const cumulative = detail.map((x, i) => {
       const stage = recipe.stages[i];
-      return sum + (x.kg * (stage.quantities[item.id] ?? 0)) / stage.kg;
-    }, 0);
-    const grams = Math.ceil(kg * 1000 - 1e-7);
+      kg += (x.kg * (stage.quantities[item.id] ?? 0)) / stage.kg;
+      return Math.max(0, Math.ceil(kg * 1000 - 1e-7));
+    });
+    const grams = cumulative[cumulative.length - 1] ?? 0;
     const pack = Math.round(item.packKg * 1000);
     const opening = item.stock == null ? null : Math.round(item.stock * pack);
     if(opening!==null&&(!Number.isSafeInteger(opening)||opening<0))throw Error("Stock invalide • "+item.name);
@@ -94,7 +96,17 @@ function procurement(recipe, detail) {
     const cost = Math.round(units * (item.amount ?? 0));
     if (!Number.isSafeInteger(cost)) throw Error("Coût trop élevé.");
     const bought = Math.round(units * pack);
-    return { ...item, kg: grams / 1000, units, cost, openingKg: opening===null?null:opening/1000,
+    // One purchase before the first phase. Round cumulative demand only.
+    const movements = cumulative.map((used, i) => {
+      const previous = cumulative[i - 1] ?? 0;
+      return {
+        phase: detail[i].name,
+        startKg: opening == null ? null : (opening + bought - previous) / 1000,
+        usedKg: (used - previous) / 1000,
+        endKg: opening == null ? null : (opening + bought - used) / 1000,
+      };
+    });
+    return { ...item, movements, kg: grams / 1000, units, cost, openingKg: opening===null?null:opening/1000,
       missingKg:missing/1000,boughtKg:bought/1000,leftKg:opening===null?null:(opening+bought-grams)/1000 };
   });
 }

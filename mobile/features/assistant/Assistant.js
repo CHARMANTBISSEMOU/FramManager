@@ -222,7 +222,9 @@ function summary(q) {
           ...(q.plan.purchases ? [] : q.plan.detail).map(
             (x) =>
               x.name +
-              (x.openingKg==null?" • stock inconnu, budget sans déduction • ":" • ") +
+              (x.openingKg==null
+                ? " • " + n(x.kg) + " kg utilisés • stock inconnu, achat net non estimé • budget prudent sans déduction " + n(x.paid) + " FCFA"
+                : " • " +
               x.bags +
               " sacs à acheter pour " +
               n(x.paid) +
@@ -230,7 +232,7 @@ function summary(q) {
               n(x.kg) +
               " kg utilisés • reste " +
               n(x.left) +
-              " kg",
+              " kg"),
           ),
         ]
       : []),
@@ -1549,7 +1551,7 @@ function purchaseLines(row) {
         " kg • stock " +
         (x.openingKg==null?"inconnu, non déduit":x.openingKg+" kg") +
         " • manque estimé " + x.missingKg + " kg" +
-        " • achat " +
+        (x.openingKg==null?" • budget sans déduction pour ":" • achat ") +
         x.units +
         " × " +
         x.packKg +

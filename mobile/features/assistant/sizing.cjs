@@ -40,6 +40,7 @@ function sizing(input) {
     );
   if (input.project?.include)
     v.fixed += require("./project.cjs").extras(input.project).total;
+  const costs=[];
   for (const charge of input.charges ?? []) {
     const qty = value(charge.qty, "Quantité de charge", true);
     const unitPrice = value(charge.price, "Prix de charge");
@@ -47,6 +48,7 @@ function sizing(input) {
     const total = Number((BigInt(qty) * BigInt(unitPrice) + 500n) / 1000n);
     if (!Number.isSafeInteger(v.fixed + total))
       throw Error("Charge trop élevée.");
+    costs.push({name:charge.name,quantity:qty/1000,price:unitPrice,total});
     v.fixed += total;
   }
   if (v.weight === 0 || v.loss > 100000)
@@ -135,6 +137,13 @@ function sizing(input) {
       detail,
       purchases,
       feed: grams / 1000,
+      costs:[
+       {name:"Poussins",quantity:count,price:v.chick,total:count*v.chick},
+       {name:"Autres frais par sujet",quantity:count,price:v.unit,total:count*v.unit},
+       {name:"Charges fixes",quantity:1,price:Number(input.fixed),total:Number(input.fixed)},
+       ...costs,
+       {name:"Amortissement",quantity:1,price:v.depreciation,total:v.depreciation}
+      ],
       other: base + v.depreciation,
       out,
       free,

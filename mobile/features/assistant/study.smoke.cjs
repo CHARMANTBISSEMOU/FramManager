@@ -175,7 +175,17 @@ async function exercise({
     assert.ok(doc.includes("Scénario" + e.slot));
     for (const key of ["food", "purchases", "revenue", "margin", "final"])
       assert.ok(doc.includes(e[key] + "FCFA"), e.slot + " " + key);
-    assert.ok(doc.includes(e.rest + "kg"));
+    const rows = [...pages[i + 1].matchAll(/<tr>(.*?)<\/tr>/g)].map(
+      ([, row]) => row.replace(/<[^>]+>|\s/g, ""),
+    );
+    const son = [540, 560, 468][i];
+    const available = son + e.rest;
+    assert.ok(rows.includes("PréJ1–15Son" + available + "kg0kg" + available + "kg"));
+    assert.ok(rows.includes("FinJ16–finSon" + available + "kg" + son + "kg" + e.rest + "kg"));
+    if (e.slot === "B") {
+      assert.ok(rows.includes("2026-01-15300000FCFA0FCFA494000FCFA"));
+      assert.ok(rows.includes("2026-02-242862000FCFA0FCFA3356000FCFA"));
+    }
     assert.doesNotMatch(doc, /Sacsàacheter|Achatalimentfini/);
   }
   if (process.env.FRAM_QA_HTML)
