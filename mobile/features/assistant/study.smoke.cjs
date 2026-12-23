@@ -8,6 +8,8 @@ const { labels } = require("./sizing.cjs");
 const start = "2026-01-01",
   end = "2026-02-10";
 function seed(state) {
+  state = structuredClone(state);
+  state.organisations[0].farms[0].bands.push(require("./prior.fixture.cjs").prior());
   let next = feed.create(state, { id: "s", name: "Magasin école" });
   next = recipes.saveRecipe(next, "s", {
     id: "f",
@@ -157,8 +159,23 @@ async function exercise({
   }
   await press("Fermer • Assistant expert avicole");
   await press("Assistant expert avicole");
+  await press("Comparer au projet • École 2025");
+  assert.match(read(), /Vitamines•1000FCFA/);
+  assert.match(read(), /Mortalitéobservée•4%/);
+  assert.match(read(), /Renseignezlepoidsviftotal/);
+  await press("Mesures et bilan • École 2025");
+  await fill("Poids vif total vendu (kg)", "192");
+  await press("Enregistrer les mesures");
+  await press("Fermer • Assistant expert avicole");
+  await press("Assistant expert avicole");
+  await press("Comparer au projet • École 2025");
   for (const { slot, first } of expected) {
     await press("Scénario " + slot);
+    const text=read();
+    assert.ok(text.includes("Recettesparkgvif(FCFA)•1500→"+({A:1650,B:1700,C:1600})[slot]));
+    assert.ok(text.includes("Chargesparvendu(FCFA)•2000→"));
+    assert.ok(text.includes("Margeparkgvif(FCFA)•500→"));
+    assert.ok(text.includes("ilfaudrait"+(slot==="C"?2880:3200)+"kg"));
     await press("Étape suivante");
     assert.equal(
       control("Field", "Pré J1–15 • g par poussin").value,

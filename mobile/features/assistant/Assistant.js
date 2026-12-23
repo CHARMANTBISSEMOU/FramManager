@@ -533,12 +533,12 @@ function Study({ scope }) {
       {!scope.bands.length && (
         <Note>Aucune bande avec les droits d’analyse requis.</Note>
       )}
-      <Comparisons scope={scope} q={q} />
+      <Comparisons scope={scope} q={q} slot={slot} />
       <Note>{references.economy}</Note>
     </>
   );
 }
-function History({ band: b, q }) {
+function History({ band: b }) {
   try {
     const r = actual(b);
     return (
@@ -550,11 +550,6 @@ function History({ band: b, q }) {
         aliment {n(r.kg)} kg (hypothèse de 50 kg/sac){"\n"}
         {n(r.sold)} vendus • {n(b.live)} restants • recettes {n(r.revenue)} FCFA
         • marge {n(r.margin)} FCFA{"\n"}
-        Écart de marge avec le scénario sélectionné{" "}
-        {n(
-          r.margin != null && q.margin != null ? r.margin - q.margin : null,
-        )}{" "}
-        FCFA
       </Text>
     );
   } catch {
@@ -1311,7 +1306,7 @@ function Payments({ form, change }) {
 }
 
 const measurements = require("./measures.cjs");
-function Comparisons({ scope, q }) {
+function Comparisons({ scope, q, slot }) {
   const [filter, search] = useState(""),
     [metric, choose] = useState("mortality");
   const values = scope.bands.map((x) => {
@@ -1362,6 +1357,7 @@ function Comparisons({ scope, q }) {
           b={b}
           scope={scope}
           q={q}
+          slot={slot}
           metric={metric}
           filter={filter}
         />
@@ -1369,12 +1365,13 @@ function Comparisons({ scope, q }) {
     </>
   );
 }
-function BandDetail({ b, scope, q, value, max, filter }) {
+function BandDetail({ b, scope, q, value, max, filter, slot }) {
   const [open, toggle] = useState(false);
   const { data, set, status, tell, ready, save, privacy } = useFile(
     JSON.stringify([scope.key, "measurements", b.id]),
     {},
   );
+  const [compare, show] = useState(false);
   const tags = data;
   if (
     !open &&
@@ -1390,18 +1387,33 @@ function BandDetail({ b, scope, q, value, max, filter }) {
     return null;
   let result,
     error,
+    comparison = [],
     points = [],
     lines = [];
   try {
     result = measurements.metrics(b, data);
     points = measurements.timeline(b, data);
     lines = measurements.balance(b, data, n);
+    if (compare && ready && !q.error)
+      comparison = require("./learning.cjs").compareBand(b, data, q, scope.vetCategories, n);
   } catch (e) {
     error = e.message;
   }
   return (
     <>
-      <History band={b} q={q} />
+      <History band={b} />
+      {b.archived && ready && (
+        <>
+          <Button label={(compare ? "Masquer la comparaison • " : "Comparer au projet • ") + b.name}
+            onPress={() => show(!compare)} />
+          {compare && <>
+            <Section>Du bilan au scénario {slot}</Section>
+            {error || q.error ? <Note>{error || q.error}</Note> :
+              comparison.map((line,i) => <Text key={i}>{line}</Text>)}
+            <Note>Simulation locale sans modification du devis. Le tiret indique une donnée indisponible.</Note>
+          </>}
+        </>
+      )}
       {value != null && (
         <View
           style={{ height: 8, backgroundColor: "#e0e9ee", borderRadius: 4 }}

@@ -35,6 +35,9 @@ function context(state, orgId, farmId, vet) {
     : [];
   return {
     bands,
+    vetCategories: !vet && bands.length && stock.canRead(state, orgId, farmId, "vet")
+      ? new Map((farm.inventory?.vet?.items ?? []).filter(x => x?.id && typeof x.category === "string").map(x => [x.id, x.category.trim()]))
+      : null,
     tariffs: (date) =>
       require("./finance.cjs").tariffs(state, orgId, farmId, date),
     inventory: vet ? stock.list(state, orgId, farmId, "vet") : null,
