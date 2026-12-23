@@ -83,7 +83,8 @@ function sizing(input) {
       row[k] = value(p[k], row.name + " • " + label, k === "pack");
     if (!row.pack || !row.grams)
       throw Error(row.name + " • masses strictement positives requises.");
-    row.stock = p.stock ? value(p.stock, "stock initial", true) : 0;
+    row.known = String(p.stock??"").trim()!=="";
+    row.stock = row.known ? value(p.stock, "stock initial", true) : 0;
     return row;
   });
   function estimate(count) {
@@ -111,6 +112,7 @@ function sizing(input) {
       food += expense;
       return {
         name: p.name,
+        openingKg:p.known?p.stock/1000:null,
         bags,
         paid,
         expense,

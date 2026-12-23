@@ -81,21 +81,26 @@ function cash(events, capital = 0) {
   for (const [day, amount] of events) {
     stamp(day);
     if (!Number.isSafeInteger(amount)) throw Error("Montant invalide");
-    days.set(day, (days.get(day) ?? 0) + amount);
+    const flow=days.get(day)??{incoming:0,outgoing:0};
+    if(amount>0)flow.incoming+=amount;
+    else flow.outgoing-=amount;
+    if(!Number.isSafeInteger(flow.incoming)||!Number.isSafeInteger(flow.outgoing))throw Error("Flux trop élevé");
+    days.set(day,flow);
   }
   let need = 0,
     balance = capital;
   const schedule = [...days.keys()].sort().map((day) => {
-    balance += days.get(day);
+    const {incoming,outgoing}=days.get(day);
+    balance += incoming-outgoing;
     if (!Number.isSafeInteger(balance)) throw Error("Solde trop élevé");
     need = Math.max(need, -balance);
-    return { day, balance };
+    return { day, balance,incoming,outgoing };
   });
   const minimum = schedule.reduce(
     (min, x) => (!min || x.balance < min.balance ? x : min),
     null,
   );
-  return { need, schedule, minimum };
+  return { need, schedule, minimum: minimum&&{day:minimum.day,balance:minimum.balance} };
 }
 const groups = [
   [

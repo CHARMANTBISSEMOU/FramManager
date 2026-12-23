@@ -20,7 +20,7 @@ function current(store, formula, date) {
     " du " +
     effectiveDate;
   // A price-only tariff is a valid quote reference, not a known composition.
-  if(!recipe && !inputs.length)return {name,date,code,effectiveDate,ingredients:[],legacy:true,priceOnly:true,compatible:false,stages:totals.map(x=>({...x,quantities:null}))};
+  if(!recipe && !inputs.length)return {name,date,code,effectiveDate,finishedBags:ops.stockAt(store,{formulaId:formula.id},date),ingredients:[],legacy:true,priceOnly:true,compatible:false,stages:totals.map(x=>({...x,quantities:null}))};
   if(!recipe)return null;
   const calculated = recipes.valueRecipe(
     recipe,
@@ -66,6 +66,7 @@ function select(row, end) {
       pack: "50",
       amount: x.amount == null ? "" : String(x.amount),
       grams: "",
+      ...(row.priceOnly && row.stages.length===1 && row.finishedBags!=null ? {stock:String(Math.round(row.finishedBags*50000)/1000)}:{}),
     })),
   };
 }
@@ -79,7 +80,9 @@ function procurement(recipe, detail) {
     }, 0);
     const grams = Math.ceil(kg * 1000 - 1e-7);
     const pack = Math.round(item.packKg * 1000);
-    const missing = Math.max(0, grams - Math.round((item.stock ?? 0) * pack));
+    const opening = item.stock == null ? null : Math.round(item.stock * pack);
+    if(opening!==null&&(!Number.isSafeInteger(opening)||opening<0))throw Error("Stock invalide • "+item.name);
+    const missing = Math.max(0, grams - (opening??0));
     const units = pack === 1000 ? missing / 1000 : Math.ceil(missing / pack);
     if (
       !Number.isSafeInteger(grams) ||
@@ -90,7 +93,9 @@ function procurement(recipe, detail) {
       throw Error("Vérifiez les unités et prix de " + item.name);
     const cost = Math.round(units * (item.amount ?? 0));
     if (!Number.isSafeInteger(cost)) throw Error("Coût trop élevé.");
-    return { ...item, kg: grams / 1000, units, cost };
+    const bought = Math.round(units * pack);
+    return { ...item, kg: grams / 1000, units, cost, openingKg: opening===null?null:opening/1000,
+      missingKg:missing/1000,boughtKg:bought/1000,leftKg:opening===null?null:(opening+bought-grams)/1000 };
   });
 }
 module.exports = { current, select, procurement };
@@ -109,9 +114,12 @@ function manual(form) {
     )
       throw Error("Complétez la phase " + p.name);
     const grams = Number(form.initial) * Number(p.grams);
+    const openingKg = recipe.priceOnly ? require("./engine.cjs").numeric(p.stock,"le stock de la phase") : null;
+    const bags=openingKg==null?null:Math.ceil(Math.max(0,grams-Math.round(openingKg*1000))/50000);
     return {
       name: p.name,
       kg: grams / 1000,
+      ...(recipe.priceOnly?{openingKg,bags,paid:bags==null?null:bags*recipe.stages[i].amount,left:bags==null?null:(Math.round(openingKg*1000)+bags*50000-grams)/1000}:{}),
       expense: Number(
         (BigInt(grams) * BigInt(recipe.stages[i].amount) + 25000n) / 50000n,
       ),

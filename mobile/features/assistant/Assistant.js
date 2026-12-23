@@ -205,6 +205,7 @@ function summary(q) {
         n(x.balance),
     ),
     ...purchaseLines(q.plan ?? q.blend),
+    ...(q.blend&&!q.blend.purchases?q.blend.detail.map(x=>x.name+" • "+x.kg+" kg consommés • "+(x.bags==null?"stock inconnu, achat non estimé":x.bags+" sacs à acheter pour "+n(x.paid)+" FCFA • reste "+x.left+" kg")):[]),
     ...(q.plan
       ? [
           q.plan.count +
@@ -221,7 +222,7 @@ function summary(q) {
           ...(q.plan.purchases ? [] : q.plan.detail).map(
             (x) =>
               x.name +
-              " • " +
+              (x.openingKg==null?" • stock inconnu, budget sans déduction • ":" • ") +
               x.bags +
               " sacs à acheter pour " +
               n(x.paid) +
@@ -274,7 +275,7 @@ function summary(q) {
         ]
       : []),
     ...(q.timeline?.schedule ?? []).map(
-      (x) => x.day + " • solde " + n(x.balance) + " FCFA",
+      (x) => x.day + " • solde " + n(x.balance) + " FCFA • entrées " + n(x.incoming)+" • sorties "+n(x.outgoing),
     ),
     q.missing.length
       ? "À compléter • " + q.missing.join(", ")
@@ -511,7 +512,7 @@ function Study({ scope }) {
                     ([key, label]) => label + " • " + (data[k][key] || "—"),
                   ),
                 ),
-                summary(evaluate(data[k])),
+                ...(evaluate(data[k]).plan?[evaluate(data[k]).initial+" poussins retenus"]:[]),
               ]}))}
         />
       )}
@@ -1034,7 +1035,7 @@ function planLines(plan) {
     ...(plan.charges ?? []).map((x) =>
       [x.name, x.qty + " × " + x.price + " FCFA"].join(" • "),
     ),
-    ...plan.phases.map(
+    ...(plan.recipe?[]:plan.phases).map(
       (x, i) =>
         (x.name || "Phase " + (i + 1)) +
         " • " +
@@ -1534,6 +1535,7 @@ function supplyText(x) {
 
 function purchaseLines(row) {
   if (!row?.purchases) return [];
+
   return [
     ...row.detail.map(
       (x) =>
@@ -1545,14 +1547,15 @@ function purchaseLines(row) {
         " • besoin " +
         x.kg +
         " kg • stock " +
-        (x.stock ?? "inconnu, non déduit") +
+        (x.openingKg==null?"inconnu, non déduit":x.openingKg+" kg") +
+        " • manque estimé " + x.missingKg + " kg" +
         " • achat " +
         x.units +
         " × " +
         x.packKg +
         " kg • " +
         n(x.cost) +
-        " FCFA",
+        " FCFA • reste " + (x.leftKg==null?"inconnu":x.leftKg+" kg"),
     ),
     "Achats ingrédients estimés • " +
       n(row.purchases.reduce((a, x) => a + x.cost, 0)) +
@@ -1636,7 +1639,10 @@ function FormulaPicker({ form, change, tariffs }) {
               ? "Incluez les achats dans les décaissements manuels."
               : ""}
           </Note>
+          {selected.recipe.priceOnly && <Note>Indiquez le stock disponible par âge en kg. Un stock global ne peut pas être déduit de plusieurs phases.</Note>}
           {selected.phases.map((p, i) => (
+            <React.Fragment key={i}>
+            {selected.recipe.priceOnly&&<Field label={p.name+" • stock initial (kg)"} value={p.stock??""} onChangeText={value=>apply({...selected,phases:selected.phases.map((x,j)=>j===i?{...x,stock:value}:x)})}/>}
             <Field
               key={i}
               label={p.name + " • g par poussin"}
@@ -1649,7 +1655,7 @@ function FormulaPicker({ form, change, tariffs }) {
                   ),
                 })
               }
-            />
+            /></React.Fragment>
           ))}
           <Button
             label="Retirer la formule"

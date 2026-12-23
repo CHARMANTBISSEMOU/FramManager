@@ -77,3 +77,20 @@ test("tarif de bande repris dans le Magasin : le devis calcule les sacs, sans in
  const q=quote({blend,start,initial:100});assert.equal(q.food,48000);assert.equal(q.sacks,6);assert.equal(q.blend.purchases,null);
  assert.deepEqual(tariffs({...state,session:"intrus"},"o","f",start),[]);
 });
+
+test("tarif seul • la consommation ne donne pas un achat sans inventaire",()=>{
+ const {document}=require("./pdf.cjs"),start="2026-01-01";
+ const row={name:"Finition",date:start,priceOnly:true,stages:[{name:"Fin",from:1,to:null,amount:8000}]};
+ const scenario=(finishedBags)=>{
+ const blend=select({...row,finishedBags});blend.phases[0].grams="3100";
+ const form={blend,start,initial:100},result=quote(form);
+ const html=document("Contrôle",[],{scenarios:[{slot:"A",form,result}]}).replace(/\s/g,"");
+ assert.ok(html.includes("6,2</td>"));
+ assert.equal(result.food,49600);
+ return html;
+ };
+ assert.match(scenario(null),/Achatnetnonestimé/);
+ assert.match(scenario(0),/7<\/td><tdclass="amount">56000FCFA/);
+ assert.match(scenario(2),/5<\/td><tdclass="amount">40000FCFA<\/td><tdclass="">40kg/);
+ assert.match(scenario(7),/0<\/td><tdclass="amount">0FCFA<\/td><tdclass="">40kg/);
+});
