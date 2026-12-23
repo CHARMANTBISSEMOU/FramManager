@@ -74,8 +74,8 @@ function moduleLinkServer({store,now=Date.now}){
    const row=await tx.get(requestPath(o,r));need(row);
    const org=await tx.get(orgPath(o)), m=await member(tx,o,uid);
    const from=row.senderUid===uid&&await sourceAllowed(tx,uid,row.kind,row.source);
-   const to=row.recipientUid===uid&&org?.ownerUid===uid&&active(m);
-   need(from||to);const {index,alertId,...safe}=row;return safe;
+   const to=row.recipientUid===uid&&org?.active===true&&org.ownerUid===uid&&active(m);
+   need(from||to);const {index,alertId,senderUid,recipientUid,resolvedBy,...safe}=row;return safe;
   });
  }
  async function decide(uid,o,r,status,key){
@@ -85,7 +85,7 @@ function moduleLinkServer({store,now=Date.now}){
    const path=requestPath(o,r), row=await tx.get(path);need(row);
    const org=await tx.get(orgPath(o));
    if(status==='cancelled')need(row.senderUid===uid&&await sourceAllowed(tx,uid,row.kind,row.source));
-   else need(row.recipientUid===uid&&org?.ownerUid===uid&&active(await member(tx,o,uid)));
+   else need(row.recipientUid===uid&&org?.active===true&&org.ownerUid===uid&&active(await member(tx,o,uid)));
    const prior=await tx.get(op),payload=JSON.stringify([o,r,status]);
    if(prior){need(prior.payload===payload,409);return prior.result;}
    need(row.status==='pending',409);

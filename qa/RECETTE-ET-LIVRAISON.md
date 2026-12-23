@@ -71,3 +71,26 @@ forcer une empreinte pour faire accepter un paquet incompatible.
    des personnes ni leurs données hors application.
 
 **Vérification de l’APK 1.0.4** : Firebase Test Lab Robo a exploré 34 écrans et réalisé 111 actions sur Pixel 5 Android 11 ; verdict 1 réussite, aucun échec. Cela ne prouve ni la conservation des données de l’ancien téléphone ni le rendu de toutes les modifications ultérieures.
+
+### Recette de reprise 1.0.6 — 23 décembre (sans données d'exploitation)
+- Vérifier l'OTA de test Android : runtime `bb7c1f27fe3771175f3590ff3d9b854ca0a2e734`,
+  ID servi `01a2a02b-8cf0-75f2-a3b0-bf6274bdf6a4`.
+  Le manifeste n'est pas une preuve d'installation sur un téléphone.
+- Le banc JSX simule le parcours de l'application, la sauvegarde de fichiers
+  exportés et l'import sur un appareil vide ainsi que l'exclusion de la
+  corbeille. Il ne simule pas la permission native d'accès aux fichiers.
+- Sur deux appareils/profils Android **isolés** : créer une bande fictive,
+  enregistrer un rapport et une vente, exporter JSON, importer dans le
+  profil vide, relancer et rapprocher les valeurs (quantités, dépenses, ventes,
+  prix par âge). Mettre une bande fictive en corbeille et vérifier son absence
+  des totaux d'évolution puis tester sa restauration.
+- La restauration cloud est un test différent : réaliser avec un compte
+  synthétique dans un projet isolé ; vérifier la révision et les fragments,
+  retrouver la bande sur le deuxième profil, puis vérifier refus d'une
+  autre identité et conflits de modifications.
+- Ne jamais effacer les données du compte réel, désinstaller l'APK actuel
+  ni activer une seconde étape d'authentification sur le compte de sauvegarde
+  avant d'avoir testé la reconnexion et la restauration d'un compte isolé.
+- Le service distant de liaison est séparé de l'OTA : tests d'authentification,
+  des transactions et des règles sur émulateur, puis habilitations, projection
+  métier, transport et notifications réels avant de le déclarer opérationnel.
