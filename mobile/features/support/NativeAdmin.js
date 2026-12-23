@@ -16,7 +16,7 @@ export const nativeAdminReady=process.env.EXPO_PUBLIC_FRAMMANAGER_NATIVE_ADMIN==
 function Secret({label,value,onChangeText,keyboardType,maxLength}){return <View style={ui.field}><Text style={ui.fieldLabel}>{label}</Text><TextInput accessibilityLabel={label} value={value} onChangeText={onChangeText} secureTextEntry autoCorrect={false} autoCapitalize="none" keyboardType={keyboardType} maxLength={maxLength} style={ui.input}/></View>;}
 export default function NativeAdmin({onClose}){
  const api=useRef(null);
- if(!api.current&&nativeAdminReady)api.current=createNativeAdmin({projectId,apiKey,aiOrigin:process.env.EXPO_PUBLIC_FRAMMANAGER_ADMIN_API_ORIGIN});
+ if(!api.current&&nativeAdminReady)api.current=createNativeAdmin({projectId,apiKey,aiOrigin:process.env.EXPO_PUBLIC_FRAM_ADMIN_LEGACY_API==='true'?process.env.EXPO_PUBLIC_FRAMMANAGER_ADMIN_API_ORIGIN:undefined,relayPublicKey:process.env.EXPO_PUBLIC_FRAM_ADMIN_RELAY_PUBLIC_KEY?.replace(/\\n/g,'\n')});
  const [phase,P]=useState('login'),[email,E]=useState(''),[password,W]=useState(''),[factors,F]=useState([]),[factor,I]=useState(''),[code,C]=useState('');
  const [rows,R]=useState([]),[id,T]=useState(''),[detail,D]=useState(null),[draft,V]=useState(''),[error,X]=useState(''),[busy,B]=useState(false);
  const [controlSection,CS]=useState(''),[controlData,CD]=useState(null),[controlPeriod,CP]=useState(null);
@@ -67,7 +67,7 @@ export default function NativeAdmin({onClose}){
  {caps.ai&&<Action mode="outline" label={aiOpen?'Revenir aux signalements':'Clés IA'} disabled={busy} onPress={()=>{if(!locked.current){AI(!aiOpen);CS('');CD(null);CP(null);O(false);RV(null);}}}/>}
  {Object.entries({directory:'Profils et entreprises',usage:'Rythme d’utilisation',bands:'Bandes'}).filter(([k])=>caps[k]).map(([k,label])=><Action key={k} mode="outline" label={controlSection===k?'Revenir aux signalements':label} disabled={busy} onPress={()=>{if(!locked.current){AI(false);CS(controlSection===k?'':k);CD(null);CP(null);O(false);RV(null);}}}/>)}
  {caps.reviews&&<Action mode="outline" label={reviewOpen?'Revenir aux signalements':'Paramètres et revue des incidents'} onPress={()=>{if(!locked.current){AI(false);O(!reviewOpen);CS('');CD(null);CP(null);RV(null);H('168');}}}/>}
- {aiOpen?<NativeAiKeys api={api.current} canWrite={caps.aiWrite} onLock={()=>{reset();X('Accès aux clés IA expiré ou retiré.');}}/>:controlSection?<NativeControl key={controlSection} section={controlSection} data={controlData} busy={busy} onLoad={p=>{CD(null);CP(p);}}/>:reviewOpen?<>{review&&<>
+ {aiOpen?<NativeAiKeys api={api.current} relay={caps.aiRelay} canWrite={caps.aiWrite} onLock={()=>{reset();X('Accès aux clés IA expiré ou retiré.');}}/>:controlSection?<NativeControl key={controlSection} section={controlSection} data={controlData} busy={busy} onLoad={p=>{CD(null);CP(p);}}/>:reviewOpen?<>{review&&<>
  <Text style={ui.tileTitle}>Fréquence : {review.intervalHours} heures{!review.configured?' (par défaut, non configurée)':''}</Text>
  {review.pending!=null&&<Text>Demande en attente du service de revue : {review.pending} h.</Text>}
  {caps.reviewWrite&&<><Field label="Nouvelle fréquence (1 à 168 heures)" value={hours} onChangeText={H} keyboardType="number-pad" maxLength={3}/>

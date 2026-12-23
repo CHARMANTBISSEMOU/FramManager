@@ -60,6 +60,39 @@ service cloud.firestore {
         || (id == 'usage' && nativeAdmin('control.usage'))
         || (id == 'bands' && nativeAdmin('control.bands'));
     }
+    // Relay sans serveur web : seul un administrateur MFA frais crée une
+    // enveloppe chiffrée. Aucun client ne lit la commande, ni n'écrit le reçu.
+    match /frammanagerAdminAiRelayProjection/{id} {
+      allow get: if id == 'current' && nativeAdmin('ai.keys');
+    }
+    match /frammanagerAdminAiRelay/{uid}/aiRelayRequests/{id} {
+      allow create: if uid == request.auth.uid && nativeAdmin('ai.keys') && nativeAdmin('ai.keys.write')
+        && supportId(id)
+        && request.resource.data.keys().hasOnly(['v','kid','wrapped','iv','tag','data','requestedAt'])
+        && request.resource.data.keys().hasAll(['v','kid','wrapped','iv','tag','data','requestedAt'])
+        && request.resource.data.v == 1
+        && request.resource.data.kid is string && request.resource.data.kid.matches('^[a-f0-9]{64}$')
+        && request.resource.data.wrapped is string && request.resource.data.wrapped.size() >= 344 && request.resource.data.wrapped.size() <= 684
+        && request.resource.data.iv is string && request.resource.data.iv.size() == 16
+        && request.resource.data.tag is string && request.resource.data.tag.size() == 24
+        && request.resource.data.data is string && request.resource.data.data.size() >= 4 && request.resource.data.data.size() <= 5464
+        && request.resource.data.wrapped.matches('^[A-Za-z0-9+/]+={0,2}$')
+        && request.resource.data.iv.matches('^[A-Za-z0-9+/]+$')
+        && request.resource.data.tag.matches('^[A-Za-z0-9+/]+={0,2}$')
+        && request.resource.data.data.matches('^[A-Za-z0-9+/]+={0,2}$')
+        && request.resource.data.requestedAt == request.time
+        && getAfter(/databases/$(database)/documents/frammanagerAdminAiRelay/$(uid)/receipts/$(id)).data.status == 'pending';
+    }
+    match /frammanagerAdminAiRelay/{uid}/receipts/{id} {
+      allow get: if uid == request.auth.uid && nativeAdmin('ai.keys');
+      allow list: if uid == request.auth.uid && nativeAdmin('ai.keys') && request.query.limit != null && request.query.limit <= 20;
+      allow create: if uid == request.auth.uid && nativeAdmin('ai.keys') && nativeAdmin('ai.keys.write') && supportId(id)
+        && request.resource.data.keys().hasOnly(['status','requestedAt'])
+        && request.resource.data.keys().hasAll(['status','requestedAt'])
+        && request.resource.data.status == 'pending' && request.resource.data.requestedAt == request.time
+        && getAfter(/databases/$(database)/documents/frammanagerAdminAiRelay/$(uid)/aiRelayRequests/$(id)).data.requestedAt == request.time;
+
+    }
     // Native review: projections never writable by clients; own preference request only.
     match /frammanagerNativeReviewProjection/{id} {
       allow get: if id in ['settings','latest','analysis'] && nativeAdmin('reviews');

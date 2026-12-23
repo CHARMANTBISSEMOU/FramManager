@@ -8,12 +8,14 @@ const col='frammanagerSupportTickets';
 const review=require('./native-review.cjs');
 const control=require('./native-control.cjs');
 const ai=require('./native-ai.cjs');
-function createNativeAdmin({projectId,apiKey,aiOrigin,fetchImpl=globalThis.fetch,now=Date.now}){
+function createNativeAdmin({projectId,apiKey,aiOrigin,relayPublicKey,relayRandom,fetchImpl=globalThis.fetch,now=Date.now}){
  if(!/^[a-z][a-z0-9-]{4,29}$/.test(projectId??'')||!/^[a-z0-9_-]+$/i.test(apiKey??''))throw Error('Administration non configurée.');
  const doc='projects/'+projectId+'/databases/(default)/documents';
- const root='https://firestore.googleapis.com/v1/'+doc,aiRoot=ai.safeOrigin(aiOrigin);
+ const root='https://firestore.googleapis.com/v1/'+doc,aiRoot=relayPublicKey?null:ai.safeOrigin(aiOrigin);
  let challenge=null,session=null,epoch=0;
  function close(){epoch++;challenge=null;session=null;}
+ let relay=null;
+ if(relayPublicKey){try{relay=require('./relay-native.cjs').createRelayClient({pem:relayPublicKey,projectId,random:relayRandom,call,session:()=>session&&session.expires>now()&&session.scopes.includes('ai.keys.write')?session:null});}catch{/* No fallback to insecure key submission. */}}
  async function req(url,body,token,missing=false){
   const ac=new AbortController(), timeout=setTimeout(()=>ac.abort(),15000);
   try{
@@ -47,7 +49,7 @@ function createNativeAdmin({projectId,apiKey,aiOrigin,fetchImpl=globalThis.fetch
   const caps=grant.fields?.capabilities?.arrayValue?.values??[];
   const scopes=caps.map(x=>x.stringValue);
   session={token:t.idToken,uid:user.localId,expires:now()+240000,scopes};
-  return {reviews:caps.some(x=>x.stringValue==='reviews'),reviewWrite:caps.some(x=>x.stringValue==='reviews.write'),directory:scopes.includes('control.directory'),usage:scopes.includes('control.usage'),bands:scopes.includes('control.bands'),ai:!!aiRoot&&scopes.includes('ai.keys'),aiWrite:!!aiRoot&&scopes.includes('ai.keys')&&scopes.includes('ai.keys.write')};
+  return {reviews:caps.some(x=>x.stringValue==='reviews'),reviewWrite:caps.some(x=>x.stringValue==='reviews.write'),directory:scopes.includes('control.directory'),usage:scopes.includes('control.usage'),bands:scopes.includes('control.bands'),ai:!!(relay||aiRoot)&&scopes.includes('ai.keys'),aiWrite:!!(relay||aiRoot)&&scopes.includes('ai.keys')&&scopes.includes('ai.keys.write'),aiRelay:!!relay};
  }
  async function call(path,body,missing=false){
   const s=session;
@@ -113,13 +115,27 @@ function createNativeAdmin({projectId,apiKey,aiOrigin,fetchImpl=globalThis.fetch
   }catch(e){if(e?.code==='auth'||session!==s||s.expires<=now())throw Object.assign(Error('Reconnectez-vous à l’administration.'),{code:'auth'});const messages={400:'Valeur non valide.',409:'Testez la clé et choisissez un modèle.',429:'Attendez avant de réessayer.',502:'Le fournisseur n’a pas confirmé la clé.'};throw Error(messages[e?.status]??'Gestion IA non confirmée. Actualisez avant de réessayer.');}
  }
  const aiId=id=>{if(!ai.ID.test(id??''))throw Error('Clé invalide.');return '/'+id;};
- async function aiList(){return ai.keys(await aiCall(''));}
- async function aiAdd(provider,label,apiKey){if(!ai.PROVIDERS.includes(provider)||!ai.labelOk(label)||!ai.secretOk(apiKey)||label.includes(apiKey))throw Error('Fournisseur, libellé ou clé invalide.');await aiCall('','POST',{provider,label,apiKey});}
- async function aiTest(id){return ai.models(await aiCall(aiId(id)+'/test','POST'));}
- async function aiModel(id,model){if(!ai.MODEL.test(model??''))throw Error('Modèle invalide.');await aiCall(aiId(id)+'/model','POST',{model});}
- async function aiActivate(id,active){if(typeof active!=='boolean')throw Error('État invalide.');await aiCall(aiId(id)+'/activation','POST',{active});}
- async function aiPurpose(id,purpose){if(!['incidents','avicole'].includes(purpose))throw Error('Service invalide.');await aiCall(aiId(id)+'/purpose','POST',{purpose});}
- async function aiRemove(id){await aiCall(aiId(id),'DELETE');}
- return {begin,finish,list,thread,reply,close,reviewState,changeInterval,controlState,aiList,aiAdd,aiTest,aiModel,aiActivate,aiPurpose,aiRemove};
+ async function aiList(){
+  if(!relay)return ai.keys(await aiCall(''));
+  const data=await call('/frammanagerAdminAiRelayProjection/current',null,true);
+  return data?ai.keys(review.decodeDoc(data.fields)):[];
+ }
+ async function aiReceipts(){
+  if(!relay)return [];
+  const s=session;if(!s||!s.scopes.includes('ai.keys'))throw Error('Accès non autorisé.');
+  const docs=await call('/frammanagerAdminAiRelay/'+s.uid+':runQuery',{structuredQuery:{from:[{collectionId:'receipts'}],orderBy:[{field:{fieldPath:'requestedAt'},direction:'DESCENDING'}],limit:20}});
+  return docs.map(d=>{const raw=review.decodeDoc(d.document?.fields),id=d.document?.name?.split('/').at(-1);
+   if(!ai.ID.test(id??'')||!['pending','en-cours','termine','echec','refuse'].includes(raw.status))return null;
+   const models=Array.isArray(raw.models)?raw.models.filter(m=>ai.MODEL.test(m)).slice(0,240):[];
+   return {id,status:raw.status,keyId:ai.ID.test(raw.keyId??'')?raw.keyId:null,models};
+  }).filter(Boolean);
+ }
+ async function aiAdd(provider,label,apiKey){if(!ai.PROVIDERS.includes(provider)||!ai.labelOk(label)||!ai.secretOk(apiKey)||label.includes(apiKey))throw Error('Fournisseur, libellé ou clé invalide.');if(relay)return relay.submit({operation:'add',params:{provider,label,apiKey}});await aiCall('','POST',{provider,label,apiKey});}
+ async function aiTest(id){if(relay){aiId(id);await relay.submit({operation:'test',params:{id}});return [];}return ai.models(await aiCall(aiId(id)+'/test','POST'));}
+ async function aiModel(id,model){if(!ai.MODEL.test(model??''))throw Error('Modèle invalide.');if(relay){aiId(id);return relay.submit({operation:'model',params:{id,model}});}await aiCall(aiId(id)+'/model','POST',{model});}
+ async function aiActivate(id,active){if(typeof active!=='boolean')throw Error('État invalide.');if(relay){aiId(id);return relay.submit({operation:'activation',params:{id,active}});}await aiCall(aiId(id)+'/activation','POST',{active});}
+ async function aiPurpose(id,purpose){if(!['incidents','avicole'].includes(purpose))throw Error('Service invalide.');if(relay){aiId(id);return relay.submit({operation:'purpose',params:{id,purpose}});}await aiCall(aiId(id)+'/purpose','POST',{purpose});}
+ async function aiRemove(id){if(relay){aiId(id);return relay.submit({operation:'delete',params:{id}});}await aiCall(aiId(id),'DELETE');}
+ return {begin,finish,list,thread,reply,close,reviewState,changeInterval,controlState,aiList,aiReceipts,aiAdd,aiTest,aiModel,aiActivate,aiPurpose,aiRemove};
 }
 module.exports={createNativeAdmin};

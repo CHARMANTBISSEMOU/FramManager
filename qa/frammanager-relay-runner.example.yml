@@ -1,0 +1,52 @@
+# EXAMPLE ONLY. Not installed in .github/workflows; never starts automatically.
+# Use only in a private, owner-controlled repository and with a confirmed hard
+# spending stop. Review and pin every executable revision before activation.
+name: FramManager - revue ponctuelle sans serveur web
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '19 */6 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: frammanager-free-review
+  cancel-in-progress: false
+jobs:
+  review:
+    if: vars.FRAM_FREE_COST_GUARD_CONFIRMED == 'yes' && vars.FRAM_FREE_RUNNER == 'on' && vars.FRAM_REVIEWED_COMMIT != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Official checkout v4.2.2 pinned to its verified commit.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ vars.FRAM_REVIEWED_COMMIT }}
+          persist-credentials: false
+      - name: Install dependencies (no credentials passed to npm)
+        run: npm ci --prefix admin-console --ignore-scripts --no-audit --no-fund
+      - name: Run only bounded relay and review
+        env:
+          FRAM_FREE_RUNNER: 'on'
+          FRAM_FREE_COST_GUARD_CONFIRMED: 'yes'
+          FRAM_ADMIN_FIREBASE_PROJECT_ID: ${{ vars.FRAM_TEST_FIREBASE_PROJECT_ID }}
+          FRAM_ADMIN_RELAY_APPROVED_PROJECT: ${{ vars.FRAM_TEST_FIREBASE_PROJECT_ID }}
+          FRAM_ADMIN_AI_KEYS: 'on'
+          FRAM_ADMIN_AI_VAULT_MODE: firestore-encrypted
+          FRAM_ADMIN_AI_RELAY: 'on'
+          FRAM_ADMIN_PERIODIC_REVIEW: 'on'
+          FRAM_ADMIN_RECEIVED_SYNC_SOURCE: 'on'
+          FRAM_ADMIN_AI_PERIODIC_REVIEW: 'off'
+          FRAM_ADMIN_AI_VAULT_MASTER_KEY: ${{ secrets.FRAM_VAULT_MASTER_KEY }}
+          FRAM_ADMIN_RELAY_PRIVATE_KEY: ${{ secrets.FRAM_RELAY_PRIVATE_KEY }}
+          FRAM_FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FRAM_TEST_FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          set -eu
+          umask 077
+          test -n "$FRAM_ADMIN_FIREBASE_PROJECT_ID"
+          test "$FRAM_ADMIN_FIREBASE_PROJECT_ID" = "$FRAM_ADMIN_RELAY_APPROVED_PROJECT"
+          file="$(mktemp)"
+          trap 'rm -f "$file"' EXIT
+          printf '%s' "$FRAM_FIREBASE_SERVICE_ACCOUNT" > "$file"
+          export GOOGLE_APPLICATION_CREDENTIALS="$file"
+          unset FRAM_FIREBASE_SERVICE_ACCOUNT
+          node admin-console/run-free-cycle.cjs

@@ -68,3 +68,31 @@ test('clé IA depuis la session MFA : origine HTTPS fixe, secret uniquement dans
  const safe=require('./native-ai.cjs').safeOrigin;
  for(const x of ['http://example.com','https://example.com/','https://name@admin.example.com','https://127.0.0.1'])assert.equal(safe(x),null);
 });
+test('mode Firebase chiffré : aucune requête API externe, commande et reçu pending atomiques',async()=>{
+ const {generateKeyPairSync,randomBytes}=require('node:crypto');
+ const pair=generateKeyPairSync('rsa',{modulusLength:2048,publicKeyEncoding:{type:'spki',format:'pem'},privateKeyEncoding:{type:'pkcs8',format:'pem'}});
+ const {createRelayDecryptor}=require('../../../admin-console/relay-crypto.cjs');
+ const decryptor=createRelayDecryptor({privatePem:pair.privateKey,projectId:'demo-frammanager'});
+ const calls=[],secret='fake-relay-key-789254';
+ const api=createNativeAdmin({projectId:'demo-frammanager',apiKey:'emulator-only',aiOrigin:'https://must-not-use.example.invalid',relayPublicKey:pair.publicKey,relayRandom:async n=>new Uint8Array(randomBytes(n)),now:()=>1000,fetchImpl:async(url,req)=>{
+  const body=req.body&&JSON.parse(req.body);calls.push({url,body,auth:req.headers.Authorization});
+  const str=stringValue=>({stringValue});
+  let out={};
+  if(url.includes('signInWithPassword'))out={mfaPendingCredential:'pending',mfaInfo:[{totpInfo:{},mfaEnrollmentId:'a'}]};
+  else if(url.includes('mfaSignIn:finalize'))out={idToken:'signed'};
+  else if(url.includes('accounts:lookup'))out={users:[{localId:'test',emailVerified:true}]};
+  else if(url.includes('frammanagerAdminGrants'))out={fields:{role:str('super-admin'),capabilities:{arrayValue:{values:['tickets','ai.keys','ai.keys.write'].map(str)}}}};
+  else if(url.includes('frammanagerAdminAiRelayProjection'))return {ok:false,status:404,json:async()=>({})};
+  else if(url.includes(':runQuery'))out=[];
+  return {ok:true,status:200,json:async()=>out};
+ }});
+ await api.begin('test@example.invalid','fake');assert.equal((await api.finish('a','123456')).aiRelay,true);
+ const rid=await api.aiAdd('gemini','Recette',secret);assert.match(rid,/^[a-f0-9]{32}$/);
+ const writes=calls.at(-1).body.writes;assert.equal(writes.length,2);assert.match(writes[0].update.name,/aiRelayRequests/);assert.match(writes[1].update.name,/receipts/);
+ const f=writes[0].update.fields,box=Object.fromEntries(Object.entries(f).map(([k,v])=>[k,k==='v'?Number(v.integerValue):v.stringValue]));
+ assert.equal(decryptor.open(box,'test',rid).params.apiKey,secret);
+ assert.equal(writes[1].update.fields.status.stringValue,'pending');assert(!JSON.stringify(writes).includes(secret));
+ assert.deepEqual(await api.aiList(),[]);assert.deepEqual(await api.aiReceipts(),[]);
+ assert(calls.every(x=>!x.url.includes('must-not-use')));
+ api.close();await assert.rejects(api.aiAdd('gemini','Recette',secret));
+});
