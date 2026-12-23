@@ -11,7 +11,7 @@ jobs:
     params:
       platform: android
       channel: preview
-      message: "Magasin : tarifs liés et coûts par âge et période"
+      message: "Pharmacie : dépenses cumulées et entreprise simplifiée"
     hooks:
       before_update:
         - run: |

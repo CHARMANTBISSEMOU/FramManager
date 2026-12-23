@@ -60,7 +60,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
  const Err=error?<Text accessibilityRole="alert" style={ui.error}>{error}</Text>:null;
  const Notice=notice?<Text style={ui.note} accessibilityLiveRegion="polite">{notice}</Text>:null;
  const openWithSession=target=>state.session?go(target):go({name:'login',resume:target});
- const protectedOrg=['company','company-edit','company-evolution','company-modules','company-invitations','farm-invitations','roles','role-edit','member-role','create-farm','join-farm','requests','farm','farm-access','farm-settings','create-band','archives','band-trash','band-delete','band'];
+ const protectedOrg=['company','company-settings','company-activities','company-farms','company-edit','company-evolution','company-modules','company-invitations','farm-invitations','roles','role-edit','member-role','create-farm','join-farm','requests','farm','farm-access','farm-settings','create-band','archives','band-trash','band-delete','band'];
  if(protectedOrg.includes(name)&&!member)return <Intro title="Espace indisponible" caption="Ce compte n’a pas accès à cette entreprise."/>;
  if(['farm','farm-access','farm-settings','create-band','archives','band-trash','band-delete','band'].includes(name)&&!farmOK)return <Intro title="Ferme indisponible" caption="Ce compte n’a pas accès à cette ferme."/>;
  if(['band','band-delete'].includes(name)&&!bandOK)return <Intro title="Bande indisponible" caption="Ce compte n’a pas accès à cette bande."/>;
@@ -183,19 +183,36 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
     <Action label="Annuler" mode="outline" onPress={back}/>
    </>;
  }
+ if(name==='company-settings'){
+   const owner=o.owner===state.session;
+   return <><Intro title="Paramètres de l’entreprise" kicker={o.name}/>
+    <Section>Profil</Section>
+    <Tile title={o.name} detail={owner?'Votre entreprise':'Nom de l’entreprise'}>{o.photo&&avatar(o.photo)}</Tile>
+    {owner&&<><Action compact mode="outline" label="Modifier l’entreprise" onPress={()=>orgTarget('company-edit')}/>
+     <View style={ui.row}><Action compact mode="outline" label={o.photo?'Changer la photo de profil':'Ajouter une photo de profil'} onPress={companyPhoto}/>{o.photo&&<Action compact mode="quiet" label="Retirer la photo" onPress={()=>run(s=>m.updateCompanyPhoto(s,orgId,null))}/>}</View></>}
+    {allowed('company.invite')&&<><Section>Équipe et accès</Section><Tile title="Invitations" detail="Codes, membres et rôles selon vos droits" onPress={()=>orgTarget('company-invitations')}/></>}
+    {stock.isOwner(o,state.session)&&<><Section>Modules et liaisons</Section>
+     <Tile title="Modules" detail="Activer le Magasin ou la Pharmacie" onPress={()=>orgTarget('company-modules')}/>
+     {owner&&<Tile title="Demandes de liaison" detail="Magasins et pharmacies" onPress={()=>go({name:'module-links'})}/>}
+    </>}{Err}
+   </>;
+ }
+ if(name==='company-activities')return <><Intro title="Suivi et échanges" kicker={o.name}/>
+   {allowed('company.evolution')&&<Tile title="Évolution" detail="Bandes, bénéfices et droits d’accès" onPress={()=>orgTarget('company-evolution')}/>}
+   <Tile title="Chat de l’entreprise" detail="Messages et documents" onPress={()=>orgTarget('company-chat')}/>
+ </>;
+ if(name==='company-farms')return <><Intro title="Gérer les fermes" kicker={o.name}/>
+   {allowed('farm.create')&&<Action label={o.farms.length?'＋ Créer une ferme':'Créer ma première ferme'} onPress={()=>orgTarget('create-farm')}/>}
+   <Action label="Rejoindre une ferme" mode="outline" onPress={()=>orgTarget('join-farm')}/>
+ </>;
  if(name==='company'){
    const farms=o.farms.filter(x=>m.canFarm(o,state.session,x));
-   return <><Intro title={o.name} kicker="Entreprise"/>{o.photo&&avatar(o.photo)}
-    {o.owner===state.session&&member&&<Action compact mode="outline" label="Modifier l’entreprise" onPress={()=>orgTarget('company-edit')}/>}
-    {o.owner===state.session&&<View style={ui.row}><Action compact mode="outline" label={o.photo?'Changer la photo de profil':'Ajouter une photo de profil'} onPress={companyPhoto}/>{o.photo&&<Action compact mode="quiet" label="Retirer la photo" onPress={()=>run(s=>m.updateCompanyPhoto(s,orgId,null))}/>}</View>}{Err}
-    {allowed('company.invite')&&<Tile title="Invitations" detail="Codes d’invitation par rôle" onPress={()=>orgTarget('company-invitations')}/>}
-    <Tile title="Chat de l’entreprise" detail="Messages et documents" onPress={()=>orgTarget('company-chat')}/>
-    {allowed('company.evolution')&&<Tile title="Évolution" detail="Bandes, bénéfices et droits d’accès" tint onPress={()=>orgTarget('company-evolution')}/>}
-    {stock.isOwner(o,state.session)&&<Tile title="Modules" detail="Activer le Magasin ou la Pharmacie" onPress={()=>orgTarget('company-modules')}/>}
-    {o.owner===state.session&&<Tile title="Demandes de liaison" detail="Magasins et pharmacies" onPress={()=>go({name:'module-links'})}/>}
+   return <><View style={[ui.row,{alignItems:'flex-start'}]}><View style={{flex:1,minWidth:0}}><Intro title={o.name} kicker="Entreprise"/></View>{o.photo&&avatar(o.photo)}</View>
     <Section>Fermes accessibles</Section>
     {farms.length?farms.map(x=>{const n=m.activeBands(x).filter(y=>m.canBand(o,state.session,x,y)).length;return <Tile key={x.id} title={x.name} detail={n+' bande'+(n===1?'':'s')+' en cours'} onPress={()=>orgTarget('farm',{farmId:x.id})}/>;}):<Text style={ui.muted}>Aucune ferme accessible.</Text>}
-    <View style={ui.cluster}>{allowed('farm.create')&&<Action label={o.farms.length?'＋ Créer une ferme':'Créer ma première ferme'} onPress={()=>orgTarget('create-farm')}/>}<Action label="Rejoindre une ferme" mode="outline" onPress={()=>orgTarget('join-farm')}/></View>
+    {!o.farms.length&&allowed('farm.create')&&<Action label="Créer ma première ferme" onPress={()=>orgTarget('create-farm')}/>}
+    <Tile title="Gérer les fermes" detail={allowed('farm.create')?'Créer ou rejoindre une ferme':'Rejoindre une ferme'} onPress={()=>orgTarget('company-farms')}/>
+    <Tile title="Suivi et échanges" detail={allowed('company.evolution')?'Évolution et chat de l’entreprise':'Chat de l’entreprise'} onPress={()=>orgTarget('company-activities')}/>
    </>;
  }
  if(name==='company-modules'){

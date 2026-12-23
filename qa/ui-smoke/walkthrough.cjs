@@ -72,13 +72,16 @@ async function follow(label,target){await tap(label);has(target); await back();}
  await tap('＋ Créer une entreprise');has('Créer mon espace local');await input('Votre nom','Essai sur simulateur');await tap('Créer et continuer');has('Créer une entreprise');
  await input('Nom de l’entreprise','Entreprise essai');await tap('Créer l’entreprise');has('Entreprise essai');
  const companyId=JSON.parse(raw).organisations[0].id;
+ assert(!choose('Modifier l’entreprise'));assert(!choose('Modules'));assert(!choose('Invitations'));assert(!choose('Évolution'));
+ await tap('Paramètres de l’entreprise');has('Paramètres de l’entreprise');assert(!choose('Paramètres de l’entreprise'));
  await tap('Modifier l’entreprise');has('Modifier l’entreprise');
  await input('Nom de l’entreprise','Entreprise renommée');await tap('Enregistrer le nom');has('Entreprise renommée');
  assert.equal(JSON.parse(raw).organisations[0].id,companyId);
- await tap('Accueil');has('Entreprise renommée');await tap('Entreprise renommée');
- await tap('Modifier l’entreprise');await input('Nom de l’entreprise','Entreprise essai');await tap('Enregistrer le nom');has('Entreprise essai');
+ await back();await tap('Accueil');has('Entreprise renommée');await tap('Entreprise renommée');
+ await tap('Paramètres de l’entreprise');await tap('Modifier l’entreprise');await input('Nom de l’entreprise','Entreprise essai');await tap('Enregistrer le nom');has('Entreprise essai');
 
- await follow('Invitations','Codes');await follow('Évolution','Bandes en cours');await follow('Modules','Suivre le stock');
+ await follow('Invitations','Codes');await follow('Modules','Suivre le stock');await back();
+ await tap('Suivi et échanges');await follow('Évolution','Bandes en cours');await follow('Chat de l’entreprise','Chat');await back();
  await tap('Créer ma première ferme');await input('Nom de la ferme','Ferme essai');await tap('Créer la ferme');has('Ferme essai');
  await follow('Archives','Aucune bande archivée');await follow('Accès à la ferme','Propriétaire');await follow('Paramètres de la ferme','Types d’aliment');
  await tap('＋ Nouvelle bande');await input('Nom de la bande','Bande essai');await input('Nombre de sujets reçus','100');await tap('Créer la bande');has('Bande essai');has('100 sujets');
@@ -111,7 +114,7 @@ async function follow(label,target){await tap(label);has(target); await back();}
  assert.equal(store.reference(repriced,repriced.organisations[0].farms[0].bands[0],ym)?.price,8000);
  await back();has('Choisissez la recette à tarifer');await back(); await follow('Historique des tarifs','Historique');await follow('Renseigner le prix d’un aliment acheté','Prix');
  await act(async()=>root.unmount()); await render(); has('Entreprise essai'); assert.equal(JSON.parse(raw).organisations[0].farms[0].bands[0].name,'Bande essai');
- await tap('Entreprise essai');await tap('Modules');await toggle('Pharmacie',true);
+ await tap('Entreprise essai');await tap('Paramètres de l’entreprise');await tap('Modules');await toggle('Pharmacie',true);
  await tap('Pharmacie');assert(choose('Nouvel achat'));assert(choose('Faire un inventaire'));assert(choose('Prévisions de stock'));
  await tap('Nouvel achat');await tap('Nouveau produit');await input('Nom du produit','Produit essai');await tap('Créer et saisir l’achat');
  await input('Quantité achetée','500');await input('Prix total (FCFA)','5000');await tap('Enregistrer l’achat');
@@ -160,7 +163,17 @@ async function follow(label,target){await tap(label);has(target); await back();}
  assert.equal(vetData().movements.filter(x=>x.itemId===liquid.id&&x.corrects).at(-1).receipt.amountTotal,8750);
  assert.equal(currentReport().products[0].price,3);
 
-
+ // Two report days containing the same catalogue product give one cumulative expense.
+ const stateForVet=JSON.parse(raw),bandForVet=stateForVet.organisations[0].farms[0].bands[0];
+ const [firstDate,firstReport]=Object.entries(bandForVet.reports)[0];
+ const nextDate=require(dir+'/features/reports/model.cjs').addDays(firstDate,1);
+ bandForVet.reports[nextDate]={...firstReport,date:nextDate,sacks:null,heating:null,products:[{...firstReport.products[0],quantity:50,price:4,priceBasis:undefined}]};
+ await act(async()=>root.unmount());raw=JSON.stringify(stateForVet);await render();
+ await tap('Entreprise essai');await tap('Ferme essai');await tap('Bande essai');await tap('Dépenses');await tap('Produits vétérinaires');
+ has('Coût cumulé par produit');
+ assert.equal(root.root.findAllByType('Text').filter(x=>text(x)==='Produit liquide').length,1);
+ has('500 FCFA');
+ assert(!root.root.findAllByType('Text').some(x=>text(x).includes('Rapport d’origine')));
  await act(async()=>root.unmount());
  console.log('Parcours réel JSX simulé: Accueil, Paramètres, Retour de 44dp, persistance, Entreprise, Ferme, Bande, Rapports, Ventes, Dépenses, Résultat, annulation de l’archivage, achat et application du tarif Magasin, Pharmacie (achat, inventaire, prévision et partage PDF simulé).');
 })().catch(e=>{console.error(e);process.exitCode=1;});
