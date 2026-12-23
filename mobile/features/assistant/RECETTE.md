@@ -79,3 +79,26 @@ Chaque PDF porte désormais le nom de la bande (ou de la ferme pour un devis gé
 - 306 tests de code hors émulateurs, 230 tests mobiles dans la combinaison avec f6b5a49, parcours téléphone et tablette réussis.
 - Export Expo Android/Hermes de la combinaison avec les corrections de reprise : 884 modules, bytecode 3 171 680 octets (SHA256 85bf9fb5cc1157c082480b8077fd4417fee7dc417c5fe24f1440d7de75b39e89), six fichiers audio. Aucune publication ni installation physique.
 - Firestore local : huit réservations concurrentes pour trois autorisées, persistance, jour suivant et refus de lire/modifier/supprimer le compteur et les autorisations depuis un client anonyme, ordinaire ou administrateur simulé. La production et le fournisseur IA réel restent désactivés.
+
+## Contrôle complémentaire du devis A/B/C sur 4dad640
+
+Depuis la racine avec Node 24, Python Playwright, Chromium système Linux et Poppler installés, exécuter uniquement avec les fixtures du dépôt.
+
+```bash
+npm ci --prefix qa/ui-smoke --ignore-scripts
+FRAM_QA_HTML=/tmp/devis.html NODE_PATH="$PWD/qa/ui-smoke/node_modules" node mobile/features/assistant/screens.smoke.cjs
+python3 qa/ui-smoke/check-study-pdf.py /tmp/devis.html /tmp/devis.pdf
+pdftoppm -scale-to 1100 -png /tmp/devis.pdf /tmp/devis
+```
+
+Parcours JSX depuis Ferme, enregistrement, réouverture, choix A/B/C, question hors ligne avec référence FAO, partage simulé puis contrôle de la catégorie Vitamines dans Pharmacie. Le budget prévention est saisi séparément et ne déclenche aucune administration. Chaque projet alternatif repart des mêmes 120 kg de maïs et 40 kg de son. Le calcul suppose un achat groupé avant démarrage, sans réservation. Les tarifs fictifs passent de 15 000 à 14 500 FCFA par équivalent de 50 kg à J16.
+
+| Projet | Sujets | Consommé FCFA | Achats FCFA | Son restant kg | Marge FCFA | Solde final FCFA |
+|---|---:|---:|---:|---:|---:|---:|
+| A | 1 000 | 963 000 | 922 000 | 20 | 1 047 000 | 3 383 000 |
+| B | 1 000 | 1 022 000 | 976 000 | 0 | 1 015 000 | 3 356 000 |
+| C | 900 | 840 600 | 797 600 | 12 | 899 200 | 3 237 200 |
+
+Le script recalcule les résultats indépendamment et contrôle le texte du PDF Chromium, dont les deux versements de B. Six pages A4 relues. Le test formula.test.cjs traite séparément 310 kg sans composition, soit 6,2 équivalents et 7, 5 ou 0 sacs à acheter avec 0, 2 ou 7 sacs en stock. Sans inventaire, l’achat net reste inconnu.
+
+Contrôles réussis sur la branche dédiée (213 tests mobiles, 81 serveur, parcours JSX), puis via integration-current.sh sur copie locale avec f6b5a49 (231 tests mobiles, parcours JSX, export Expo Android Hermes hors ligne). Aucun test sur appareil physique, impression native ou fournisseur distant. La validation vétérinaire reste nécessaire.
