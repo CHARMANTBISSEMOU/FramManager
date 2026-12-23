@@ -59,25 +59,35 @@ function Thread({
   const [question, type] = useState(""),
     [pending, busy] = useState(false),
     [info, notice] = useState(""),
-    [retry, again] = useState("");
+    [retry, again] = useState(null);
   const ref = useRef(null);
   const { data, save, ready, status, privacy } = useFile(file, {
     messages: [],
   });
   const history = data.messages;
+  const last=history.slice().reverse().find((m)=>m.slot===slot);
+  const retryTarget=retry??(last?.remoteFailed===true?{at:last.at,question:last.question,slot}:null);
   const context = { band, slot, scenarios, history };
-  useEffect(() => () => ref.current?.abort(), []);
+  useEffect(() => {
+    again(null);
+    return () => ref.current?.abort();
+  }, [slot]);
   const available = remoteClient || (endpoint && cloudServices?.auth);
-  async function send(online = false, text = question) {
+  async function send(online = false, text = question, replacement = null) {
     const clean = text.trim();
-    if (!clean || !ready || pending) return;
+    if (!clean || !ready || ref.current || pending) return;
+    // A retry upgrades the saved local reply, not a second question.
+    const replaceAt=replacement&&replacement.slot===slot
+      ? history.findIndex((m)=>m.at===replacement.at&&m.slot===slot&&m.question===clean&&m.mode==="Recherche documentaire locale")
+      : -1;
+    if(replacement&&replaceAt<0){again(null);notice("Ce message n’est plus disponible. Saisissez une nouvelle question.");return;}
+    const prior=replaceAt<0?history:history.slice(0,replaceAt);
     const controller = new AbortController();
     ref.current = controller;
     busy(true);
     notice("");
-    again("");
     try {
-      let remote;
+      let remote, remoteFailed=false, turn;
       if (online) {
         try {
           const [, , org, farm] = JSON.parse(scope.key);
@@ -88,20 +98,29 @@ function Thread({
             org,
             farm,
             band: band?.id,
-            history: history.filter((m) => m.slot === slot),
+            history: prior.filter((m) => m.slot === slot),
             signal: controller.signal,
           });
+          if(controller.signal.aborted)return;
+          turn=respond({ ...context,history:prior,question:clean,remote });
         } catch {
           if (controller.signal.aborted) return;
+          remoteFailed=true;
           notice(
             "Service indisponible ou justification insuffisante. Recherche locale conservée.",
           );
-          again(clean);
         }
       }
       if (controller.signal.aborted) return;
-      const turn = respond({ ...context, question: clean, remote });
-      if (await save({ messages: [...history, turn] })) type("");
+      // Keep the original local answer if the same retry fails again.
+      if(remoteFailed&&replacement)return;
+      turn=turn??respond({...context,history:prior,question:clean});
+      if(remoteFailed)turn={...turn,remoteFailed:true};
+      const next=replaceAt<0?[...history,turn]:history.map((m,i)=>i===replaceAt?turn:m);
+      if (await save({ messages: next })) {
+        if(!replacement)type((old)=>old.trim()===clean?"":old);
+        again(remoteFailed?{question:clean,at:turn.at,slot}:null);
+      } else notice("Enregistrement non confirmé. Votre question est conservée.");
     } catch {
       notice("Réponse non vérifiable. Reformulez votre question.");
     } finally {
@@ -185,10 +204,11 @@ function Thread({
             disabled={pending || !ready || !question.trim()}
             onPress={() => send(true)}
           />
-          {!!retry && (
+          {!!retryTarget && (
             <Button
               label="Réessayer avec le service"
-              onPress={() => send(true, retry)}
+              disabled={pending || !ready}
+              onPress={() => send(true, retryTarget.question, retryTarget)}
             />
           )}
         </>

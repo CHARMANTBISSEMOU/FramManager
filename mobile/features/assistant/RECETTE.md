@@ -73,3 +73,9 @@ Recette locale sur la branche mobile-v2 au commit `f6b5a49` (OTA du Magasin 00 h
 
 ### Export nommé (23 décembre, contrôle nocturne)
 Chaque PDF porte désormais le nom de la bande (ou de la ferme pour un devis général), le type du document et le mois/année. Les séparateurs de chemin, contrôles invisibles et longueurs de nom sont traités. Un dossier cache distinct évite les collisions de génération, le bouton est bloqué pendant le traitement, et les droits de partage sont revérifiés après l'impression et après la copie. Les tests unitaires couvrent la révocation pendant les deux opérations ; le parcours Ferme/Pharmacie contrôle le nom du fichier réellement remis au partage simulé. Pas de partage réel ni de données de production.
+
+### Contrôle nocturne 03 h 14
+- Le dialogue conserve une réponse documentaire locale en cas de panne. Réessayer améliore cette réponse sur place, sans dupliquer le message ni écraser un autre brouillon. Le bouton de reprise revient après fermeture et réouverture du dossier. Deux échecs successifs et une reprise réussie sont vérifiés avec le parcours réel JSX et le service HTTP simulé.
+- 306 tests de code hors émulateurs, 230 tests mobiles dans la combinaison avec f6b5a49, parcours téléphone et tablette réussis.
+- Export Expo Android/Hermes de la combinaison avec les corrections de reprise : 884 modules, bytecode 3 171 680 octets (SHA256 85bf9fb5cc1157c082480b8077fd4417fee7dc417c5fe24f1440d7de75b39e89), six fichiers audio. Aucune publication ni installation physique.
+- Firestore local : huit réservations concurrentes pour trois autorisées, persistance, jour suivant et refus de lire/modifier/supprimer le compteur et les autorisations depuis un client anonyme, ordinaire ou administrateur simulé. La production et le fournisseur IA réel restent désactivés.
