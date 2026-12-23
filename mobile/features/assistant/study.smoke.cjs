@@ -48,6 +48,11 @@ function seed(state) {
       quantity,
     });
   }
+  // A damaged historical record must never close the study or hide valid choices.
+  next={...next,feedStores:next.feedStores.map(store=>store.id!=="s"?store:{
+    ...store,formulas:[...store.formulas,{id:"legacy-incomplete",name:"Ancien tarif incomplet",versions:[],priceStages:[]}],
+    tariffs:[...store.tariffs,{id:"legacy-bad",code:2,formulaId:"legacy-incomplete",formulaName:"Ancien tarif incomplet",effectiveDate:start,totals:[]}]
+  })};
   return require("../inventory/model.cjs").createVetProduct(next, "o", "f", {
     id: "veta",
     category: "Vitamines",
@@ -105,6 +110,7 @@ async function exercise({
     await fill("Quantité prévue", "1");
     await fill("Prix unitaire (FCFA)", "10000");
     await press("Étape suivante");
+    assert.match(read(),/Ancientarifincomplet.*Tarifhistoriquenonexploitable/);
     await press("Magasin école • Essai chair • tarif 1 du " + start);
     await fill("Pré J1–15 • g par poussin", String(first));
     await fill("Fin J16–fin • g par poussin", String(last));

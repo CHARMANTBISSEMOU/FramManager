@@ -53,6 +53,7 @@ function tariffs(state, orgId, farmId, date) {
   }
   for (const store of feed.mine(state))
     for (const formula of store.formulas) {
+      try {
       if (formula.recipe || formula.priceStages || (store.tariffs??[]).some(t=>t.formulaId===formula.id)) {
         const row = require("./formula.cjs").current(store, formula, date);
         if (row) rows.push(row);
@@ -72,6 +73,9 @@ function tariffs(state, orgId, farmId, date) {
           amount: price.amount,
           missing: price.missing,
         });
+      } catch {
+        rows.push({name:store.name+" • "+formula.name,unavailable:"Tarif historique non exploitable. Vérifiez la formule dans le Magasin ou utilisez une estimation manuelle."});
+      }
     }
   return rows;
 }

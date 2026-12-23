@@ -10,6 +10,11 @@ function current(store, formula, date) {
     )[0];
   if (!tariff) return null;
   const { inputs, totals, code, effectiveDate } = tariff;
+  if(!Array.isArray(totals)||!totals.length||!Array.isArray(inputs)||
+    totals.some(t=>!t||typeof t.name!=="string"||!Number.isSafeInteger(t.from)||t.from<1||
+      (t.to!=null&&(!Number.isSafeInteger(t.to)||t.to<t.from))||
+      (t.amount!=null&&(!Number.isSafeInteger(t.amount)||t.amount<0))))
+    throw Error("Tarif historique incomplet ou incohérent.");
   const recipe = tariff.recipe ?? formula.recipe;
   const name =
     store.name +
@@ -21,7 +26,7 @@ function current(store, formula, date) {
     effectiveDate;
   // A price-only tariff is a valid quote reference, not a known composition.
   if(!recipe && !inputs.length)return {name,date,code,effectiveDate,finishedBags:ops.stockAt(store,{formulaId:formula.id},date),ingredients:[],legacy:true,priceOnly:true,compatible:false,stages:totals.map(x=>({...x,quantities:null}))};
-  if(!recipe)return null;
+  if(!recipe)throw Error("Composition historique non disponible.");
   const calculated = recipes.valueRecipe(
     recipe,
     Object.fromEntries(inputs.map((x) => [x.id, x.amount])),

@@ -281,7 +281,7 @@ function summary(q) {
     ),
     q.missing.length
       ? "À compléter • " + q.missing.join(", ")
-      : "Hypothèses complètes, à confirmer.",
+      : "Calcul financier complet ; hypothèses techniques à confirmer.",
   ].join("\n");
 }
 const planGroups = [
@@ -1135,7 +1135,7 @@ function Sizing({ project, plan, update, step, tariffs, start, end }) {
             <React.Fragment key={i}>
               <Section>Phase {i + 1}</Section>
               {tariffs
-                .filter((t) => !t.stages)
+                .filter((t) => !t.stages && !t.unavailable)
                 .map((t, j) =>
                   t.amount == null ? (
                     <Note key={j}>
@@ -1607,6 +1607,7 @@ function FormulaPicker({ form, change, tariffs }) {
           Indiquez le début du cycle pour consulter les tarifs applicables.
         </Note>
       )}
+      {tariffs.filter(t=>t.unavailable).map((t,i)=><Note key={"invalid-"+i}>{t.name} • {t.unavailable}</Note>)}
       {tariffs
         .filter((t) => t.stages)
         .map((t, i) => (

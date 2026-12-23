@@ -94,3 +94,22 @@ test("tarif seul • la consommation ne donne pas un achat sans inventaire",()=>
  assert.match(scenario(2),/5<\/td><tdclass="amount">40000FCFA<\/td><tdclass="">40kg/);
  assert.match(scenario(7),/0<\/td><tdclass="amount">0FCFA<\/td><tdclass="">40kg/);
 });
+
+test("un ancien tarif incomplet n'empêche ni un autre tarif valide ni le devis manuel",()=>{
+ const start="2026-01-01";
+ const store={id:"s",owner:"s",name:"Magasin",formulas:[
+  {id:"bad",name:"Ancienne formule",versions:[],priceStages:[]},
+  {id:"good",name:"Tarif valide",versions:[],priceStages:[]}
+ ],tariffs:[
+  {formulaId:"bad",code:2,formulaName:"Ancienne formule",effectiveDate:start,totals:[{id:"j",name:"Tous âges",from:1,to:null,amount:8000}]},
+  {formulaId:"good",code:3,formulaName:"Tarif valide",effectiveDate:start,inputs:[],totals:[{id:"j",name:"Tous âges",from:1,to:null,amount:9000}]}
+ ]};
+ const state={session:"s",organisations:[],feedStores:[store]},before=JSON.stringify(state);
+ const rows=tariffs(state,"o","f",start);
+ assert.equal(rows.length,2);assert.match(rows[0].unavailable,/non exploitable/);
+ assert.equal(rows[1].priceOnly,true);
+ const choice=select(rows[1]);choice.phases[0].grams="3000";
+ assert.equal(quote({start,initial:100,blend:choice}).food,54000);
+ assert.equal(quote({start,initial:100,feed:300,rate:180}).food,54000);
+ assert.equal(JSON.stringify(state),before);
+});
