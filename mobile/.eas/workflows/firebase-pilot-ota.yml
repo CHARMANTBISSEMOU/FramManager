@@ -11,7 +11,7 @@ jobs:
     params:
       platform: android
       channel: preview
-      message: "Pharmacie : dépenses cumulées et entreprise simplifiée"
+      message: "Ferme : accueil simplifié et paramètres à droite"
     hooks:
       before_update:
         - run: |

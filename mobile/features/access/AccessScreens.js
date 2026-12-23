@@ -60,9 +60,9 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
  const Err=error?<Text accessibilityRole="alert" style={ui.error}>{error}</Text>:null;
  const Notice=notice?<Text style={ui.note} accessibilityLiveRegion="polite">{notice}</Text>:null;
  const openWithSession=target=>state.session?go(target):go({name:'login',resume:target});
- const protectedOrg=['company','company-settings','company-activities','company-farms','company-edit','company-evolution','company-modules','company-invitations','farm-invitations','roles','role-edit','member-role','create-farm','join-farm','requests','farm','farm-access','farm-settings','create-band','archives','band-trash','band-delete','band'];
+ const protectedOrg=['company','company-settings','company-activities','company-farms','company-edit','company-evolution','company-modules','company-invitations','farm-invitations','roles','role-edit','member-role','create-farm','join-farm','requests','farm','farm-settings-menu','farm-history','farm-modules','farm-access','farm-settings','create-band','archives','band-trash','band-delete','band'];
  if(protectedOrg.includes(name)&&!member)return <Intro title="Espace indisponible" caption="Ce compte n’a pas accès à cette entreprise."/>;
- if(['farm','farm-access','farm-settings','create-band','archives','band-trash','band-delete','band'].includes(name)&&!farmOK)return <Intro title="Ferme indisponible" caption="Ce compte n’a pas accès à cette ferme."/>;
+ if(['farm','farm-settings-menu','farm-history','farm-modules','farm-access','farm-settings','create-band','archives','band-trash','band-delete','band'].includes(name)&&!farmOK)return <Intro title="Ferme indisponible" caption="Ce compte n’a pas accès à cette ferme."/>;
  if(['band','band-delete'].includes(name)&&!bandOK)return <Intro title="Bande indisponible" caption="Ce compte n’a pas accès à cette bande."/>;
  if(name==='home'||name==='directory'){
    const my=m.companies(state);
@@ -286,19 +286,30 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
    {Err}<Action label={editing?'Enregistrer':'Créer la ferme'} onPress={()=>{const id=uid();run(s=>editing?m.updateFarm(s,orgId,farmId,draft):m.createFarm(s,orgId,{id,name:draft.name}),editing?back:()=>go({name:'farm',orgId,farmId:id},{replace:true}));}}/>
   </>;
  }
+ if(name==='farm-settings-menu'){
+   if(!allowed('farm.settings')&&!allowed('farm.access'))return <Intro title="Paramètres de la ferme indisponibles"/>;
+   return <><Intro title="Paramètres de la ferme" kicker={f.name}/>
+    {allowed('farm.settings')&&<Tile title="Modifier les paramètres" detail="Nom, listes de saisie et préférences" onPress={()=>orgTarget('farm-settings')}/>}
+    {allowed('farm.access')&&<Tile title="Accès à la ferme" detail="Personnes autorisées et retrait d’accès" onPress={()=>orgTarget('farm-access')}/>}
+   </>;
+ }
+ if(name==='farm-modules')return <><Intro title="Magasin et pharmacie" kicker={f.name}/>
+   <Tile title="Ouvrir le Magasin" detail="Formules, tarifs et achats" onPress={()=>go({name:'module-hub',kind:'feed',orgId,farmId})}/>
+   {stock.canRead(state,orgId,farmId,'vet')&&<Tile title="Ouvrir la Pharmacie" detail="Raccourci vers le module séparé" onPress={()=>orgTarget('module-hub',{kind:'vet'})}/>}
+   <Tile title="Modules liés" detail="Consulter les liaisons approuvées pour cette ferme" onPress={()=>orgTarget('module-links-available')}/>
+ </>;
+ if(name==='farm-history')return <><Intro title="Historique des bandes" kicker={f.name}/>
+   <Tile title="Archives" detail="Consulter les bandes terminées" onPress={()=>orgTarget('archives')}/>
+   {allowed('band.delete')&&<Tile title="Corbeille des bandes" detail="Bandes retirées de l’évolution, restaurables" onPress={()=>orgTarget('band-trash')}/>}
+ </>;
  if(name==='farm'||name==='archives'){
    const archived=name==='archives',list=f.bands.filter(x=>!!x.archived===archived&&m.canBand(o,state.session,f,x));
    return <><Intro title={archived?'Archives':f.name} kicker={archived?f.name:o.name} caption={archived?'Bandes terminées en lecture seule.':'Choisissez la bande à consulter.'}/>
     {!archived&&<Section>Bandes en cours</Section>}
     {list.length?list.map(x=><Tile key={x.id} title={x.name} detail={archived?'Bande terminée':'Jour '+x.day+' · '+x.type} onPress={()=>orgTarget('band',{bandId:x.id})}/>):<Text style={ui.muted}>{archived?'Aucune bande archivée.':'Aucune bande en cours accessible.'}</Text>}
-    {!archived&&<><View style={ui.cluster}>{allowed('band.create')&&<Action label="＋ Nouvelle bande" onPress={()=>orgTarget('create-band')}/>}</View><View style={ui.cluster}>
-    <Tile title="Ouvrir le Magasin" detail="Formules, tarifs et achats" onPress={()=>go({name:'module-hub',kind:'feed',orgId,farmId})}/>
-    {stock.canRead(state,orgId,farmId,'vet')&&<Tile title="Ouvrir la Pharmacie" detail="Raccourci vers le module séparé" onPress={()=>orgTarget('module-hub',{kind:'vet'})}/>}
-    <Tile title="Modules liés" detail="Consulter les liaisons approuvées pour cette ferme" onPress={()=>orgTarget('module-links-available')}/>
-    <Tile title="Archives" detail="Consulter les bandes terminées" onPress={()=>orgTarget('archives')}/>
-    {allowed('band.delete')&&<Tile title="Corbeille des bandes" detail="Bandes retirées de l’évolution, restaurables" onPress={()=>orgTarget('band-trash')}/>}
-    {allowed('farm.access')&&<Tile title="Accès à la ferme" detail="Personnes autorisées et retrait d’accès" onPress={()=>orgTarget('farm-access')}/>}
-    {allowed('farm.settings')&&<Tile title="Paramètres de la ferme" detail="Nom, listes de saisie et préférences" onPress={()=>orgTarget('farm-settings')}/>}</View></>}
+    {!archived&&<>{allowed('band.create')&&<Action label="＋ Nouvelle bande" onPress={()=>orgTarget('create-band')}/>}
+    <Tile title={stock.canRead(state,orgId,farmId,'vet')?'Magasin et pharmacie':'Magasin et modules liés'} detail="Accéder aux modules de cette ferme" onPress={()=>orgTarget('farm-modules')}/>
+    <Tile title="Historique des bandes" detail={allowed('band.delete')?'Archives et corbeille':'Bandes terminées'} onPress={()=>orgTarget('farm-history')}/></>}
    </>;
  }
  if(name==='farm-access'){
