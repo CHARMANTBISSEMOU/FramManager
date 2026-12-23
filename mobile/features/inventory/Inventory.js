@@ -19,13 +19,17 @@ const flow=({orgId,farmId,kind})=>({orgId,farmId,kind});
 export default function Inventory({state,route,go,back,commit}){
  const {orgId,farmId,kind,itemId,name,subject}=route;
  const [search,setSearch]=useState(''),[archived,toggleArchived]=useState(false);
- const [article,setArticle]=useState(''),[date,setDate]=useState(day);
- const [quantity,setQuantity]=useState(''),[amount,setAmount]=useState(''),[reason,setReason]=useState('');
- const [purchase,setPurchase]=useState({quantity:'',measure:'',count:'',capacity:'',capacityUnit:'',total:'',unitPrice:''});
+ const [article,setArticle]=useState(''),[amount,setAmount]=useState(''),[reason,setReason]=useState('');
  const [error,showError]=useState(''),[busy,setBusy]=useState(false);
  const actionId=useRef(makeId()),pending=useRef(false);
  const data=stock.canRead(state,orgId,farmId,kind)?stock.list(state,orgId,farmId,kind):null;
  const current=data?.items.find(i=>i.id===itemId),today=day();
+ const target=name==='inventory-reverse'?data?.movements.find(m=>m.id===subject&&m.itemId===itemId):null;
+ const rectify=kind==='vet'&&name==='inventory-reverse';
+ const [date,setDate]=useState(()=>rectify&&target?target.date:today);
+ const [quantity,setQuantity]=useState(()=>rectify&&target?String((target.countedMilli??Math.abs(target.deltaMilli))/1000):'');
+ const [purchase,setPurchase]=useState(()=>rectify&&current&&stock.correctAsPurchase(target,current)?stock.correctionPurchaseForm(target,current):{quantity:'',measure:'',count:'',capacity:'',capacityUnit:'',total:'',unitPrice:''});
+ const expectedTarget=useRef(target?JSON.stringify(target):null);
  const [vetForm,setVetForm]=useState(()=>current?{
   ...vet.blankForm,...require('./profile.cjs').profile(current),...current.packaging,name:current.name,
   measure:current.packaging?.measure??(vet.measures.includes(current.unit)?current.unit:'g'),
@@ -45,7 +49,7 @@ export default function Inventory({state,route,go,back,commit}){
   try{await commit(work);after?.();}catch(e){showError(e.message);}finally{pending.current=false;setBusy(false);}
  };
  const err=error?<Text style={ui.error} accessibilityRole="alert">{error}</Text>:null;
- const quote=item=>kind==='vet'?stock.applicableVetPrice(item,today):stock.priceAt(item,today);
+ const quote=item=>kind==='vet'?stock.vetReference(data,item,today):stock.priceAt(item,today);
  const priceLabel=(item,price=quote(item))=>price?
   priceFormat.format(vet.unitRate(price.amount,price.packaging))+' FCFA / '+item.unit:'Prix à compléter';
  const packageLabel=pack=>pack?pack.type+' de '+n.format(pack.capacity)+' '+pack.measure:'';
@@ -62,7 +66,7 @@ export default function Inventory({state,route,go,back,commit}){
    </>}
    <Field label="Rechercher" value={search} onChangeText={setSearch} placeholder={'Nom de l’'+(kind==='feed'?'aliment':'article')}/>
    <View style={ui.row}><Action compact mode={archived?'outline':'primary'} label="En service" onPress={()=>toggleArchived(false)}/><Action compact mode={archived?'primary':'outline'} label="Archivés" onPress={()=>toggleArchived(true)}/></View>
-   {selected.length?selected.map(i=><Tile key={i.id} title={i.name} detail={n.format(stock.availableMilli(data,i.id)/1000)+' '+i.unit+' en stock · '+priceLabel(i)} onPress={()=>goTo('inventory-item',{itemId:i.id})}/>):<Text style={ui.muted}>{search?'Aucun résultat.':archived?'Aucun article archivé.':'Aucun article enregistré dans cette ferme.'}</Text>}
+   {selected.length?selected.map(i=><Tile key={i.id} title={i.name} detail={n.format(stock.availableMilli(data,i.id)/1000)+' '+i.unit+' en stock · '+(kind==='vet'&&i.category?i.category+' · ':'')+priceLabel(i)} onPress={()=>goTo('inventory-item',{itemId:i.id})}/>):<Text style={ui.muted}>{search?'Aucun résultat.':archived?'Aucun article archivé.':'Aucun article enregistré dans cette ferme.'}</Text>}
   </>;
  }
  if(name==='inventory-choose'&&kind==='vet'){
@@ -122,7 +126,7 @@ export default function Inventory({state,route,go,back,commit}){
   const changeStatus=()=>save(s=>stock.setArchived(s,orgId,farmId,kind,current.id,!current.archived));
   return <><Intro title={current.name} kicker={caption} caption={current.archived?'Article archivé · historique conservé':undefined}/>
    {current.photo&&<Image source={{uri:current.photo}} accessibilityLabel={'Photo de '+current.name} style={{width:'100%',height:180,borderRadius:14}} resizeMode="contain"/>}
-   <Tile tint title={n.format(stock.availableMilli(data,current.id)/1000)+' '+current.unit+' en stock'} detail={[packageLabel(current.packaging),priceLabel(current)].filter(Boolean).join(' · ')}/>
+   <Tile tint title={n.format(stock.availableMilli(data,current.id)/1000)+' '+current.unit+' en stock'} detail={[current.category,packageLabel(current.packaging),priceLabel(current)].filter(Boolean).join(' · ')}/>
    {canWrite&&!current.archived&&<><View style={ui.row}><Action compact label="Entrée de stock" onPress={()=>goTo('inventory-move',{subject:'in'})}/><Action compact mode="outline" label="Sortie de stock" onPress={()=>goTo('inventory-move',{subject:'out'})}/></View>
     {kind==='vet'&&<>
      {vet.measures.includes(current.unit)&&<Action mode="outline" label="Enregistrer un achat" onPress={()=>goTo('inventory-purchase')}/>}
@@ -135,9 +139,11 @@ export default function Inventory({state,route,go,back,commit}){
    <Section>Historique des mouvements</Section>
    {movements.length?movements.map(m=><View key={m.id} style={ui.box}>
     <Text style={ui.tileTitle}>{m.deltaMilli>0?'+':m.deltaMilli<0?'−':''}{n.format(Math.abs(m.deltaMilli)/1000)} {current.unit}</Text>
-    <Text style={ui.muted}>{m.date+' · '+(m.reverses?'Correction : ':'')+m.reason}</Text>
+    <Text style={ui.muted}>{m.date+' · '+(m.reverses?'Annulation : ':m.corrects?'Rectifié : ':'')+m.reason}</Text>
     {m.countedMilli!=null&&<Text style={ui.muted}>Comptage physique : {n.format(m.countedMilli/1000)} {current.unit}</Text>}
+    {movements.some(x=>x.reverses===m.id)&&<Text style={ui.muted}>Mouvement remplacé ou annulé</Text>}
     {m.receipt&&<Text style={ui.muted}>{m.receipt.count!=null?m.receipt.count+' × '+m.receipt.capacity+' '+m.receipt.measure+' · ':''}{m.receipt.amountTotal==null?'Prix non renseigné':money(m.receipt.amountTotal)+' · '+money(m.receipt.rate)+' / '+m.receipt.rateUnit}</Text>}
+    {kind==='vet'&&canWrite&&!current.archived&&m.receipt?.amountTotal===null&&!m.reverses&&!movements.some(x=>x.reverses===m.id)&&<Action compact mode="outline" label="Renseigner le prix de cet achat" onPress={()=>goTo('inventory-purchase-price',{subject:m.id})}/>}
     {m.purchase&&<Text style={ui.muted}>{m.purchase.count+' × '+packageLabel(m.purchase.packaging)+(m.purchase.amount==null?'':' · '+money(m.purchase.amount)+' par contenant')}</Text>}
     {canWrite&&!current.archived&&!m.reverses&&!m.source&&!movements.some(x=>x.reverses===m.id)&&<View style={{alignSelf:'flex-start'}}><Action compact label="Rectifier" mode="quiet" onPress={()=>goTo('inventory-reverse',{subject:m.id})}/></View>}
    </View>):<Text style={ui.muted}>Aucun mouvement enregistré.</Text>}
@@ -152,24 +158,26 @@ export default function Inventory({state,route,go,back,commit}){
   <Action label="Modifier le produit" onPress={()=>goTo('inventory-edit')}/>
   <Action mode="outline" label="Enregistrer une entrée de stock" onPress={()=>goTo('inventory-move',{subject:'in'})}/>
  </>;
- if(name==='inventory-purchase'&&kind==='vet'){
+ if((name==='inventory-purchase'||(rectify&&stock.correctAsPurchase(target,current)))&&kind==='vet'){
   if(!vet.measures.includes(current.unit))return <Intro title="Configurez d’abord le conditionnement en g ou ml"/>;
   const form={...purchase,measure:purchase.measure||current.unit,capacityUnit:purchase.capacityUnit||current.unit};
-  const update=k=>v=>{setPurchase(x=>({...x,[k]:v,...(k==='count'&&v&&current.packaging&&!x.capacity?{capacity:String(current.packaging.capacity),capacityUnit:current.packaging.measure}:{})}));showError('');};
+  const update=k=>v=>{setPurchase(x=>({...x,[k]:v,...(rectify?(k==='total'?{unitPrice:''}:k==='unitPrice'?{total:''}:{}):{}),...(k==='count'&&v&&current.packaging&&!x.capacity?{capacity:String(current.packaging.capacity),capacityUnit:current.packaging.measure}:{})}));showError('');};
   const field=(k,label,keyboardType='decimal-pad')=><Field label={label} value={form[k]} onChangeText={update(k)} keyboardType={keyboardType}/>;
-  const units=k=><View style={ui.row}>{(current.unit==='g'?['g','kg']:['ml']).map(u=><Action key={u} compact label={u} mode={form[k]===u?'primary':'outline'} onPress={()=>update(k)(u)}/>)}</View>;
+  const units=k=><View style={ui.row}>{(current.unit==='g'?['g','kg']:['ml','L']).map(u=><Action key={u} compact label={u} mode={form[k]===u?'primary':'outline'} onPress={()=>update(k)(u)}/>)}</View>;
   let summary=null,conflict=null;
   try{summary=stock.purchaseDetails(current.unit,form,true);}catch(e){if(e.message.includes('ne correspond'))conflict=e.message;}
   const containerMode=!!(form.count||form.capacity);
-  return <><Intro title="Enregistrer un achat" kicker={caption} caption={current.name}/>
+  return <><Intro title={rectify?'Rectifier un achat':'Enregistrer un achat'} kicker={caption} caption={current.name}/>
+   {rectify&&<Tile title={'Achat d’origine du '+target.date} detail={n.format(target.deltaMilli/1000)+' '+current.unit+' · Original conservé dans l’historique.'}/>}
    <Section>Quantité directe</Section>{field('quantity','Quantité achetée')}{units('measure')}
    <Section>Ou par contenants</Section>{field('count','Nombre de contenants','number-pad')}{field('capacity','Contenance par contenant')}{units('capacityUnit')}
    {conflict&&!error&&<Text style={ui.error} accessibilityRole="alert">{conflict}</Text>}
    <Section>Prix · facultatif</Section>
    {field('total','Prix total (FCFA)','number-pad')}{field('unitPrice','Prix unitaire (FCFA / '+(containerMode?'contenant':form.measure)+')')}
-   {summary&&<Tile tint title={n.format(summary.milli/1000)+' '+current.unit+' à ajouter'} detail={summary.amountTotal==null?'Prix non renseigné':money(summary.amountTotal)+' au total · '+money(summary.rate)+' / '+summary.rateUnit}/>}
+   {summary&&<Tile tint title={n.format(summary.milli/1000)+' '+current.unit+(rectify?' corrigés':' à ajouter')} detail={summary.amountTotal==null?'Prix non renseigné':money(summary.amountTotal)+' au total · '+money(summary.rate)+' / '+summary.rateUnit}/>}
    <Field label="Date d’achat (AAAA-MM-JJ)" value={date} onChangeText={setDate} maxLength={10}/>
-   {err}<Action label="Enregistrer l’achat" disabled={busy} onPress={()=>save(s=>stock.vetPurchase(s,orgId,farmId,current.id,{...form,id:actionId.current,date}),back)}/>
+   {rectify&&<><Field label="Motif" value={reason} onChangeText={setReason} maxLength={140}/><Text style={ui.muted}>Le stock est ajusté sans doubler l’achat. Les prix des consommations déjà confirmées restent inchangés.</Text></>}
+   {err}<Action label={rectify?'Enregistrer la correction':'Enregistrer l’achat'} disabled={busy} onPress={()=>save(s=>rectify?stock.rectifyVetMovement(s,orgId,farmId,current.id,target.id,{...form,id:actionId.current,date,reason,expected:expectedTarget.current}):stock.vetPurchase(s,orgId,farmId,current.id,{...form,id:actionId.current,date}),back)}/>
   </>;
  }
  if(name==='inventory-count'&&kind==='vet')return <><Intro title="Faire un inventaire" kicker={caption} caption={current.name}/>
@@ -184,22 +192,33 @@ export default function Inventory({state,route,go,back,commit}){
   {err}<Action label="Enregistrer le produit" disabled={busy} onPress={()=>save(s=>stock.editVetProduct(s,orgId,farmId,current.id,
    {...vetForm,keepLegacy:legacy,id:actionId.current,effectiveDate:today}),back)}/>
  </>;
+ if(name==='inventory-purchase-price'&&kind==='vet'){
+  const receipt=data.movements.find(x=>x.id===subject&&x.itemId===itemId)?.receipt;
+  if(!receipt||receipt.amountTotal!==null)return <Intro title="Achat indisponible ou déjà valorisé"/>;
+  return <><Intro title="Prix d’achat" kicker={caption} caption={current.name}/>
+   <Tile tint title={n.format(receipt.milli/1000)+' '+current.unit+' achetés'} detail="Le stock ne sera pas modifié."/>
+   <Field label="Prix total de l’achat (FCFA)" keyboardType="number-pad" value={purchase.total} onChangeText={v=>setPurchase(x=>({...x,total:v}))}/>
+   <Field label={'Ou prix par '+receipt.rateUnit+' (FCFA)'} keyboardType="decimal-pad" value={purchase.unitPrice} onChangeText={v=>setPurchase(x=>({...x,unitPrice:v}))}/>
+   <Text style={ui.muted}>Les consommations non valorisées à la date applicable seront calculées automatiquement. Les anciens montants confirmés ne changent pas.</Text>
+   {err}<Action label="Enregistrer le prix d’achat" disabled={busy} onPress={()=>save(s=>stock.completeVetPurchasePrice(s,orgId,farmId,itemId,subject,{id:actionId.current,total:purchase.total,unitPrice:purchase.unitPrice}),back)}/>
+  </>;
+ }
  if(name==='inventory-price')return <><Intro title="Mettre à jour le prix" kicker={caption} caption={current.name+' · Prix de référence de la ferme.'}/>
   <Field label={'Prix en FCFA par '+(packageLabel(current.packaging)||measureName(current.unit))} value={amount} onChangeText={setAmount} keyboardType="number-pad"/>
   <Field label="Date d’effet (AAAA-MM-JJ)" value={date} onChangeText={setDate} maxLength={10}/>
-  <Text style={ui.muted}>Cette action ne réécrit pas les rapports déjà enregistrés.</Text>
+  <Text style={ui.muted}>Seuls les produits encore sans prix sont valorisés à la date applicable. Les montants déjà confirmés restent inchangés.</Text>
   {err}<Action label="Enregistrer le prix" disabled={busy} onPress={()=>save(s=>stock.setPrice(s,orgId,farmId,kind,current.id,{id:actionId.current,effectiveDate:date,amount}),back)}/>
  </>;
  if(name==='inventory-move'||name==='inventory-reverse'){
   const reversed=name==='inventory-reverse';
   if(!reversed&&!['in','out'].includes(subject))return <Intro title="Mouvement indisponible"/>;
-  const target=reversed?data.movements.find(x=>x.id===subject&&x.itemId===current.id):null;
   if(reversed&&(!target||target.source))return <Intro title="Mouvement indisponible"/>;
   return <><Intro title={reversed?'Rectifier un mouvement':subject==='in'?'Entrée de stock':'Sortie de stock'} kicker={caption} caption={current.name}/>
    {reversed?<Tile title={'Mouvement du '+target.date} detail={n.format(target.deltaMilli/1000)+' '+current.unit+' · Le mouvement original est conservé.'}/>:<Field label={'Quantité en '+current.unit} value={quantity} onChangeText={setQuantity} keyboardType="decimal-pad"/>}
+   {rectify&&<Field label={target.countedMilli!=null?'Quantité réellement trouvée ('+current.unit+')':'Quantité corrigée ('+current.unit+')'} value={quantity} onChangeText={setQuantity} keyboardType="decimal-pad"/>}
    <Field label="Date (AAAA-MM-JJ)" value={date} onChangeText={setDate} maxLength={10}/>
    <Field label="Motif" value={reason} onChangeText={setReason} maxLength={140}/>
-   {err}<Action label={reversed?'Enregistrer la correction':'Enregistrer le mouvement'} disabled={busy} onPress={()=>save(s=>reversed?stock.reverseMovement(s,orgId,farmId,kind,target.id,{id:actionId.current,date,reason}):stock.recordMovement(s,orgId,farmId,kind,current.id,{id:actionId.current,date,reason,quantity,direction:subject}),back)}/>
+   {err}<Action label={reversed?'Enregistrer la correction':'Enregistrer le mouvement'} disabled={busy} onPress={()=>save(s=>reversed?(rectify?stock.rectifyVetMovement(s,orgId,farmId,current.id,target.id,{id:actionId.current,date,reason,quantity,expected:expectedTarget.current}):stock.reverseMovement(s,orgId,farmId,kind,target.id,{id:actionId.current,date,reason})):stock.recordMovement(s,orgId,farmId,kind,current.id,{id:actionId.current,date,reason,quantity,direction:subject}),back)}/>
   </>;
  }
  return <Intro title="Stock indisponible"/>;

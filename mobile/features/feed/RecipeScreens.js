@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { Text } from '../layout/AppText';
 import {Action,Field,Intro,Section,Tile,Toggle,ui} from '../access/chrome';
 import TariffGrid from './TariffGrid';
-const r=require('./recipes.cjs');
+const r=require('./recipes.cjs'),access=require('../access/model.cjs');
 const uid=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
 const format=new Intl.NumberFormat('fr-FR',{maximumFractionDigits:3});
 const kg=x=>format.format(x)+' kg';
@@ -21,21 +21,24 @@ const sum=(x,ingredients)=>ingredients.reduce((n,i)=>{
 const range=x=>'Jour '+x.from+(x.to===null?' jusqu’à la fin':' à '+x.to);
 const patch=(rows,id,delta)=>rows.map(x=>x.id===id?{...x,...delta}:x);
 export default function RecipeScreens({state,route,store,save,go,back,err,busy}){
- const nav=(name,itemId)=>go({name,subject:store.id,itemId});
+ const nav=(name,itemId)=>go({...route,name,subject:store.id,itemId});
  const formula=store.formulas.find(f=>f.id===route.itemId);
  const [initial]=useState(()=>unpack(r.sourceRecipe(store,formula)));
  const [formulaId]=useState(()=>formula?.id??uid()),[title,setTitle]=useState(formula?.name??'');
  const [ingredients,setIngredients]=useState(initial.ingredients),[stages,setStages]=useState(initial.stages),[opened,setOpened]=useState(null);
- const [prices,setPrices]=useState({}),[company,setCompany]=useState([]),[selected,setSelected]=useState([]),[when,setWhen]=useState(localToday);
+ const [initialTariff]=useState(()=>route.name==='feed-price-edit'?r.initialTariffDraft(store,formula,localToday()):{prices:{},sources:{},previous:null});
+ const [prices,setPrices]=useState(()=>r.pricingStages(formula)?r.priceStageDraft(store,formula):initialTariff.prices),[company,setCompany]=useState(()=>route.orgId?[route.orgId]:[]),[selected,setSelected]=useState(()=>route.bandId?[r.targetKey(route)]:[]),[when,setWhen]=useState(localToday);
  const [review,setReview]=useState(false),[tariffId]=useState(uid),[localError,setLocalError]=useState('');
  const check=(list,key)=>list.includes(key);
  const toggle=(list,key)=>check(list,key)?list.filter(x=>x!==key):[...list,key];
  const recipe=r.sourceRecipe(store,formula);
+ const [applyDate,setApplyDate]=useState(()=>store.tariffs?.find(t=>t.id===route.itemId)?.effectiveDate??localToday());
  function ensureDraft(fn){setLocalError('');try{return fn();}catch(e){setLocalError(e.message);}}
  if(route.name==='feed-recipe-list'||route.name==='feed-price-list'){
-  const pricing=route.name==='feed-price-list',records=store.formulas.filter(x=>!pricing||r.sourceRecipe(store,x));
+  const pricing=route.name==='feed-price-list',records=store.formulas.filter(x=>pricing?(r.sourceRecipe(store,x)||r.pricingStages(x)):!r.pricingStages(x));
   return <><Intro kicker={store.name} title={pricing?'Mettre à jour les prix':'Modifier une formule'} caption={pricing?'Choisissez la recette à tarifer.':'Choisissez la recette à modifier.'}/>
-   {records.map(f=><Tile key={f.id} title={f.name} detail={r.sourceRecipe(store,f)?.stages.length+' âge(s)'} onPress={()=>nav(pricing?'feed-price-edit':'feed-recipe-edit',f.id)}/>)}
+   {records.map(f=><Tile key={f.id} title={f.name} detail={(r.pricingStages(f)?.length??r.sourceRecipe(store,f)?.stages.length??0)+' âge(s)'+(r.pricingStages(f)?' · Prix au sac':'')} onPress={()=>nav(pricing?'feed-price-edit':'feed-recipe-edit',f.id)}/>)}
+   {pricing&&r.localPriceFormulas(state,store.id).filter(x=>!store.formulas.some(y=>y.origin&&r.targetKey(y.origin)===r.targetKey(x)&&y.origin.ruleId===x.ruleId)).map(x=><Tile key={r.targetKey(x)+x.ruleId} title={x.name+' · '+x.bandName} detail="Ancienne formule de bande : prix au sac par âge" onPress={()=>{const id=uid();save(s=>r.importLocalFormula(s,store.id,x,id),()=>nav('feed-price-edit',id));}}/>)}
    {!records.length&&<Text style={ui.muted}>Aucune formule à sélectionner.</Text>}
    <Action mode="outline" label="Créer une formule" onPress={()=>nav('feed-recipe-edit')}/>
   </>;
@@ -47,11 +50,29 @@ export default function RecipeScreens({state,route,store,save,go,back,err,busy})
    {!store.tariffs?.length&&<Text style={ui.muted}>Aucun tarif enregistré.</Text>}
   </>;
   return <><Intro kicker={store.name} title={'Tarif '+tariff.code+' · '+tariff.formulaName} caption={'Date d’effet : '+tariff.effectiveDate}/>
-   {tariff.inputs.map(i=><Tile key={i.id} title={i.name} detail={i.amount==null?'Non renseigné':format.format(i.amount)+' FCFA pour '+unit(i.packKg)}/>)}
+   {(tariff.inputs??[]).map(i=><Tile key={i.id} title={i.name} detail={i.amount==null?'Non renseigné':format.format(i.amount)+' FCFA pour '+unit(i.packKg)}/>)}
    <Section>Prix du sac par âge</Section>
    {tariff.totals.map(t=><Tile key={t.id} title={t.name} detail={range(t)+' · '+cash(t.amount)}/>)}
    <Text style={ui.muted}>Ce tarif reste dans l’historique. Un nouveau tarif ne modifie que les bandes que vous choisirez.</Text>
+   {route.bandId&&<><Field label="Date d’effet pour cette bande" value={applyDate} onChangeText={setApplyDate} maxLength={10}/>
+    {err}<Action label="Appliquer ce tarif à cette bande" disabled={busy} onPress={()=>save(s=>r.applySavedTariff(s,store.id,tariff.id,applyDate,[route]),()=>go({name:'expense-feed',orgId:route.orgId,farmId:route.farmId,bandId:route.bandId},{replace:true}))}/></>}
+   {!route.bandId&&<Action mode="outline" label="Appliquer ce tarif existant" onPress={()=>nav('feed-price-apply',tariff.id)}/>}
    {store.formulas.some(f=>f.id===tariff.formulaId)&&<Action label="Préparer un nouveau tarif" onPress={()=>nav('feed-price-edit',tariff.formulaId)}/>}
+  </>;
+ }
+ if(route.name==='feed-price-apply'){
+  const tariff=store.tariffs?.find(t=>t.id===route.itemId);
+  if(!tariff)return <Intro title="Tarif indisponible"/>;
+  const orgs=r.eligible(state);
+  const all=orgs.flatMap(o=>o.farms.flatMap(f=>f.bands.map(b=>({orgId:o.id,farmId:f.id,bandId:b.id}))));
+  const targets=all.filter(t=>selected.includes(r.targetKey(t)));
+  return <><Intro title={'Appliquer le tarif '+tariff.code} kicker={tariff.formulaName} caption="Choisissez seulement les bandes concernées. Les rapports à partir de la date choisie seront recalculés."/>
+   {orgs.map(o=><View key={o.id} style={ui.box}><Tile title={o.name} onPress={()=>setCompany(xs=>toggle(xs,o.id))}/>
+    {company.includes(o.id)&&o.farms.map(f=><View key={f.id} style={{gap:4}}><Text style={ui.tileTitle}>{f.name}</Text>
+     {f.bands.map(b=>{const k=r.targetKey({orgId:o.id,farmId:f.id,bandId:b.id});return <Toggle key={k} title={b.name} value={selected.includes(k)} onChange={()=>setSelected(xs=>toggle(xs,k))}/>;})}
+    </View>)}</View>)}
+   <Field label="Date d’effet (AAAA-MM-JJ)" value={applyDate} onChangeText={setApplyDate} maxLength={10}/>
+   {err}<Action label={'Appliquer à '+targets.length+' bande(s)'} disabled={busy||!targets.length} onPress={()=>save(s=>r.applySavedTariff(s,store.id,tariff.id,applyDate,targets),back)}/>
   </>;
  }
  if(route.name==='feed-recipe-edit'){
@@ -97,13 +118,18 @@ export default function RecipeScreens({state,route,store,save,go,back,err,busy})
    })}/>
   </>;
  }
- if(!recipe)return <Intro title="Formule indisponible"/>;
+ if(!recipe&&!r.pricingStages(formula))return <Intro title="Formule indisponible"/>;
  const orgs=r.eligible(state);
  const target=(o,f,b)=>({orgId:o.id,farmId:f.id,bandId:b.id});
  const allTargets=orgs.filter(o=>company.includes(o.id)).flatMap(o=>o.farms.flatMap(f=>f.bands.map(b=>target(o,f,b))));
  const targets=allTargets.filter(t=>selected.includes(r.targetKey(t)));
+ const previewScope=targets.map(t=>{
+  const o=access.orgOf(state,t.orgId),f=o?.farms.find(x=>x.id===t.farmId),b=f?.bands.find(x=>x.id===t.bandId);
+  const dated=Object.values(b?.reports??{}).filter(x=>x.sacks>0).map(x=>x.date).sort();
+  return {name:b?.name,arrival:b?.arrivalDate,first:dated[0],last:dated.at(-1),count:dated.filter(d=>d>=when).length};
+ });
  const changed=fn=>{setReview(false);setLocalError('');fn();};
- let preview;try{preview=r.valueRecipe(recipe,prices);}catch{}
+ let preview;try{preview=r.pricingStages(formula)?r.valuePriceStages(formula,prices):r.valueRecipe(recipe,prices);}catch{}
  const chooseCompany=o=>changed(()=>{
   const next=toggle(company,o.id);setCompany(next);
   if(!next.includes(o.id)){const keys=o.farms.flatMap(f=>f.bands.map(b=>r.targetKey(target(o,f,b))));setSelected(old=>old.filter(k=>!keys.includes(k)));}
@@ -112,13 +138,21 @@ export default function RecipeScreens({state,route,store,save,go,back,err,busy})
   const keys=f.bands.map(b=>r.targetKey(target(o,f,b)));
   setSelected(old=>keys.every(k=>old.includes(k))?old.filter(k=>!keys.includes(k)):Array.from(new Set([...old,...keys])));
  });
- return <><Intro title="Mettre à jour les prix" kicker={store.name+' / '+formula.name} caption="Renseignez les prix d’achat connus. Laissez les autres vides."/>
-  {recipe.ingredients.map(i=><Field key={i.id} label={i.name+' · FCFA pour '+(i.packKg?unit(i.packKg):'une unité à définir')} value={prices[i.id]??''}
-   onChangeText={v=>changed(()=>setPrices(old=>({...old,[i.id]:v})))} keyboardType="number-pad"/>)}
-  <Section>Prix du sac par âge</Section>
+ return <><Intro title="Mettre à jour les prix" kicker={store.name+' / '+formula.name} caption="Modifiez les prix d'achat par ingrédient ; les champs inconnus peuvent rester vides."/>
+  {initialTariff.previous?<Tile tint title={'Prix repris du tarif '+initialTariff.previous.code} detail={'Date d’effet : '+initialTariff.previous.effectiveDate+'. Modifiables sans modifier ce tarif.'}/>:<Text style={ui.muted}>Premier tarif : les prix d’achat ou d’inventaire connus sont proposés si disponibles.</Text>}
+  <Section>{r.pricingStages(formula)?'Prix au sac par âge':'Prix des ingrédients'}</Section>
+  {r.pricingStages(formula)?.map(t=><Field key={t.id} label={t.name+' · FCFA / sac'} value={prices[t.id]??''} onChangeText={v=>changed(()=>setPrices(old=>({...old,[t.id]:v})))} keyboardType="number-pad"/>)}
+  {(recipe?.ingredients??[]).map(i=>{
+   const old=initialTariff.sources[i.id],v=initialTariff.prices[i.id];
+   const hint=old?.kind==='tariff'?'Ancien prix : '+format.format(Number(v))+' FCFA (tarif '+old.code+')':old?.kind==='missing'?'Ancien prix non renseigné':old?.kind==='changed'?'Ingrédient ou conditionnement modifié : vérifiez le prix':old?'Prix de référence '+(old.kind==='purchase'?'de l’achat':old.kind==='inventory'?'de l’inventaire':'enregistré')+' du '+old.date+(old.rounded?' (arrondi au FCFA)':''):'Aucun ancien prix connu';
+   return <View key={i.id} style={ui.box}><Field label={i.name+' · FCFA pour '+(i.packKg?unit(i.packKg):'une unité à définir')} value={prices[i.id]??''}
+    onChangeText={v=>changed(()=>setPrices(old=>({...old,[i.id]:v})))} keyboardType="number-pad"/><Text style={ui.muted}>{hint}</Text></View>;
+  })}
+  <Section>Coût du sac de 50 kg par âge</Section>
   {preview?preview.totals.map(t=><Tile key={t.id} title={t.name+' · '+cash(t.amount)} detail={range(t)+(!t.missing.length?'':' · À renseigner : '+t.missing.join(', '))}/>):
    <Text style={ui.muted}>Vérifiez les prix et les unités d’achat.</Text>}
-  <Section>Entreprises et bandes concernées</Section>
+  <Section>Destination du tarif</Section>
+  {route.bandId&&<Text style={ui.note}>Votre bande est déjà cochée.</Text>}
   {!!orgs.length&&<Action compact mode="quiet" label={company.length===orgs.length?'Tout désélectionner':'Sélectionner toutes les entreprises'}
    onPress={()=>changed(()=>{setCompany(company.length===orgs.length?[]:orgs.map(o=>o.id));setSelected([]);})}/>}
   {orgs.map(o=><View key={o.id} style={ui.box}>
@@ -131,13 +165,14 @@ export default function RecipeScreens({state,route,store,save,go,back,err,busy})
    </View>)}
   </View>)}
   <Field label="Date d’effet du tarif (AAAA-MM-JJ)" value={when} onChangeText={d=>changed(()=>setWhen(d))} maxLength={10}/>
+  {previewScope.map((p,i)=><Text key={i} style={ui.muted}>{p.name} · arrivée {p.arrival}{p.first?' · rapports '+p.first+' au '+p.last+' · '+p.count+' consommation(s) à partir de cette date':' · aucun rapport d’aliment'}{p.last&&when>p.last?' (date après la dernière consommation)':''}</Text>)}
   {!!localError&&<Text style={ui.error} accessibilityRole="alert">{localError}</Text>}{err}
   {!review?<Action label="Vérifier le tarif" onPress={()=>ensureDraft(()=>{
    r.saveTariff(state,store.id,{id:tariffId,formulaId:formula.id,prices,effectiveDate:when,targets});setReview(true);
   })}/>:<><Tile tint title={targets.length?targets.length+' bande(s) concernée(s)':'Tarif conservé dans l’historique seulement'}
-   detail={'À partir du '+when+'. Les consommations existantes à cette date ou après peuvent être recalculées. Les corrections manuelles restent prioritaires.'}/>
+   detail={'À partir du '+when+' inclus. Les consommations antérieures gardent leur prix ; celles à partir de cette date suivent ce tarif, jusqu’au suivant. Les corrections manuelles explicites restent prioritaires.'}/>
    <Action label={targets.length?'Confirmer et appliquer':'Enregistrer sans appliquer'} disabled={busy}
-    onPress={()=>save(s=>r.saveTariff(s,store.id,{id:tariffId,formulaId:formula.id,prices,effectiveDate:when,targets}),()=>go({name:'feed-price-history',subject:store.id,itemId:tariffId},{replace:true}))}/>
+    onPress={()=>save(s=>r.saveTariff(s,store.id,{id:tariffId,formulaId:formula.id,prices,effectiveDate:when,targets}),()=>go({...route,name:'feed-price-history',subject:store.id,itemId:tariffId},{replace:true}))}/>
   </>}
  </>;
 }

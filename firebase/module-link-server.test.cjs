@@ -35,7 +35,7 @@ test('cross-tenant denial, concurrent idempotence, one transaction and no grants
  await a.rejects(create('sender',body,'k2'),{status:409});
  await a.rejects(create('sender',{...body,recipientUid:'intruder'},'k2'),{status:400});
  await a.rejects(read('intruder',r.requestId),{status:404});await a.rejects(read('other',r.requestId),{status:404});
- a.equal((await read('pdg',r.requestId)).status,'pending');
+ const visible=await read('pdg',r.requestId);a.equal(visible.status,'pending');a.equal(visible.senderUid,undefined);a.equal(visible.recipientUid,undefined);
  a.equal([...db.keys()].filter(k=>k.startsWith(queue+'/')).length,1);
  a.equal([...db.keys()].filter(k=>k.includes('/alerts/')).length,1);
  a.equal([...db.keys()].filter(k=>k.includes('/access/')).length,1);
@@ -63,4 +63,29 @@ test('only current PDG gets generic notification, retry does not resend; cancell
  a.equal((await w.poll()).accepted,1);a.equal((await w.poll()).accepted,0);
  a.equal(sent.length,1);a.deepEqual(sent[0].data,{type:'organisation-alert',alertId:alert});a.equal(sent[0].body,'Une alerte est disponible.');
  await decide('sender',r.requestId,'cancelled');a.equal((await n.dispatchAlert(alert)).accepted,0);
+});
+test('organisation destinataire désactivée : décision et lecture refusées, annulation émetteur autorisée',async()=>{
+ const {db,create,read,decide}=setup(),r=await create();
+ db.set('organisations/target',{...db.get('organisations/target'),active:false});
+ await a.rejects(read('pdg',r.requestId),{status:404});
+ await a.rejects(decide('pdg',r.requestId,'refused'),{status:404});
+ a.equal((await decide('sender',r.requestId,'cancelled')).status,'cancelled');
+});
+test('route HTTP privée, désactivée par défaut et transport POST borné',async()=>{
+ const {startServer}=require('../admin-console/local.cjs');
+ const {createModuleLinkRuntime}=require('../admin-console/module-link-runtime.cjs');
+ a.equal(createModuleLinkRuntime({env:{}}),null);
+ const runtime=createModuleLinkRuntime({env:{FRAM_WORKSPACE_LINKS:'on'},db:{},auth:{verifyIdToken:async(t,revoked)=>{a.equal(revoked,true);return {uid:'sender',email_verified:t==='confirmed'};}}});
+ for(const api of [null,runtime]){
+  const server=startServer({moduleLinkApi:api});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const root='http://127.0.0.1:'+server.address().port+'/v1/module-link-requests';
+  try{
+   a.equal((await fetch(root,{method:'POST',body:'{}',headers:{'Content-Type':'application/json'}})).status,api?401:503);
+   if(api){
+    a.equal((await fetch(root,{method:'POST',body:'{}',headers:{'Content-Type':'application/json',Authorization:'Bearer unconfirmed'}})).status,403);
+    a.equal((await fetch(root,{method:'POST',body:JSON.stringify({x:'x'.repeat(3000)}),headers:{'Content-Type':'application/json',Authorization:'Bearer confirmed'}})).status,400);
+   }
+  }finally{await new Promise(resolve=>server.close(resolve));}
+ }
 });

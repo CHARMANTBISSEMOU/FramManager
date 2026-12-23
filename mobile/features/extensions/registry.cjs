@@ -58,7 +58,7 @@ function createRegistry(extensions){
 }
 const guide={id:'guide',guides:{
  home:[{target:'Créer une entreprise',text:'Pour démarrer votre propre élevage, créez d’abord une entreprise. Ensuite, ajoutez une ferme et votre première bande.'},{target:'Rejoindre',text:'Si vous avez reçu un code, utilisez Rejoindre. Sans code, regardez dans l’annuaire public.'}],
- company:[{target:'Créer une ferme ou Rejoindre une ferme',anchors:['Créer ma première ferme','Créer une ferme','Rejoindre une ferme'],text:'Créez une ferme pour gérer votre propre site, ou rejoignez une ferme avec un code.'},{target:'Fermes accessibles',text:'Ouvrez une ferme pour retrouver les bandes auxquelles vous avez accès.'}],
+ company:[{target:'Gérer les fermes',anchors:['Créer ma première ferme','Gérer les fermes'],text:'Ouvrez Gérer les fermes pour créer une ferme ou rejoindre une ferme avec un code.'},{target:'Fermes accessibles',text:'Ouvrez une ferme pour retrouver les bandes auxquelles vous avez accès.'}],
  farm:[{target:'Nouvelle bande',text:'Ouvrez ou créez une bande. Renseignez l’effectif reçu et la date d’arrivée.'}],
  band:[{target:'Rapports',right:'band.reports',text:'Notez les mortalités, la consommation et le chauffage. Les rapports ne nécessitent pas de stock renseigné.'},{target:'Ventes et Dépenses',anchors:['Ventes','Dépenses'],right:'band.sales',text:'Les ventes alimentent les recettes. Les charges de la bande se retrouvent dans Dépenses.'},{target:'Résultat',right:'band.result',text:'Comparez les recettes et les charges, puis affichez la part de chaque participant.'}],
  reports:[{target:'Saisir des rapports',text:'Choisissez vos dates. Si vous ouvrez trois jours et n’en remplissez que deux, les deux jours remplis suffisent.'}],

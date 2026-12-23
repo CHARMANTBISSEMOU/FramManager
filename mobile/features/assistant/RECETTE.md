@@ -123,3 +123,6 @@ bash mobile/features/assistant/integration-current.sh
 ```
 
 Résultats de cette passe sur données fictives uniquement. 218 tests mobiles, 81 serveur, 236 mobiles sur la copie combinée f6b5a49, parcours simulés téléphone et tablette réussis. Le test couvre aussi les droits distincts du stock, la collision des identifiants entre fermes, une vente absente, les mouvements incomplets et un prix manquant. Le PDF reste inchangé. Pas de nouveau rendu natif, d’essai physique ou d’appel fournisseur.
+
+### Recette de compatibilité du 23 décembre, après simplification des fermes
+Combinaison locale de 8682dd5 et b29b94c, sans publier de version mobile : conserver les formulaires et tarifs récents, l'agrégation vétérinaire et le bouton paramètres à droite. Les cinq conflits connus sont résolus au profit des parcours courants, en réintroduisant uniquement les champs facultatifs de la fiche vétérinaire et les entrées de l'assistant. 334 tests CJS, scénarios JSX de l'assistant, téléphone et tablette, corbeille simulée. Le test de sauvegarde des dossiers vérifie aussi que l'UID effectivement authentifié sert à sélectionner les dossiers expressément liés même si l'appelant ne fournit pas d'UID attendu. Le service distant reste désactivé ; aucun fournisseur réel, aucune base de production ni activation vétérinaire.

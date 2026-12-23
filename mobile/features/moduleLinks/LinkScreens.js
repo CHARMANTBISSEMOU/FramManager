@@ -44,14 +44,14 @@ export default function LinkScreens({state,route,go,back,commit}){
   </>;
   const target=a.orgOf(state,route.orgId),band=target?.farms.find(f=>f.id===route.farmId)?.bands.find(b=>b.id===route.bandId);
   const allowed=band&&!band.archived&&a.can(target,state.session,'band.manage')&&a.canBand(target,state.session,target.farms.find(f=>f.id===route.farmId),band);
-  return <><Intro title={linked.title} caption={allowed?'Choisissez le tarif à utiliser dans cette bande. Les rapports déjà enregistrés restent inchangés.':'Tarifs partagés par le magasin, en lecture seule.'}/>
+  return <><Intro title={linked.title} caption={allowed?'Choisissez le tarif à utiliser dans cette bande. Les consommations à partir de la date d’effet sont recalculées, sauf vos corrections manuelles.':'Tarifs partagés par le magasin, en lecture seule.'}/>
    {linked.tariffs.slice().reverse().map(t=><Tile key={t.id} title={'Tarif '+t.code+' · '+t.formulaName}
     detail={t.effectiveDate+' · '+t.totals.map(x=>x.name+' : '+(x.amount==null?'À compléter':fmt.format(x.amount)+' FCFA / sac')).join(' ; ')}
     onPress={allowed?()=>{chooseTariff(t.id);setEffectiveDate(t.effectiveDate);setError('');}:undefined}/>)}
    {!linked.tariffs.length&&<Text style={ui.muted}>Aucun tarif publié dans ce magasin.</Text>}
    {allowed&&selectedTariff&&<>
     <Field label="Date d’effet (AAAA-MM-JJ)" value={effectiveDate} onChangeText={setEffectiveDate} maxLength={10}/>
-    <Action label="Appliquer à cette bande" disabled={busy} onPress={()=>save(s=>shared.attachTariff(s,route,linked.id,selectedTariff,effectiveDate),()=>setNotice('Tarif appliqué aux prochaines saisies de cette bande.'))}/>
+    <Action label="Appliquer à cette bande" disabled={busy} onPress={()=>save(s=>shared.attachTariff(s,route,linked.id,selectedTariff,effectiveDate),()=>setNotice('Tarif appliqué à partir de la date choisie, y compris aux rapports concernés.'))}/>
    </>}{err}{note}
   </>;
  }

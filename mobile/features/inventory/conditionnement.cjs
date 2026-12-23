@@ -2,7 +2,10 @@
 
 const packages = ['boîte', 'flacon', 'sachet', 'unité'];
 const measures = ['g', 'ml'];
-const blankForm = {name:'', type:'boîte', measure:'g', capacity:'', count:'', amount:'', purchaseMode:'bulk',quantity:'',total:'',unitPrice:''};
+const purchaseMeasures=['g','kg','ml','L'];
+const baseUnit=u=>u==='kg'?'g':u==='L'||u==='l'?'ml':u;
+const factor=u=>['kg','L','l'].includes(u)?1000:1;
+const blankForm = {name:'',category:'', type:'boîte', measure:'g', capacity:'', count:'', amount:'', purchaseMode:'bulk',quantity:'',total:'',unitPrice:''};
 const decimal = (value, label) => {
  const s = String(value ?? '').trim().replace(',', '.');
  const n = Number(s);
@@ -27,4 +30,4 @@ function purchase(input) {
 }
 const unitRate = (amount, packaging) => packaging ? amount / packaging.capacity : amount;
 const rateText = (amount, packaging) => unitRate(amount,packaging).toFixed(12).replace(/\.?0+$/,'');
-module.exports = {packages,measures,blankForm,pack,purchase,unitRate,rateText};
+module.exports = {packages,measures,purchaseMeasures,baseUnit,factor,blankForm,pack,purchase,unitRate,rateText};

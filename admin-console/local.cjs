@@ -10,7 +10,7 @@ const staticFiles=new Map([['/control.js',['control.js','text/javascript']],['/a
 const security={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"};
 const publicBundle=path.join(__dirname,'public','admin-login.bundle.js');
 const loginSecurity={...security,'Content-Security-Policy':security['Content-Security-Policy'].replace("connect-src 'self'","connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com")};
-function startServer({adminApi,adminLogin,notificationApi=adminApi?.notificationApi}={}){
+function startServer({adminApi,adminLogin,notificationApi=adminApi?.notificationApi,moduleLinkApi=adminApi?.moduleLinkApi}={}){
  if(adminLogin&&!adminApi)throw new Error('L’API serveur est requise pour la connexion MFA.');
  const handle=adminApi??createAdminHandler({verifySession:()=>null,findAdminGrant:()=>null});
  return http.createServer({requestTimeout:20000,headersTimeout:12000,connectionsCheckingInterval:1000},async(req,res)=>{
@@ -24,6 +24,16 @@ function startServer({adminApi,adminLogin,notificationApi=adminApi?.notification
     if(!adminLogin||req.method!=='GET'){res.writeHead(adminLogin?405:404,security);res.end();return;}
     const bundle=await fs.readFile(publicBundle);
     res.writeHead(200,{...security,'Content-Type':'text/javascript; charset=utf-8'});res.end(bundle);return;
+   }
+   if(url.pathname==='/v1/module-link-requests'||/^\/v1\/organisations\/[^/]+\/module-link-requests(?:\/|$)/.test(url.pathname)){
+    if(typeof moduleLinkApi!=='function'){res.writeHead(503,{...security,Connection:'close'});res.end();return;}
+    const hasBody=req.method==='POST';
+    const request=new Request('http://localhost'+url.pathname+url.search,{
+     method:req.method,headers:req.headers,...(hasBody?{body:Readable.toWeb(req),duplex:'half'}:{})
+    });
+    const r=await moduleLinkApi(request),responseHeaders=Object.fromEntries(r.headers);
+    if(hasBody&&!req.readableEnded)responseHeaders.Connection='close';
+    res.writeHead(r.status,{...security,...responseHeaders});res.end(Buffer.from(await r.arrayBuffer()));return;
    }
    if(url.pathname.startsWith('/v1/me/notification-')){
     if(typeof notificationApi!=='function'){res.writeHead(503,security);res.end();return;}
@@ -70,6 +80,7 @@ function adapterFromEnv(env){
  const reviewService=env.FRAM_ADMIN_PERIODIC_REVIEW==='on'?require('./interval-review.cjs').createIntervalReview({store:require('./interval-review.cjs').firestoreReviewStore(db)}):undefined;
  const handle=createFirebaseAdapter({auth,db,aiKeys,reviewService,sessionOrigin:env.FRAM_ADMIN_SESSION_ORIGIN,ticketStore,auditStore,diagnostics});
  if(push)handle.notificationApi=push.handle;
+ if(env.FRAM_WORKSPACE_LINKS==='on')handle.moduleLinkApi=require('./module-link-runtime.cjs').createModuleLinkRuntime({db,auth,env});
  return handle;
 }
 function loginConfigFromEnv(env,{bundleExists=()=>fsSync.existsSync(publicBundle)}={}){

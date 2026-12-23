@@ -53,7 +53,8 @@ export default function BandSettings({state,route,go,back,commit}){
     <Text style={ui.muted}>Les PDF individuels et collectifs sont dans Résultat.</Text>
    </View>
    <Section>Autres réglages</Section>
-   <Tile title="Formule alimentaire" detail="Changer de formule à partir d’un âge précis" onPress={()=>navigate('band-formula')}/>
+   <Tile title="Formules et tarifs du Magasin" detail="Choisir ou mettre à jour le tarif de cette bande" onPress={()=>navigate('feed-store-link')}/>
+   {!(b.datedFeedTariffs??[]).length&&<Tile title="Prix d’aliment sans Magasin" detail="Saisie manuelle par âge, facultative" onPress={()=>navigate('band-formula')}/>}
    <Tile title="Effectif initial et type de poussins" detail="Corriger le nombre reçu ou le type" onPress={()=>navigate('band-initial')}/>
    <Tile title="Ajustements financiers" detail={'Ajouter ou retrancher des ventes ou des charges\nMotif et historique conservés'} onPress={()=>navigate('band-adjustment')}/>
   </>;

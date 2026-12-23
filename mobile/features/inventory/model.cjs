@@ -1,6 +1,6 @@
 'use strict';
 const {revise}=require('./profile.cjs');
-const a=require('../access/model.cjs'), vet=require('./conditionnement.cjs');
+const a=require('../access/model.cjs'), vet=require('./conditionnement.cjs'),categories=require('./categories.cjs');
 const kinds=Object.freeze({feed:'Magasin',vet:'Pharmacie'});
 const units=Object.freeze({feed:['sac'],vet:['flacon','boîte','sachet','dose','ml','g','unité']});
 const blank=()=>({items:[],movements:[]});
@@ -83,11 +83,11 @@ function addItem(state,orgId,farmId,kind,input){
 }
 // Product, dated package price and optional initial stock are committed together.
 function initialVetDetails(input){
- const measure=input.measure, unit=measure==='kg'?'g':measure;
- check(['g','kg','ml'].includes(measure),'Choisissez g, kg ou ml.');
+ const measure=input.measure, unit=vet.baseUnit(measure);
+ check(vet.purchaseMeasures.includes(measure),'Choisissez g, kg, ml ou L.');
  check(['bulk','package'].includes(input.purchaseMode),'Choisissez un mode d’achat.');
  const hasPack=input.purchaseMode==='package';
- const packaging=hasPack?vet.pack({...input,measure:unit,capacity:measure==='kg'?quantityMilli(input.capacity):input.capacity}):null;
+ const packaging=hasPack?vet.pack({...input,measure:unit,capacity:vet.factor(measure)===1000?quantityMilli(input.capacity):input.capacity}):null;
  const direct=entered(input.quantity),packed=hasPack&&entered(input.count);
  const unitPrice=input.unitPrice;
  if(!direct&&!packed){
@@ -95,10 +95,10 @@ function initialVetDetails(input){
   const raw=String(unitPrice??'').trim().replace(',','.');
   check(!raw||(/^\d+(?:\.\d{1,3})?$/.test(raw)&&Number(raw)<=1e12),'Prix unitaire invalide.');
   const rate=raw?Number(raw):null;
-  return {unit,packaging,receipt:null,price:rate===null?null:packaging?{amount:rate,packaging}:{amount:measure==='kg'?rate/1000:rate,unit}};
+  return {unit,packaging,receipt:null,price:rate===null?null:packaging?{amount:rate,packaging}:{amount:rate/vet.factor(measure),unit}};
  }
  const receipt=purchaseDetails(unit,{quantity:input.quantity,measure,count:packed?input.count:'',capacity:packed?input.capacity:'',capacityUnit:measure,total:input.total,unitPrice},true);
- const price=receipt.rate===null?null:packed?{amount:receipt.rate,packaging}:{amount:measure==='kg'?receipt.rate/1000:receipt.rate,unit};
+ const price=receipt.rate===null?null:packed?{amount:receipt.rate,packaging}:{amount:receipt.rate/vet.factor(measure),unit};
  return {unit,packaging,receipt,price};
 }
 function createVetProduct(state,orgId,farmId,input){
@@ -110,7 +110,7 @@ function createVetProduct(state,orgId,farmId,input){
    const recordedAt=new Date().toISOString(),author=state.session;
    const prices=values.price?[{id,effectiveDate,...values.price,author,recordedAt}]:[];
    const movements=values.receipt?[...data.movements,{id,itemId:id,date:boughtOn,deltaMilli:values.receipt.milli,reason:'Achat initial',receipt:values.receipt,author,recordedAt}]:data.movements;
-   return {...data,items:[...data.items,{id,name,...revise({},input,recordedAt),unit:values.unit,...(values.packaging?{packaging:values.packaging}:{}),archived:false,prices}],movements};
+   return {...data,items:[...data.items,{id,name,...revise({},input,recordedAt),category:categories.canonical(input.category,data.items),unit:values.unit,...(values.packaging?{packaging:values.packaging}:{}),archived:false,prices}],movements};
   });
  }
 
@@ -126,7 +126,7 @@ function createVetProduct(state,orgId,farmId,input){
   const prices=amount===null?[]:[{id,effectiveDate,amount,packaging,author,recordedAt}];
   const movements=count?[...data.movements,{id,itemId:id,date:boughtOn,deltaMilli:milli,reason:'Achat initial',
    purchase:{count,packaging,amount},author,recordedAt}]:data.movements;
-  return {...data,items:[...data.items,{id,name,...revise({},input,recordedAt),unit:packaging.measure,packaging,archived:false,prices}],movements};
+  return {...data,items:[...data.items,{id,name,...revise({},input,recordedAt),category:categories.canonical(input.category,data.items),unit:packaging.measure,packaging,archived:false,prices}],movements};
  });
 }
 function editVetProduct(state,orgId,farmId,itemId,input){
@@ -151,7 +151,7 @@ function editVetProduct(state,orgId,farmId,itemId,input){
   const prices=changed&&packaging&&prior?.packaging?.type===packaging.type&&prior.packaging.measure===packaging.measure
    ? [...item.prices,{id:identifier(input.id),effectiveDate,amount:prior.amount,packaging,author:state.session,recordedAt:new Date().toISOString()}]
    : item.prices;
-  return {...data,items:data.items.map(x=>x.id===itemId?{...x,...revise(item,input,new Date().toISOString()),name,unit,...(unit!==item.unit?{legacyUnit:item.legacyUnit??item.unit}:{}),...(packaging?{packaging}:{}),prices}:x)};
+  return {...data,items:data.items.map(x=>x.id===itemId?{...x,...revise(item,input,new Date().toISOString()),name,category:input.category===undefined?(x.category??''):categories.canonical(input.category,data.items),unit,...(unit!==item.unit?{legacyUnit:item.legacyUnit??item.unit}:{}),...(packaging?{packaging}:{}),prices}:x)};
  });
 }
 function applicableVetPrice(item,day){
@@ -168,13 +168,14 @@ function priceAt(item,day){
 }
 function setPrice(state,orgId,farmId,kind,itemId,input){
  const id=identifier(input.id),effectiveDate=date(input.effectiveDate),amount=fcfa(input.amount);
- return change(state,orgId,farmId,kind,data=>{
+ const next=change(state,orgId,farmId,kind,data=>{
   const item=itemOf(data,itemId);check(!item.archived,'Réactivez cet article avant de changer son prix.');
   const prior=item.prices.find(x=>x.id===id);
   if(prior){check(prior.effectiveDate===effectiveDate&&prior.amount===amount,'Cette saisie a déjà été utilisée.');return data;}
   const entry={id,effectiveDate,amount,...(kind==='vet'?(item.packaging?{packaging:item.packaging}:{unit:item.unit}):{}),author:state.session,recordedAt:new Date().toISOString()};
   return {...data,items:data.items.map(x=>x.id===item.id?{...x,prices:[...x.prices,entry]}:x)};
  });
+ return kind==='vet'?fillMissingVetPrices(next,orgId,farmId,itemId,id):next;
 }
 const timeline=(data,itemId)=>data.movements.filter(x=>x.itemId===itemId);
 function availableMilli(data,itemId,until=null){
@@ -207,8 +208,8 @@ function purchaseDetails(unit,input,allowNoPrice=false){
  const direct=entered(input.quantity), packed=entered(input.count)||entered(input.capacity);
  check(direct||packed,'Saisissez une quantité ou un conditionnement.');
  const convert=(raw,u)=>{
-  check(['g','kg','ml'].includes(u)&&(u==='kg'?'g':u)===unit,'Unité incompatible avec ce produit.');
-  const out=quantityMilli(raw)*(u==='kg'?1000:1);
+  check(vet.purchaseMeasures.includes(u)&&vet.baseUnit(u)===unit,'Unité incompatible avec ce produit.');
+  const out=quantityMilli(raw)*vet.factor(u);
   check(Number.isSafeInteger(out)&&out<=1e12,'Quantité totale trop élevée.');return out;
  };
  const directMilli=direct?convert(input.quantity,input.measure):null;
@@ -230,31 +231,89 @@ function purchaseDetails(unit,input,allowNoPrice=false){
 }
 function vetPurchase(state,orgId,farmId,itemId,input){
  const id=identifier(input.id),date=movementDate(input.date);
- return change(state,orgId,farmId,'vet',data=>{
+ const next=change(state,orgId,farmId,'vet',data=>{
   const item=itemOf(data,itemId);check(!item.archived,'Réactivez ce produit avant un achat.');
   const receipt=purchaseDetails(item.unit,input,true), prior=data.movements.find(m=>m.id===id);
   if(prior){check(prior.itemId===itemId&&prior.date===date&&JSON.stringify(prior.receipt)===JSON.stringify(receipt),'Identifiant d’achat déjà utilisé.');return data;}
   const row={id,itemId,date,deltaMilli:receipt.milli,reason:'Achat',receipt,author:state.session,recordedAt:new Date().toISOString()};
   checkTimeline(data,row);return {...data,movements:[...data.movements,row]};
  });
+ return fillMissingVetPrices(next,orgId,farmId,itemId,id);
 }
-function latestVetPurchasePrice(data,item,until){
+function latestVetPurchasePrice(data,item,until,detail=false){
  const day=date(until), movements=timeline(data,item.id).filter(x=>x.date<=day);
  const reversed=new Set(movements.filter(x=>x.reverses).map(x=>x.reverses));
  const options=movements.filter(x=>!reversed.has(x.id)&&
-  ((x.receipt?.amountTotal!=null&&x.receipt?.rate!=null&&x.deltaMilli===x.receipt.milli&&(x.receipt.measure==='kg'?'g':x.receipt.measure)===item.unit)||
+  ((x.receipt?.amountTotal!=null&&x.receipt?.rate!=null&&x.deltaMilli===x.receipt.milli&&vet.baseUnit(x.receipt.measure)===item.unit)||
     (x.purchase?.amount!=null&&x.purchase?.count>0&&x.purchase.packaging?.measure===item.unit)));
  const row=options.reduce((best,x)=>!best||x.date>best.date||
   (x.date===best.date&&(x.recordedAt??'')>=(best.recordedAt??''))?x:best,null);
  if(!row)return null;
- if(row.purchase)return {amount:row.purchase.amount,packaging:{...row.purchase.packaging},date:row.date,source:'purchase'};
- const info=row.receipt, expected=info.measure==='kg'?'g':info.measure;
+ if(row.purchase)return {amount:row.purchase.amount,packaging:{...row.purchase.packaging},date:row.date,source:'purchase',...(detail?{recordedAt:row.pricedAt??row.recordedAt,basis:{amount:row.purchase.amount,capacity:row.purchase.packaging.capacity}}:{})};
+ const info=row.receipt, expected=vet.baseUnit(info.measure);
  // Never reinterpret a historical receipt if an old product unit was changed.
  if(expected!==item.unit)return null;
  if(info.count!=null){
-  return {amount:info.rate,packaging:{type:'contenant',measure:item.unit,capacity:(info.milli/1000)/info.count},date:row.date,source:'purchase'};
+  return {amount:info.rate,packaging:{type:'contenant',measure:item.unit,capacity:(info.milli/1000)/info.count},date:row.date,source:'purchase',...(detail?{recordedAt:row.pricedAt??row.recordedAt,basis:{amount:info.amountTotal,capacity:info.milli/1000}}:{})};
  }
- return {amount:info.amountTotal/(info.milli/1000),unit:item.unit,date:row.date,source:'purchase'};
+ return {amount:info.amountTotal/(info.milli/1000),unit:item.unit,date:row.date,source:'purchase',...(detail?{recordedAt:row.pricedAt??row.recordedAt,basis:{amount:info.amountTotal,capacity:info.milli/1000}}:{})};
+}
+// Use the applicable pharmacy price or latest actual priced receipt. Keep exact
+// purchase total/quantity as the billing basis; report rates are not editable.
+function vetReference(data,item,day){
+ // An initial purchase may also have created a reference price with the same ID.
+ const corrected=new Set((data?.movements??[]).filter(m=>m.rectification===true&&m.reverses&&m.date<=day).map(m=>m.reverses));
+ const listed=applicableVetPrice({...item,prices:(item?.prices??[]).filter(p=>!corrected.has(p.id))},day), bought=latestVetPurchasePrice(data??blank(),item,day,true);
+ if(!listed)return bought;
+ if(!bought)return listed;
+ if(bought.date>listed.effectiveDate||(bought.date===listed.effectiveDate&&(bought.recordedAt??'')>(listed.recordedAt??'')))return bought;
+ // Initial prices may be derived from fractional receipts. Prefer the precise
+ // receipt when both entries were recorded together.
+ if(bought.date===listed.effectiveDate&&bought.recordedAt===listed.recordedAt&&bought.basis)return bought;
+ return listed;
+}
+function vetPriceFields(quote){
+ if(!quote)return {price:'',priceBasis:undefined};
+ const candidate=quote.basis??(quote.packaging?{amount:quote.amount,capacity:quote.packaging.capacity}:null);
+ const basis=candidate&&Number.isSafeInteger(candidate.amount)&&candidate.amount>=0&&Number.isFinite(candidate.capacity)&&candidate.capacity>=0.001&&candidate.capacity<=1e9?candidate:null;
+ return {price:basis?vet.rateText(basis.amount,{capacity:basis.capacity}):vet.rateText(quote.amount,quote.packaging),priceBasis:basis??undefined};
+}
+function fillMissingVetPrices(state,orgId,farmId,itemId,sourceId){
+ // Only fill previously unpriced reports from the same product/unit and date.
+ // Never revalue a confirmed amount or archived band.
+ const c=moduleContext(state,orgId,farmId,'vet');
+ if(!c.edit)return state;
+ const item=c.data.items.find(x=>x.id===itemId);
+ if(!item||!vet.measures.includes(item.unit))return state;
+ const reports=require('../reports/model.cjs');
+ const bands=c.farm.bands.map(b=>{
+  if(b.archived||!a.canBand(c.org,state.session,c.farm,b))return b;
+  let next=b;
+  for(const row of Object.values(b.reports??{})){
+   const quote=vetReference(c.data,item,row.date);
+   if(!quote)continue;
+   const fields=vetPriceFields(quote);
+   for(const p of row.products??[])if(p.catalogId===itemId&&p.unit===item.unit&&p.price===null){
+    const mutation=JSON.stringify(['vet-price',sourceId,b.id,row.date,p.id]);
+    next=reports.priceProduct(next,row.date,p.id,fields.price,mutation,fields.priceBasis);
+   }
+  }
+  return next;
+ });
+ if(bands.every((x,i)=>x===c.farm.bands[i]))return state;
+ return {...state,organisations:state.organisations.map(o=>o.id===orgId?{...o,farms:o.farms.map(f=>f.id===farmId?{...f,bands}:f)}:o)};
+}
+function completeVetPurchasePrice(state,orgId,farmId,itemId,movementId,input){
+ const id=identifier(input.id);
+ const next=change(state,orgId,farmId,'vet',data=>{
+  const item=itemOf(data,itemId),row=data.movements.find(m=>m.id===movementId&&m.itemId===itemId);
+  check(row?.receipt&&row.receipt.amountTotal===null&&!row.reverses&&!data.movements.some(m=>m.reverses===movementId),'Cet achat est indisponible ou déjà valorisé.');
+  const old=row.receipt,form=old.count!=null?{count:old.count,capacity:old.capacity,capacityUnit:old.measure}:{quantity:(old.milli/1000/vet.factor(old.measure)).toFixed(3),measure:old.measure};
+  const receipt=purchaseDetails(item.unit,{...form,total:input.total,unitPrice:input.unitPrice},false);
+  check(receipt.milli===old.milli,'La quantité achetée a changé.');
+  return {...data,movements:data.movements.map(m=>m.id===movementId?{...m,receipt:{...old,amountTotal:receipt.amountTotal,rate:receipt.rate},pricedAt:new Date().toISOString(),pricedBy:state.session,priceEditId:id}:m)};
+ });
+ return fillMissingVetPrices(next,orgId,farmId,itemId,id);
 }
 function vetCount(state,orgId,farmId,itemId,input){
  const id=identifier(input.id),date=movementDate(input.date),reason=clean(input.reason,2,140,'Indiquez le motif du comptage.');
@@ -274,6 +333,56 @@ function vetPhoto(state,orgId,farmId,itemId,photo){
   const item=itemOf(data,itemId);check(!item.archived,'Réactivez ce produit avant modification.');
   return {...data,items:data.items.map(x=>x.id===itemId?{...x,photo}:x)};
  });
+}
+// A correction replaces an erroneous veterinary purchase or manual movement atomically.
+// The original, cancellation and corrected entry remain available in the history.
+function correctionPurchaseForm(row,item){
+ const r=row?.receipt,p=row?.purchase;
+ const base={quantity:'',measure:item.unit,count:'',capacity:'',capacityUnit:item.unit,total:'',unitPrice:''};
+ if(r?.count!=null)return {...base,count:String(r.count),capacity:String(r.capacity),capacityUnit:r.measure,total:r.amountTotal==null?'':String(r.amountTotal)};
+ if(p?.count!=null)return {...base,count:String(p.count),capacity:String(p.packaging.capacity),capacityUnit:p.packaging.measure,total:p.amount==null?'':String(p.count*p.amount)};
+ return {...base,quantity:String(Math.abs(row.deltaMilli)/1000),total:r?.amountTotal==null?'':String(r.amountTotal)};
+}
+const correctAsPurchase=(row,item)=>!!row&&row.deltaMilli>0&&row.countedMilli==null&&vet.measures.includes(item.unit);
+function rectifyVetMovement(state,orgId,farmId,itemId,movementId,input){
+ const id=identifier(input.id),when=movementDate(input.date),reason=clean(input.reason,2,140,'Indiquez le motif de la correction.');
+ const cancelId=identifier(id+'-undo');
+ const next=change(state,orgId,farmId,'vet',data=>{
+  const row=data.movements.find(m=>m.id===movementId&&m.itemId===itemId),item=itemOf(data,itemId);
+  check(row&&!row.reverses&&!row.source&&!item.archived,'Ce mouvement ne peut pas être rectifié ici.');
+  const prior=data.movements.find(m=>m.id===id);
+  const receipt=correctAsPurchase(row,item)?purchaseDetails(item.unit,input,true):null;
+  const counted=row.countedMilli!=null;
+  const qty=receipt?receipt.milli:counted&&/^0(?:[.,]0{1,3})?$/.test(String(input.quantity).trim())?0:quantityMilli(input.quantity);
+  const signature=JSON.stringify([movementId,when,reason,qty,receipt]);
+  if(prior){check(prior.corrects===movementId&&prior.correctionSignature===signature,'Cette saisie a déjà été utilisée.');return data;}
+  check(!data.movements.some(m=>m.reverses===movementId||m.id===cancelId),'Ce mouvement a déjà été rectifié.');
+  if(input.expected!==undefined)check(input.expected===JSON.stringify(row),'Le mouvement a changé. Rouvrez sa fiche avant de rectifier.');
+  const author=state.session,recordedAt=new Date().toISOString();
+  const undo={id:cancelId,itemId,date:row.date,deltaMilli:-row.deltaMilli,reason:'Annulation pour rectification : '+reason,author,recordedAt,reverses:movementId,rectification:true};
+  const baseline=availableMilli(data,itemId,when)+ (undo.date<=when?undo.deltaMilli:0);
+  const replacement={id,itemId,date:when,deltaMilli:counted?qty-baseline:row.deltaMilli<0?-qty:qty,reason,author,recordedAt,
+   corrects:movementId,correctionSignature:signature,...(receipt?{receipt}:{}),...(counted?{countedMilli:qty}:{})};
+  const added=[undo,replacement],reversed=new Set(data.movements.filter(m=>m.reverses).map(m=>m.reverses));
+  // A subsequent physical inventory remains authoritative; preserve its historical count.
+  const countDates=[...new Set(data.movements.filter(m=>m.itemId===itemId&&m.id!==movementId&&m.countedMilli!=null&&!reversed.has(m.id)&&m.date>=([row.date,when].sort()[0])).map(m=>m.date))].sort();
+  for(const d of countDates){
+   const drift=added.filter(m=>m.date<=d).reduce((sum,m)=>sum+m.deltaMilli,0);
+   if(!drift)continue;
+   check(d!==row.date&&d!==when,'Un comptage existe le même jour : rectifiez d’abord ce comptage ou conservez la quantité et la date.');
+   const adjustId=identifier(id+'-count-'+d);
+   check(!data.movements.some(m=>m.id===adjustId),'Identifiant de correction déjà utilisé.');
+   added.push({id:adjustId,itemId,date:d,deltaMilli:-drift,source:'vet-rectification-count',reason:'Conservation du comptage physique après rectification',author,recordedAt,correctionId:id});
+  }
+  const daily=new Map();
+  for(const m of [...timeline(data,itemId),...added])daily.set(m.date,(daily.get(m.date)??0)+m.deltaMilli);
+  let total=0;
+  for(const [d,delta] of [...daily].sort(([a],[b])=>a.localeCompare(b))){
+   total+=delta;check(Number.isSafeInteger(total)&&total>=0,'Stock insuffisant à la date '+d+'. Aucune rectification enregistrée.');
+  }
+  return {...data,movements:[...data.movements,...added]};
+ });
+ return fillMissingVetPrices(next,orgId,farmId,itemId,id);
 }
 function reverseMovement(state,orgId,farmId,kind,movementId,input){
  const id=identifier(input.id),when=movementDate(input.date),reason=clean(input.reason,2,140,'Indiquez le motif de la correction.');
@@ -343,4 +452,4 @@ function reconcileReports(data,bandId,entries,author,kind){
  }
  return accepted.length?{...data,movements:[...data.movements,...accepted]}:data;
 }
-module.exports={latestVetPurchasePrice,initialVetDetails,purchaseDetails,vetPurchase,vetCount,vetPhoto,reconcileReports,kinds,units,enabled,isOwner,canRead,canEdit,list,setModuleEnabled,addItem,createVetProduct,editVetProduct,applicableVetPrice,priceAt,setPrice,timeline,availableMilli,recordMovement,reverseMovement,setArchived};
+module.exports={correctionPurchaseForm,correctAsPurchase,rectifyVetMovement,vetPriceFields,vetReference,fillMissingVetPrices,completeVetPurchasePrice,latestVetPurchasePrice,initialVetDetails,purchaseDetails,vetPurchase,vetCount,vetPhoto,reconcileReports,kinds,units,enabled,isOwner,canRead,canEdit,list,setModuleEnabled,addItem,createVetProduct,editVetProduct,applicableVetPrice,priceAt,setPrice,timeline,availableMilli,recordMovement,reverseMovement,setArchived};

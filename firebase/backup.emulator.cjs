@@ -74,3 +74,33 @@ test('authentification, mot de passe oublié, règles inter-comptes, restauratio
  assert.equal(writes.filter(x=>x.status==='fulfilled').length,1);
  assert.equal((await cloud(phone2).status()).revision,2);
 });
+
+test('réinitialisation autorisée par les règles existantes ; anciens fragments absents et second compte intact',async()=>{
+ const p='Fictif-reset-782!',a=await verify('reset-owner@example.invalid',p),other=await verify('reset-other@example.invalid',p);
+ const repo=cloud(a),otherRepo=cloud(other);
+ let state=createLocalProfile(access.initialState(),'local-reset-owner','Recette reset');
+ state=access.createCompany(state,{id:'fake',name:'Fictive à effacer'});
+ state.organisations[0].note='ancienne donnée fictive'.repeat(18000);
+ const first=await repo.save(state,null,a.getCurrentUser().uid);
+ let independent=createLocalProfile(access.initialState(),'local-reset-other','Autre recette');
+ independent=access.createCompany(independent,{id:'other',name:'Entreprise également fictive'});
+ await otherRepo.save(independent,null,other.getCurrentUser().uid);
+ const {createBackupSync}=require('../mobile/features/cloudBackup/sync.cjs');
+ const {createLocalState}=require('../mobile/features/storage/local-state.cjs');
+ let local={...state,cloudBackupMeta:{...first,localMutation:0}};
+ const db=createLocalState({getItem:async()=>JSON.stringify(local),setItem:async(_,raw)=>{local=JSON.parse(raw);}});
+ await db.load();const sync=createBackupSync({auth:a,backup:repo});
+ const uid=a.getCurrentUser().uid;
+ const params={getState:()=>local,commit:f=>db.commit(f),expectedUid:uid,confirmation:'EFFACER',operationId:'reset-firebase-test',newProfileId:'local-blank-test',expectedMutation:0};
+ await sync.resetWorkspace(params);
+ assert.equal(local.organisations.length,0);
+ assert.equal((await repo.read()).state.organisations.length,0);
+ assert.equal((await otherRepo.read()).state.organisations[0].id,'other');
+ for(let i=1;i<12;i++){
+  const resp=await fetch(F+'/v1/projects/'+projectId+'/databases/(default)/documents/backupVaults/'+uid+'/pieces/p'+String(i).padStart(2,'0'),{headers:{Authorization:'Bearer '+await a.getIdToken()}});
+  assert.equal(resp.status,404);
+ }
+ const secondPhone=auth();await secondPhone.signIn('reset-owner@example.invalid',p);
+ assert.deepEqual((await cloud(secondPhone).read()).state.organisations,[]);
+ await assert.rejects(cloud(secondPhone).save(state,first.revision,uid),e=>e.code==='conflict');
+});

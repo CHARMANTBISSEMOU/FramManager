@@ -50,9 +50,9 @@ function createFirestoreBackup({projectId,auth,fetchImpl=globalThis.fetch,now=()
  }
  const doc=(s,path,fields,currentDocument)=>({update:{name:db+'/documents'+s.path+path,fields},...(currentDocument?{currentDocument}:{})});
  const slot=i=>'/pieces/p'+String(i).padStart(2,'0');
- async function status(){const s=await who(),h=await head(s);return h?{uid:s.uid,...h}:null;}
+ async function status(expectedUid){const s=await who(expectedUid),h=await head(s);return h?{uid:s.uid,...h}:null;}
  async function save(state,expectedRevision,expectedUid){
-  const s=await who(expectedUid), next=m.pack(state,expectedUid), h=await head(s);
+  const s=await who(expectedUid), next=m.pack(state,s.uid), h=await head(s);
   if((h?.revision??null)!==expectedRevision)throw failure('conflict');
   const revision=(h?.revision??0)+1, savedAt=now();
   if(!Number.isSafeInteger(revision)||!Number.isFinite(Date.parse(savedAt)))throw failure('invalid');
@@ -90,11 +90,22 @@ function createFirestoreBackup({projectId,auth,fetchImpl=globalThis.fetch,now=()
  }
  async function read(expectedUid){const snapshot=await readSnapshot(await who(expectedUid));if(!snapshot)return null;return {state:snapshot.state,meta:snapshot.meta};}
  async function verify(state,expectedUid){
-  const s=await who(expectedUid),local=m.pack(state,expectedUid),remote=await readSnapshot(s);
+  const s=await who(expectedUid),local=m.pack(state,s.uid),remote=await readSnapshot(s);
   if(!remote)return {matched:false,reason:'missing'};
   if(!sameParts(remote.parts,local.parts))return {matched:false,reason:'different',revision:remote.meta.revision};
   return {matched:true,meta:remote.meta};
  }
- return {status,save,read,verify};
+ async function clearWorkspace(blank,expectedRevision,expectedUid){
+  if(!expectedUid||blank.organisations?.length!==0||blank.requests?.length!==0||
+    (blank.feedStores?.length??0)!==0||(blank.moduleLinkRequests?.length??0)!==0||m.pack(blank).parts.length!==1)throw failure('invalid');
+  const receipt=await save(blank,expectedRevision,expectedUid),s=await who(expectedUid);
+  // Confirm absence of all legacy secondary slots and exact blank payload.
+  const leftovers=await Promise.all(Array.from({length:m.maxPieces-1},(_,i)=>request(s,s.path+slot(i+1),'GET',null,true)));
+  if(leftovers.some(Boolean))throw failure('unconfirmed');
+  const remote=await readSnapshot(s),local=m.pack(blank);
+  if(!remote||remote.meta.revision!==receipt.revision||remote.meta.savedAt!==receipt.savedAt||!sameParts(remote.parts,local.parts))throw failure('unconfirmed');
+  return remote.meta;
+ }
+ return {status,save,read,verify,clearWorkspace};
 }
 module.exports={createFirestoreBackup};

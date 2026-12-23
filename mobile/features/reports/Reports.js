@@ -8,6 +8,9 @@ import {Choice,PeriodFields} from '../PeriodFields';
 import VetProductFields from '../inventory/VetProductFields';
 const vet=require('../inventory/conditionnement.cjs');
 const m=require('./model.cjs'), a=require('../access/model.cjs'), pharmacy=require('./pharmacy.cjs'), stock=require('../inventory/model.cjs'), settings=require('../bandSettings/model.cjs');
+// Keep inline forms visually distinct from the report and their white input fields.
+const reportForm={backgroundColor:'#E3F2FD',borderColor:'#A5CBE8'};
+const nestedReportForm={backgroundColor:'#D6EBFA',borderColor:'#A5CBE8'};
 const n=new Intl.NumberFormat('fr-FR');
 const cash=x=>x==null?'Non valorisé':n.format(x)+' FCFA';
 const key=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
@@ -31,8 +34,8 @@ export default function Reports({state,route,go,back,commit}){
  const [heatingRevision]=useState(()=>route.name==='expense-heating-day'&&b?m.records(b)[route.date]?.rev:undefined);
  const [heatSaving,setHeatSaving]=useState(false),heatBusy=useRef(false);
  const [addingVet,setAddingVet]=useState(null);
- const [vetForm,setVetForm]=useState(vet.blankForm),[vetBusy,setVetBusy]=useState(false),vetSaving=useRef(false);
- const vetChoices=pharmacy.choices(state,route),miscChoices=farm?.preferences?.miscLabels??[];
+ const [vetForm,setVetForm]=useState(vet.blankForm),[vetBoughtOn,setVetBoughtOn]=useState(''),[vetBusy,setVetBusy]=useState(false),vetSaving=useRef(false);
+ const vetChoices=pharmacy.choices(state,route),vetData=farm?.inventory?.vet,miscChoices=farm?.preferences?.miscLabels??[];
  const entryDate=route.date??prior?.start;
  const [draft,draw]=useState(()=>b&&entryDate?m.draftShape(b,entryDate):{products:[]});
  const latest=useRef(draft);
@@ -46,6 +49,10 @@ export default function Reports({state,route,go,back,commit}){
  const fix=(transform,after,override=writeRight)=>{setError('');return commit(s=>a.updateBand(s,route.orgId,route.farmId,route.bandId,transform,override)).then(()=>after?.(),e=>setError(e.message));};
  const Err=error?<Text accessibilityRole="alert" style={ui.error}>{error}</Text>:null;
  const vetEnabled=stock.enabled(org,'vet'),canAddVet=vetEnabled&&stock.canEdit(state,route.orgId,route.farmId,'vet');
+ const costFor=(row,day,record)=>{try{
+  const priced=pharmacy.priceDraft({products:[row]},record,vetEnabled?vetData:null,day,false).products[0];
+  return m.vetPreview(priced);
+ }catch{return null;}};
  const vetPatch=(id,fn)=>update('products',latest.current.products.map(row=>row.id===id?fn(row):row));
  async function addVet(){
   if(vetSaving.current||!addingVet)return;
@@ -54,7 +61,7 @@ export default function Reports({state,route,go,back,commit}){
   const target=addingVet;
   try{
    await commit(s=>{
-    const result=pharmacy.createAndSelect(s,route,entryDate,today,vetForm,id,latest.current,target);
+    const result=pharmacy.createAndSelect(s,route,entryDate,vetBoughtOn||entryDate,vetForm,id,latest.current,target);
     selected=result.draft;
     return result.state;
    });
@@ -120,40 +127,44 @@ export default function Reports({state,route,go,back,commit}){
      const selected=Object.keys(drafts).filter(date=>(advance?date===d:date>=p.start&&date<=p.end)&&(records[date]||m.reportEntered(drafts[date])));
      saved=selected.length;
      empty=advance?0:p.count-new Set([...Object.keys(records).filter(date=>date>=p.start&&date<=p.end),...selected]).size;
-     return pharmacy.save(s,route,advance?d:p,key);
+     return pharmacy.save(s,route,advance?d:p,key,true);
     }).then(()=>{if(advance&&hasNext){nextTo();return;}setNotice(saved?(saved===1?'1 rapport enregistré.':saved+' rapports enregistrés.')+(empty>0?' '+empty+' jour'+(empty===1?' vide ignoré.':'s vides ignorés.'):''):'Aucune nouvelle saisie à enregistrer.');},e=>setError(e.message));
    };
    return <><Intro title={edit?'Saisir le rapport':'Consulter le rapport'} kicker={K} caption={fr(d)+(p.count>1?' · '+(m.bandDay(b,d)-m.bandDay(b,p.start)+1)+' sur '+p.count+' jours':'')}/>
     <View style={ui.pair}><View style={ui.fill}><Action compact label={'‹ Jour '+(age-1)} mode="quiet" disabled={prev<p.start||age<=1} onPress={()=>reportTo(prev,p,{replace:true})}/></View><View style={ui.fill}><Text style={[ui.note,{textAlign:'center'}]}>Jour {age}</Text></View><View style={ui.fill}><Action compact label={'Jour '+(age+1)+' ›'} mode="quiet" disabled={!hasNext} onPress={nextTo}/></View></View>
-    {!edit?<>{[['Mortalité',draft.deaths],['Ration (poulets consommés)',draft.consumed],['Aliment consommé en sacs',draft.sacks],['Chauffage',draft.fuel?.type?draft.fuel.type+' · '+draft.fuel.quantity+' × '+draft.fuel.price:draft.heating],['Observations',draft.observations]].map(([t,v])=><Tile key={t} title={t} detail={v||'Non saisi'}/>)}<Section>Produits vétérinaires</Section>{draft.products.map(x=><Tile key={x.id} title={x.name} detail={x.quantity+(x.unit?' '+x.unit:'')+' · '+(x.price?cash(Number(x.price)):'Prix à compléter')}/>)}</>:
+    {!edit?<>{[['Mortalité',draft.deaths],['Ration (poulets consommés)',draft.consumed],['Aliment consommé en sacs',draft.sacks],['Chauffage',draft.fuel?.type?draft.fuel.type+' · '+draft.fuel.quantity+' × '+draft.fuel.price+' · '+cash(m.heatingTotal(draft)):draft.heating],['Observations',draft.observations]].map(([t,v])=><Tile key={t} title={t} detail={v||'Non saisi'}/>)}<Section>Produits vétérinaires</Section>{draft.products.map(x=><Tile key={x.id} title={x.name} detail={x.quantity+(x.unit?' '+x.unit:'')+' · '+(m.vetPreview(x)===null?'Prix à compléter':cash(m.vetPreview(x)))}/>)}</>:
     <><View style={ui.pair}><View style={ui.fill}><Field label="Mortalité" value={draft.deaths} onChangeText={v=>update('deaths',v)} keyboardType="number-pad"/></View><View style={ui.fill}><Field label="Ration (poulets consommés)" value={draft.consumed} onChangeText={v=>update('consumed',v)} keyboardType="number-pad"/></View></View>
      <Field label="Aliment consommé (sacs)" value={draft.sacks} onChangeText={v=>update('sacks',v)} keyboardType="decimal-pad"/>
      {!!draft.sacks&&<Text style={ui.muted}>{(feedItem?feedItem.name+' · ':'')+(rate?.price!=null?cash(rate.price)+' / sac':'Prix à compléter dans les paramètres de la bande')}</Text>}
-     <Tile title="Chauffage" detail={draft.fuel?.type} onPress={()=>setHeatingOpen(!heatingOpen)}/>
-     {heatingOpen&&<View style={ui.box}><Choice label="Type de chauffage" value={draft.fuel?.type} items={['Bois','Charbon','Gaz']} onChange={type=>update('fuel',{...latest.current.fuel,type})}/>
+     <Tile title="Chauffage" detail={[draft.fuel?.type,m.heatingTotal(draft)!==null?cash(m.heatingTotal(draft)):null].filter(Boolean).join(' · ')} onPress={()=>setHeatingOpen(!heatingOpen)}/>
+     {heatingOpen&&<View style={[ui.box,reportForm]}><Choice label="Type de chauffage" value={draft.fuel?.type} items={['Bois','Charbon','Gaz']} onChange={type=>update('fuel',{...latest.current.fuel,type})}/>
       <Field label="Quantité" value={draft.fuel?.quantity??''} onChangeText={quantity=>update('fuel',{...latest.current.fuel,quantity})} keyboardType="decimal-pad"/>
       <Field label="Prix unitaire" value={draft.fuel?.price??''} onChangeText={price=>update('fuel',{...latest.current.fuel,price})} keyboardType="number-pad"/>
+      <Text accessibilityLiveRegion="polite" style={ui.tileTitle}>Total chauffage du jour : {m.heatingTotal(draft)===null?'À calculer':cash(m.heatingTotal(draft))}</Text>
       <Action compact mode="quiet" label="Effacer le chauffage" onPress={()=>{const next={...latest.current,heating:'',fuel:null};latest.current=next;draw(next);fix(x=>m.saveDraft(x,entryDate,next));}}/>
      </View>}
      <View style={ui.box}><Text style={ui.tileTitle}>Produits vétérinaires</Text>
-      {draft.products.map((row,i)=><View key={row.id} style={{gap:5}}>
+      {draft.products.map((row,i)=><View key={row.id} style={[ui.box,reportForm]}>
        <Choice label={'Produit '+(i+1)} value={row.name} items={vetChoices.map(x=>x.name)}
-        onCreate={!vetEnabled?newCatalogItem('vetProducts'):undefined} createLabel="Créer un produit vétérinaire"
+        onCreate={!vetEnabled?newCatalogItem('vetProducts'):undefined} inlineFormStyle={nestedReportForm} createLabel="Créer un produit vétérinaire"
         onChange={name=>vetPatch(row.id,x=>pharmacy.select(x,vetChoices.find(v=>v.name===name)??{name},d))}/>
        {row.catalogId?<Text style={ui.muted}>{vetEnabled?'Catalogue de cette ferme · '+row.unit:'Catalogue désactivé · aucun mouvement de stock'}</Text>:
         <Field label="Nom du produit (saisie ponctuelle)" value={row.name} maxLength={90} onChangeText={name=>vetPatch(row.id,x=>({...x,name}))}/>}
-       {canAddVet&&addingVet!==row.id&&<Action compact mode="quiet" label="Créer dans la pharmacie" onPress={()=>{setAddingVet(row.id);setVetForm({...vet.blankForm,name:row.name});}}/>}
-       {canAddVet&&addingVet===row.id&&<View style={ui.box}>
-        <VetProductFields value={vetForm} onChange={setVetForm} categoryItems={farm?.inventory?.vet?.items??[]}/>
-        {entryDate<today&&<Text style={ui.muted}>Un achat saisi ici est daté d’aujourd’hui. Pour ce rapport antérieur, renseignez le prix historique de la consommation si nécessaire.</Text>}
+       {canAddVet&&addingVet!==row.id&&<Action compact mode="quiet" label="Créer dans la pharmacie" onPress={()=>{setAddingVet(row.id);setVetForm({...vet.blankForm,name:row.name});setVetBoughtOn(entryDate);}}/>}
+       {canAddVet&&addingVet===row.id&&<View style={[ui.box,nestedReportForm]}>
+        <VetProductFields value={vetForm} onChange={setVetForm} categoryItems={vetData?.items??[]} inlineFormStyle={reportForm}/>
+        <Field label="Date d’achat (AAAA-MM-JJ)" value={vetBoughtOn} onChangeText={setVetBoughtOn} maxLength={10}/>
+        <Text style={ui.muted}>Indiquez la date réelle de l’achat. Si le prix manque, complétez-le plus tard dans la Pharmacie.</Text>
         <Action compact label="Créer et utiliser" disabled={vetBusy} onPress={addVet}/>
         <Action compact mode="quiet" label="Annuler" disabled={vetBusy} onPress={()=>setAddingVet(null)}/>
        </View>}
-       <Field label={row.unit?'Quantité ('+row.unit+')':'Quantité'} value={row.quantity} onChangeText={quantity=>vetPatch(row.id,x=>({...x,quantity}))} keyboardType="decimal-pad"/>
-       <Field label={row.unit?'Prix par '+row.unit+' (FCFA)':'Prix unitaire (FCFA)'} value={row.price} placeholder="Prix à compléter" onChangeText={price=>vetPatch(row.id,x=>({...x,price,priceBasis:undefined}))} keyboardType="decimal-pad"/>
+       {!row.catalogId&&<Choice label="Unité de consommation" value={row.unit} items={vet.measures} onChange={unit=>vetPatch(row.id,x=>({...x,unit,quantity:x.unit&&x.unit!==unit?'':x.quantity,price:'',priceBasis:undefined}))}/>}
+       {row.catalogId&&!vet.measures.includes(row.unit)&&<Text style={ui.note}>Ancienne unité : créez un article en g ou ml pour une nouvelle consommation. L’historique reste conservé.</Text>}
+       <Field label={'Quantité consommée '+(row.unit?'('+row.unit+')':'(g ou ml)')} value={row.quantity} onChangeText={quantity=>vetPatch(row.id,x=>({...x,quantity}))} keyboardType="decimal-pad"/>
+       {!!row.name&&<Text accessibilityLiveRegion="polite" style={ui.muted}>{costFor(row,d,recorded)===null?'Montant : prix à compléter dans la Pharmacie':'Montant calculé : '+cash(costFor(row,d,recorded))}</Text>}
        <Action compact mode="quiet" label="Retirer la ligne" onPress={()=>{if(addingVet===row.id)setAddingVet(null);update('products',latest.current.products.filter(x=>x.id!==row.id));}}/>
       </View>)}
-      <Action mode="quiet" label="＋ Ajouter une ligne" onPress={()=>update('products',[...latest.current.products,{id:key(),name:'',quantity:'',price:''}])}/>
+      <Action mode="quiet" label="＋ Ajouter une ligne" onPress={()=>update('products',[...latest.current.products,{id:key(),name:'',quantity:'',unit:'',price:''}])}/>
      </View>
      <Field label="Observations" value={draft.observations} onChangeText={v=>update('observations',v)} placeholder="Ajouter une note" multiline maxLength={500}/>
      {Err}{!!notice&&<Text accessibilityLiveRegion="polite" style={ui.note}>{notice}</Text>}{hasNext&&<Action label={'Enregistrer et passer au jour '+(age+1)} onPress={()=>save(true)}/>}
@@ -174,6 +185,16 @@ export default function Reports({state,route,go,back,commit}){
    <Tile title="Produits vétérinaires" detail={cash(vet.reduce((n,x)=>n+(x.amount??0),0))+' · '+vet.filter(x=>x.amount===null).length+' prix manquant(s)'} onPress={()=>nav('expense-vet')}/>
    {edit&&<Action label="Ajouter une dépense" onPress={()=>nav('expense-add')}/>}
    <Action label="Voir le journal des charges" mode="outline" onPress={()=>nav('expense-journal')}/>
+  </>;
+ }
+ if(route.name==='expense-vet'){
+  const groups=m.vetExpenses(b),missing=groups.reduce((sum,x)=>sum+x.missingCount,0);
+  return <><Intro kicker={K} title="Produits vétérinaires" caption="Coût cumulé par produit pour cette bande."/>
+   <Tile tint title={cash(groups.reduce((sum,x)=>sum+x.amount,0))} detail={'Charges confirmées'+(missing?' · '+missing+' prix à compléter':'')}/>
+   {groups.length?groups.map(x=><Tile key={x.id} title={x.label}
+    detail={(x.pricedCount?cash(x.amount)+(x.missingCount?' confirmés':''):'Non valorisé')+(x.missingCount?' · '+x.missingCount+' prix à compléter':'')}
+    onPress={x.missingRowId?()=>nav('expense-price',{rowId:x.missingRowId}):undefined}/>):<Text style={ui.muted}>Aucun produit vétérinaire utilisé.</Text>}
+   {!!missing&&<Action mode="outline" label="Prix à compléter" onPress={()=>nav('expense-pending')}/>}
   </>;
  }
  if(route.name==='expense-heating'){
@@ -205,6 +226,7 @@ export default function Reports({state,route,go,back,commit}){
     {heatingEdit.fuel?.type?<><Field label="Quantité" value={heatingEdit.fuel?.quantity??''} onChangeText={value=>updateFuel('quantity',value)} keyboardType="decimal-pad"/>
       <Field label="Prix unitaire (FCFA)" value={heatingEdit.fuel?.price??''} onChangeText={value=>updateFuel('price',value)} keyboardType="number-pad"/></>:
       <Field label="Ancien montant global (FCFA)" value={heatingEdit.heating??''} onChangeText={heating=>setHeatingEdit(x=>({...x,heating}))} keyboardType="number-pad"/>}
+    <Text accessibilityLiveRegion="polite" style={ui.tileTitle}>Total du jour : {m.heatingTotal(heatingEdit)===null?'À calculer':cash(m.heatingTotal(heatingEdit))}</Text>
     {Err}{pos.next&&<Action label="Enregistrer et suivant" disabled={heatSaving} onPress={()=>save(pos.next)}/>}
     <Action mode={pos.next?'outline':'primary'} label="Enregistrer" disabled={heatSaving} onPress={()=>save(null)}/>
     {pos.previous&&<Action mode="quiet" label="Enregistrer et précédent" disabled={heatSaving} onPress={()=>save(pos.previous)}/>}
@@ -217,7 +239,7 @@ export default function Reports({state,route,go,back,commit}){
  if(route.name==='expense-pending'){
    const missing=journal.filter(x=>x.amount===null);
    return <><Intro kicker={K} title="Prix à compléter" caption="Ces dépenses ne sont pas encore comprises dans le résultat."/>
-    {missing.length?missing.map(x=><Tile key={x.id} title={x.label} detail={fr(x.date)+' · Prix manquant'} onPress={x.category==='vet'?()=>nav('expense-price',{rowId:x.id}):x.category==='feed'&&edit?()=>nav('expense-feed-price'):undefined}/>):<Text style={ui.muted}>Tous les prix sont renseignés.</Text>}
+    {missing.length?missing.map(x=><Tile key={x.id} title={x.label} detail={fr(x.date)+' · Prix manquant'} onPress={x.category==='vet'?()=>nav('expense-price',{rowId:x.id}):x.category==='feed'&&edit?()=>nav(a.can(org,state.session,'band.manage')?'feed-store-link':'expense-feed-price'):undefined}/>):<Text style={ui.muted}>Tous les prix sont renseignés.</Text>}
    </>;
  }
  if(route.name==='expense-add'){
@@ -244,6 +266,9 @@ export default function Reports({state,route,go,back,commit}){
  if(route.name==='expense-price'){
    const row=journal.find(x=>x.id===route.rowId&&x.category==='vet');
    if(!row)return <Intro title="Produit indisponible"/>;
+   if(row.catalogId&&row.amount===null)return <><Intro kicker={K} title="Prix à compléter dans la Pharmacie" caption={row.label}/>
+    <Tile title={row.label} detail={fr(row.date)+' · Quantité : '+n.format(row.quantity)+' '+(row.unit??'')}/>
+    {stock.canRead(state,route.orgId,route.farmId,'vet')?<Action label="Ouvrir le produit en pharmacie" onPress={()=>go({name:'inventory-item',orgId:route.orgId,farmId:route.farmId,kind:'vet',itemId:row.catalogId})}/>:<Text style={ui.note}>Demandez au responsable de la pharmacie de compléter le prix de l’achat ou son tarif applicable.</Text>}</>;
    return <><Intro kicker={K} title="Prix à renseigner" caption="Complétez le rapport d’origine sans créer une deuxième dépense."/>
     <Tile tint title={row.label} detail={fr(row.date)+' · Quantité : '+n.format(row.quantity)}/>{edit&&row.amount===null&&<Field label={row.unit?'Prix en FCFA par '+row.unit:'Prix unitaire en FCFA'} value={amount} onChangeText={changeAmount} keyboardType="decimal-pad" maxLength={29}/>}
     {row.amount!==null&&<Tile title="Montant confirmé" detail={cash(row.amount)}/>}
@@ -280,15 +305,21 @@ export default function Reports({state,route,go,back,commit}){
   {!kind&&route.name==='expense-journal'&&<Tile tint title="Montant de départ" detail={cash(b.costs)+' · Valeur initiale de la bande'}/>}
   {kind==='feed'&&<Tile tint title={cash(list.reduce((sum,x)=>sum+(x.amount??0),0))} detail={b.feedCostMode==='manual'?'Achats saisis dans les dépenses':n.format(list.filter(x=>x.amount!==null).reduce((sum,x)=>sum+(x.quantity??0),0))+' sacs valorisés'}/>}
   {kind==='feed'&&<>
-   {edit&&<><Action label="Modifier le prix par âge" onPress={()=>nav('expense-feed-price')}/>
-    {a.can(org,state.session,'band.manage')&&<Action mode="outline" label="Associer une formule du Magasin" onPress={()=>nav('feed-store-link')}/>}
+   {edit&&<>{a.can(org,state.session,'band.manage')&&<Action label="Choisir ou modifier un tarif du Magasin" onPress={()=>nav('feed-store-link')}/>}
+    <Action mode="quiet" label="Prix manuel de cette bande (facultatif)" onPress={()=>nav('expense-feed-price')}/>
     <Tile title={b.feedCostMode==='manual'?'Mode : achats saisis':'Mode : consommation valorisée'} detail="Une seule méthode entre dans le bilan. Les données de l’autre restent conservées."/>
     <Action mode="quiet" label={b.feedCostMode==='manual'?'Utiliser les quantités des rapports':'Utiliser les achats saisis dans les dépenses'} onPress={()=>fix(x=>({...x,feedCostMode:x.feedCostMode==='manual'?'computed':'manual'}))}/>
     {b.feedCostMode==='manual'&&<Action mode="outline" label="Ajouter un achat d’aliment" onPress={()=>nav('expense-add',{category:'feedManual'})}/>}</>}
-   {Err}<Section>Détail par date</Section></>}
-  {list.length?list.map(x=><View key={x.id} style={{gap:5}}><Tile title={x.label} detail={fr(x.date)+' · '+cash(x.amount)+(x.feedRate?.tariffCode?' · '+cash(x.feedRate.price)+' / sac · Tarif '+x.feedRate.tariffCode+' · '+x.feedRate.storeName:x.source==='report'?' · Rapport d’origine':' · Saisie manuelle')} onPress={x.category==='vet'?()=>nav('expense-price',{rowId:x.id}):x.category==='heating'&&x.source==='report'?()=>nav('expense-heating-day',{date:x.date}):x.source==='report'&&canReadReport?()=>reportTo(x.date):undefined}/>
+   {Err}<Section>{b.feedCostMode==='manual'?'Achats saisis':'Consommation par âge et tarif'}</Section></>}
+  {kind==='feed'&&b.feedCostMode!=='manual'?(m.feedPeriods(b).length?m.feedPeriods(b).map((p,i)=><View key={p.from+'/'+i} style={ui.box}>
+   <Text style={ui.tileTitle}>{p.age} · {p.formula}</Text><Text style={ui.muted}>{'J'+p.firstDay+' à J'+p.lastDay+' · '+p.days+' jour(s) · '+fr(p.from)+' au '+fr(p.to)}</Text>
+   <Text style={ui.muted}>{p.code?'Tarif '+p.code+' · '+(p.storeName??'Magasin'):'Prix de bande'} · {cash(p.price)} / sac</Text>
+   <View style={ui.moneyRow}><Text style={ui.fieldLabel}>{n.format(p.quantity)} sacs</Text><Text style={ui.metricVal}>{cash(p.amount)}</Text></View>
+   {p.missingQuantity>0&&<Text style={ui.error}>{n.format(p.missingQuantity)} sacs non valorisés</Text>}
+   {p.recordedDays<p.days&&<Text style={ui.muted}>{p.recordedDays} jours renseignés sur {p.days}</Text>}
+  </View>):<Text style={ui.muted}>Aucune consommation enregistrée.</Text>):list.length?list.map(x=><View key={x.id} style={{gap:5}}><Tile title={x.label} detail={fr(x.date)+' · '+cash(x.amount)+(x.feedRate?.tariffCode?' · '+cash(x.feedRate.price)+' / sac · Tarif '+x.feedRate.tariffCode+' · '+x.feedRate.storeName:x.source==='report'?' · Rapport d’origine':' · Saisie manuelle')} onPress={x.category==='vet'?()=>nav('expense-price',{rowId:x.id}):x.category==='heating'&&x.source==='report'?()=>nav('expense-heating-day',{date:x.date}):x.source==='report'&&canReadReport?()=>reportTo(x.date):undefined}/>
    {x.attachment&&<Image accessibilityLabel={'Justificatif : '+x.label} source={{uri:x.attachment}} style={{width:92,height:76,borderRadius:7}}/>}</View>):<Text style={ui.muted}>Aucune ligne enregistrée ici.</Text>}
-  {kind==='feed'&&<><Tile tint title="Corriger à la source" detail={'Quantités : rapport d’origine.\nPrix de cette bande : Modifier le prix par âge.'}/>{canReadReport&&<Action mode="outline" label="Ouvrir les rapports d’origine" onPress={()=>nav('report-period')}/>}</>}
+  {kind==='feed'&&<><Tile tint title="Corriger à la source" detail={'Quantités : rapport d’origine.\nPrix : choisir un tarif du Magasin ou un prix manuel facultatif.'}/>{canReadReport&&<Action mode="outline" label="Ouvrir les rapports d’origine" onPress={()=>nav('report-period')}/>}</>}
   {route.name==='expense-manual'&&edit&&<Action label="Ajouter une dépense" onPress={()=>nav('expense-add')}/>}
  </>;
 }

@@ -108,3 +108,78 @@ test('contrat Magasin : achat, inventaire et prévision ne publient pas de tarif
  assert.equal(ops.stockAt(m.mine(s)[0],maize.id,day3),120);
  assert.equal(ops.stockAt(m.mine(s)[0],bran.id,day3),1);
 });
+test('un tarif récent préremplit tous ses prix, zéro et vide distincts, puis s’applique aux seules bandes cochées',()=>{
+ let s=r.saveTariff(state(),'mag',input);
+ let store=m.mine(s)[0],formula=store.formulas[0];
+ const draft=r.initialTariffDraft(store,formula,'2026-11-01');
+ assert.deepEqual(draft.prices,{mais:'150',son:'4500'});
+ assert.equal(draft.previous.code,1);
+ assert.deepEqual(r.valueRecipe(formula.recipe,{...draft.prices,mais:'160'}).totals.map(x=>x.amount),[8000,7525]);
+ const second={...input,id:'new-tariff',effectiveDate:'2026-11-01',prices:{...draft.prices,mais:'160'},targets:[select('org1')]};
+ s=r.saveTariff(s,'mag',second);
+ assert.equal(m.reference(s,lookup(s,'org1'),'2026-10-25').price,7125);
+ assert.equal(m.reference(s,lookup(s,'org1'),'2026-11-01').price,7525);
+ assert.equal(m.reference(s,lookup(s,'org2'),'2026-11-01').price,7125);
+ assert.equal(m.reference(s,lookup(s,'org3'),'2026-11-01'),null);
+ s=r.saveTariff(s,'mag',{...input,id:'blank-zero',prices:{mais:'0',son:''},targets:[]});
+ store=m.mine(s)[0];formula=store.formulas[0];
+ assert.deepEqual(r.initialTariffDraft(store,formula,'2026-11-01').prices,{mais:'0',son:''});
+ s=r.saveRecipe(s,'mag',{...compose,ingredients:compose.ingredients.map(i=>i.id==='mais'?{...i,packKg:50}:i)});
+ store=m.mine(s)[0];formula=store.formulas[0];
+ const changed=r.initialTariffDraft(store,formula,'2026-11-01');assert.deepEqual(changed.prices,{mais:'',son:''});
+ assert.equal(changed.sources.mais.kind,'changed');assert.equal(changed.sources.son.kind,'missing');
+});
+test('un premier tarif propose les derniers prix de stock connus, sans publier ni modifier les bandes',()=>{
+ let s=state();const ops=require('../storeOps/model.cjs');
+ let store=m.mine(s)[0],formula=store.formulas[0];
+ const item=ops.recipeStockItem(store,formula.recipe.ingredients[0]);
+ s=ops.recordBatch(s,'mag','purchase',{id:'test-stock',date:'2026-10-10',rows:[{ingredientId:item.id,quantity:'3',mode:'total',amount:'451'}]});
+ store=m.mine(s)[0];formula=store.formulas[0];
+ const draft=r.initialTariffDraft(store,formula,'2026-10-10');
+ assert.deepEqual(draft.prices,{mais:'150',son:''});
+ assert.equal(draft.sources.mais.kind,'purchase');assert.equal(draft.sources.mais.rounded,true);
+ assert.equal(r.initialTariffDraft(store,formula,'2026-10-09').prices.mais,'');
+ assert.equal(m.reference(s,lookup(s,'org1'),'2026-10-10'),null);
+});
+
+test('une formule locale sur ferme liée est reprise comme prix au sac, sans inventer les ingrédients',()=>{
+ let s=state();
+ s={...s,moduleLinkRequests:[{kind:'feed',status:'accepted',source:{storeId:'mag'},target:{orgId:'org1',farmId:'farm'}}]};
+ s=a.updateBand(s,'org1','farm','band',b=>({...b,feedChanges:[{id:'manual',name:'Recette locale',day:1,stages:[{from:1,override:9000},{from:15,override:10000}]}]}));
+ const scope=r.localPriceFormulas(s,'mag')[0];
+ assert.equal(scope.name,'Recette locale');assert.deepEqual(scope.stages.map(x=>x.amount),[9000,10000]);
+ s=r.importLocalFormula(s,'mag',scope,'imported');
+ const f=m.mine(s)[0].formulas.find(x=>x.id==='imported');
+ assert.deepEqual(r.priceStageDraft(m.mine(s)[0],f),{'age-1':'9000','age-2':'10000'});
+ s=r.saveTariff(s,'mag',{id:'local-tariff',formulaId:f.id,prices:{'age-1':'7000','age-2':'8000'},effectiveDate:'2026-10-12',targets:[select('org1')]});
+ const settings=require('../bandSettings/model.cjs');
+ assert.equal(settings.bandReference(s,lookup(s,'org1'),2,'2026-10-11').price,9000);
+ assert.equal(settings.bandReference(s,lookup(s,'org1'),3,'2026-10-12').price,7000);
+ assert.equal(settings.bandReference(s,lookup(s,'org1'),15,'2026-10-24').price,8000);
+ assert.equal(r.localPriceFormulas({...s,session:'stranger'},'mag').length,0);
+});
+test('réutiliser un tarif sauvegardé revalorise les rapports à la date choisie et pas les autres bandes',()=>{
+ const reports=require('../reports/model.cjs');
+ let s=state();const mk=(date)=>({date,sacks:2,heating:null,products:[],feedRate:{price:1000}});
+ for(const org of ['org1','org2'])s=a.updateBand(s,org,'farm','band',b=>({...b,reports:{
+  '2026-10-10':mk('2026-10-10'),'2026-10-11':mk('2026-10-11'),'2026-10-12':mk('2026-10-12')
+ }}));
+ s=r.saveTariff(s,'mag',{...input,targets:[]});
+ s=r.applySavedTariff(s,'mag','test1','2026-10-11',[select('org1')]);
+ assert.deepEqual(reports.journal(lookup(s,'org1')).map(x=>x.amount),[15000,15000,2000]);
+ assert.deepEqual(reports.journal(lookup(s,'org2')).map(x=>x.amount),[2000,2000,2000]);
+ const p=reports.feedPeriods(lookup(s,'org1'));
+ assert.deepEqual(p.map(x=>[x.firstDay,x.lastDay,x.days,x.quantity,x.amount,x.code]),[[1,1,1,2,2000,null],[2,3,2,4,30000,1]]);
+ assert.equal(r.linkedFarmRows(s,'mag').length,1);
+ assert.equal(m.mine(s)[0].tariffs.length,1);
+});
+test('un changement de tarif au milieu d’un âge crée une nouvelle période, puis le nouvel âge',()=>{
+ const reports=require('../reports/model.cjs');let s=r.saveTariff(state(),'mag',input);
+ s=r.saveTariff(s,'mag',{...input,id:'other',effectiveDate:'2026-10-13',prices:{mais:'160',son:'4500'},targets:[select('org1')]});
+ const b=lookup(s,'org1');
+ const dates=['2026-10-10','2026-10-11','2026-10-13','2026-10-14','2026-10-25'];
+ const records=Object.fromEntries(dates.map(date=>[date,{date,sacks:2,heating:null,products:[],feedRate:m.reference(s,b,date)}]));
+ const p=reports.feedPeriods({...b,reports:records});
+ assert.deepEqual(p.map(x=>[x.age,x.code,x.quantity,x.amount]),[['Pré-démarrage',1,4,30000],['Pré-démarrage',2,4,32000],['Finition',2,2,15050]]);
+ assert.equal(p.reduce((n,x)=>n+x.amount,0),reports.journal({...b,reports:records}).reduce((n,x)=>n+x.amount,0));
+});

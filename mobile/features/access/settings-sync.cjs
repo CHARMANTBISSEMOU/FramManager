@@ -3,6 +3,7 @@ const {mutationOf}=require('../cloudBackup/model.cjs');
 const freshFor=5*60*1000;
 function syncStatus(state,user,configured,now=Date.now(),proof=null){
  const no=message=>({synced:false,message});
+ if(state?.cloudResetPending)return no('Réinitialisation non terminée. Terminez-la avant toute sauvegarde.');
  if(!configured)return no('Sauvegarde en ligne non configurée. Les données restent sur cet appareil.');
  if(!user?.uid)return no('Connectez-vous dans Profil pour accéder à la synchronisation.');
  if(user.emailVerified!==true)return no('Vérifiez votre adresse e-mail pour utiliser la sauvegarde.');

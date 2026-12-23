@@ -13,10 +13,7 @@ const rn={
 };
 rn.TextInput.State={currentlyFocusedInput:()=>null};
 const files=new Map();
-const kv={getItem:async k=>k==='frammanager-v2-local-state-v1'?raw:files.get(k)??null,setItem:async(k,x)=>{
- files.set(k,x);
- if(k==='frammanager-v2-local-state-v1')raw=x;
-}};
+const kv={getItem:async k=>k==='frammanager-v2-local-state-v1'?raw:files.get(k)??null,setItem:async(k,x)=>{files.set(k,x);if(k==='frammanager-v2-local-state-v1')raw=x;}};
 const mocks={'react-native':rn,'react-native-safe-area-context':rn,'expo-status-bar':rn,'expo-sqlite/kv-store':kv,'expo-updates':{isEnabled:false},
  'expo-audio':{useAudioPlayer:()=>({play(){},pause(){},seekTo:async()=>{}}),useAudioPlayerStatus:()=>({playing:false,duration:9,currentTime:0})},
  'expo-print':{printToFileAsync:async({html})=>{assert.match(html,/Produit essai/);return {uri:'file:///devis.pdf'};}},
@@ -40,10 +37,18 @@ async function render(){await act(async()=>{root=create(R.createElement(App));aw
 const text=(n)=>typeof n==='string'||typeof n==='number'?String(n):typeof n==='object'&&n!==null&&n.children?n.children.map(text).join(' '):'';
 function has(s){assert(root.root.findAllByType('Text').some(n=>text(n).includes(s)), 'Texte absent : '+s);}
 function choose(label){const list=root.root.findAllByType('Pressable');return list.find(n=>n.props.accessibilityLabel===label)||list.find(n=>n.findAllByType('Text').some(t=>text(t)===label));}
+function rightHeader(label){const row=root.root.findAllByType('View').find(v=>flatten(v.props.style).justifyContent==='space-between'&&v.findAllByType('Pressable').some(x=>x.props.accessibilityLabel===label)&&v.findAllByType('Pressable').some(x=>x.props.accessibilityLabel==='Retour'));assert(row,'En-tête espacé absent');const labels=row.findAllByType('Pressable').map(x=>x.props.accessibilityLabel);assert(labels.indexOf('Retour')<labels.indexOf(label));}
 async function tap(label){const n=choose(label);assert(n,'Bouton absent : '+label+' / '+root.root.findAllByType('Pressable').map(x=>x.props.accessibilityLabel||text(x.findAllByType('Text')[0])).join(', '));assert.notEqual(n.props.disabled,true,'Bouton désactivé : '+label);await act(async()=>{await n.props.onPress();await timeout();});}
-async function input(label,value,index=0){const n=root.root.findAllByType('TextInput').filter(x=>x.props.accessibilityLabel===label)[index];assert(n,'Champ absent : '+label);await act(async()=>n.props.onChangeText(value));}
+async function input(label,value){const n=root.root.findAllByType('TextInput').find(x=>x.props.accessibilityLabel===label);assert(n,'Champ absent : '+label);await act(async()=>n.props.onChangeText(value));}
+function insideBlueForm(label,color='#E3F2FD'){
+ const field=root.root.findAllByType('TextInput').find(x=>x.props.accessibilityLabel===label);
+ assert(field,'Champ absent : '+label);
+ let node=field.parent;
+ while(node){if(flatten(node.props.style).backgroundColor===color)return;node=node.parent;}
+ assert.fail('Fond bleu clair absent autour de '+label);
+}
 const back=()=>tap('Retour');
-async function toggle(label,value,index=0){const n=root.root.findAllByType('Switch').filter(x=>x.props.accessibilityLabel===label)[index];assert(n,'Interrupteur absent : '+label);await act(async()=>{await n.props.onValueChange(value);await timeout();});}
+async function toggle(label,value){const n=root.root.findAllByType('Switch').find(x=>x.props.accessibilityLabel===label);assert(n,'Interrupteur absent : '+label);await act(async()=>{await n.props.onValueChange(value);await timeout();});}
 async function follow(label,target){await tap(label);has(target); await back();}
 (async()=>{
  await loadApp();
@@ -67,31 +72,34 @@ async function follow(label,target){await tap(label);has(target); await back();}
  const h=root.root.findAllByType('View').filter(x=>x.props.style?.minHeight===52);assert(h.length);
  const backButton=choose('Retour'); assert.equal(backButton.props.style({pressed:false}).height,44);
  assert(!choose('Grande'));assert(!choose('Mise à jour de l’application'));
- has('Non synchronisées');await tap('Suivre le guide');has('Bande de démonstration');await tap('Quitter le guide');has('Affichage');
+ has('Non synchronisées');await tap('Réinitialiser mes données');has('Réinitialiser mes données');has('Non connecté');assert(!choose('Effacer ici et sur Firebase'));assert(choose('Connexion Firebase'));await back();await tap('Suivre le guide');has('Bande de démonstration');await tap('Quitter le guide');has('Affichage');
  await tap('Taille du texte : Standard');await tap('Grande');assert.equal(JSON.parse(raw).devicePreferences.textSize,'l');await back();has('Entreprises');
  await tap('＋ Créer une entreprise');has('Créer mon espace local');await input('Votre nom','Essai sur simulateur');await tap('Créer et continuer');has('Créer une entreprise');
  await input('Nom de l’entreprise','Entreprise essai');await tap('Créer l’entreprise');has('Entreprise essai');
- await follow('Invitations','Codes');await follow('Évolution','Bandes en cours');await follow('Modules','Suivre le stock');
+ const companyId=JSON.parse(raw).organisations[0].id;rightHeader('Paramètres de l’entreprise');
+ assert(!choose('Modifier l’entreprise'));assert(!choose('Modules'));assert(!choose('Invitations'));assert(!choose('Évolution'));
+ await tap('Paramètres de l’entreprise');has('Paramètres de l’entreprise');assert(!choose('Paramètres de l’entreprise'));
+ await tap('Modifier l’entreprise');has('Modifier l’entreprise');
+ await input('Nom de l’entreprise','Entreprise renommée');await tap('Enregistrer le nom');has('Entreprise renommée');
+ assert.equal(JSON.parse(raw).organisations[0].id,companyId);
+ await back();await tap('Accueil');has('Entreprise renommée');await tap('Entreprise renommée');
+ await tap('Paramètres de l’entreprise');await tap('Modifier l’entreprise');await input('Nom de l’entreprise','Entreprise essai');await tap('Enregistrer le nom');has('Entreprise essai');
+
+ await follow('Invitations','Codes');await follow('Modules','Suivre le stock');await back();
+ await tap('Suivi et échanges');await follow('Évolution','Bandes en cours');await follow('Chat de l’entreprise','Chat');await back();
  await tap('Créer ma première ferme');await input('Nom de la ferme','Ferme essai');await tap('Créer la ferme');has('Ferme essai');
+ rightHeader('Paramètres de la ferme');assert(!choose('Archives'));assert(!choose('Corbeille des bandes'));assert(!choose('Ouvrir le Magasin'));assert(!choose('Accès à la ferme'));
+ await tap('Historique des bandes');await follow('Archives','Aucune bande archivée');await follow('Corbeille des bandes','Aucune bande dans la corbeille');await back();
+ await tap('Magasin et modules liés');await follow('Ouvrir le Magasin','Mes magasins');await follow('Modules liés','Modules liés à cette ferme');await back();
+ await tap('Paramètres de la ferme');assert(!choose('Paramètres de la ferme'));await follow('Accès à la ferme','Propriétaire');await follow('Modifier les paramètres','Types d’aliment');await back();
  const original=raw;
- await tap('Assistant expert avicole');
- await tap('Calculer l’effectif selon mon budget');
+ await tap('Assistant expert avicole');await tap('Calculer l’effectif selon mon budget');
  const {labels,phaseLabels}=require('../../mobile/features/assistant/sizing.cjs');
  for(const [k,v] of Object.entries({capital:140000,reserve:10000,capacity:150,weight:2,fixed:10000,equipment:5000,depreciation:1000,chick:400,unit:100,loss:5}))await input(labels[k],String(v));
  await tap('Étape suivante');
  for(const [k,v] of Object.entries({grams:3000,pack:50,amount:10000}))await input(phaseLabels[k],String(v));
- has('100 poussins');
- await tap('Enregistrer les scénarios');
- await tap('Fermer • Assistant expert avicole');
- await tap('Assistant expert avicole');
- has('100 poussins');
- await input(labels.capacity,'70');
- has('70 poussins');
- await tap('Fermer • Assistant expert avicole');
- const {assistantFiles,backupMutation,...afterStudy}=JSON.parse(raw);
- assert.equal(assistantFiles.rows.length,1);
- assert.deepEqual(afterStudy.organisations,JSON.parse(original).organisations,'Aucun stock ou registre modifié');
- await follow('Archives','Aucune bande archivée');await follow('Accès à la ferme','Propriétaire');await follow('Paramètres de la ferme','Types d’aliment');
+ has('100 poussins');await tap('Enregistrer les scénarios');await tap('Fermer • Assistant expert avicole');
+ assert.deepEqual(JSON.parse(raw).organisations,JSON.parse(original).organisations);
  await tap('＋ Nouvelle bande');await input('Nom de la bande','Bande essai');await input('Nombre de sujets reçus','100');await tap('Créer la bande');has('Bande essai');has('100 sujets');
  await follow('Rapports','Rapports');await follow('Ventes','Ventes');await follow('Dépenses','Dépenses');await follow('Résultat','Résultat');await follow('Paramètres de la bande','Paramètres');
  await tap('Terminer et archiver la bande');assert.match(lastAlert,/archiver/);assert(!JSON.parse(raw).organisations[0].farms[0].bands[0].archived);
@@ -101,28 +109,28 @@ async function follow(label,target){await tap(label);has(target); await back();}
  await tap('Article');await tap('Aliment · Aliment essai');await input('Quantité achetée (sac)','2');await input('Montant total (FCFA)','16000');has('Prix unitaire calculé'); await tap('Enregistrer les achats');has('Magasin essai');
  await follow('Faire un inventaire','Inventaire');await follow('Historique des stocks','Achat : Aliment');await follow('Estimer les besoins','Prévision alimentaire');
  
- await tap('Nouvelle formule alimentaire');await input('Nom de la formule','Belgo');
+ await tap('Nouvelle formule alimentaire');await input('Nom de la formule','Formule essai');
  await tap('＋ Ajouter un ingrédient');await input('Ingrédient 1','Maïs');
- await tap('＋ Ajouter un ingrédient');await input('Ingrédient 2','Son');await toggle('Acheté au sac',true,1);await input('Poids du sac acheté (kg)','40');
- await tap('＋ Ajouter un âge');await input('Nom de l’âge','Pré-démarrage');await input('Premier jour','1');await input('Dernier jour','15');await input('Quantité (kg)','100');
- await tap('＋ Ajouter un âge');await input('Nom de l’âge','Finition');await input('Premier jour','16');await toggle('Jusqu’à la fin',true);
- await input('Quantité (kg)','80');await input('Quantité (kg)','20',1);has('100 kg');has('2 sacs de 50 kg');
+ await tap('＋ Ajouter un âge');await input('Nom de l’âge','Finition');await input('Premier jour','1');
+ await toggle('Jusqu’à la fin',true);await input('Quantité (kg)','100');has('100 kg');has('2 sacs de 50 kg');
  await tap('Enregistrer la formule');
- await follow('Modifier une formule','Modifier une formule');await tap('Mettre à jour les prix');await tap('Belgo');
- await input('Maïs · FCFA pour 1 kg','150');await input('Son · FCFA pour un sac de 40 kg','4500');has('7 125 FCFA / sac');has('7 500 FCFA / sac');
+ await follow('Modifier une formule','Modifier une formule');await tap('Mettre à jour les prix');await tap('Formule essai');
+ await input('Maïs · FCFA pour 1 kg','150');has('7 500 FCFA / sac');
  await toggle('Entreprise essai',true);await toggle('Bande essai',true);await tap('Vérifier le tarif');has('1 bande(s) concernée(s)');
  await tap('Confirmer et appliquer');has('Tarif 1');has('7 500 FCFA / sac');
  const store=require(dir+'/features/feed/model.cjs'),saved=JSON.parse(raw), flock=saved.organisations[0].farms[0].bands[0];
  const recent=new Date();const ym=[recent.getFullYear(),String(recent.getMonth()+1).padStart(2,'0'),String(recent.getDate()).padStart(2,'0')].join('-');
  assert.equal(store.reference(saved,flock,recent.toISOString().slice(0,10)>ym?recent.toISOString().slice(0,10):ym)?.price,7500);
+ await back();has('Choisissez la recette à tarifer');await tap('Formule essai');
+ has('Prix repris du tarif 1');has('Coût du sac de 50 kg par âge');
+ assert.equal(root.root.findAllByType('TextInput').find(x=>x.props.accessibilityLabel==='Maïs · FCFA pour 1 kg').props.value,'150');
+ has('7 500 FCFA / sac');await input('Maïs · FCFA pour 1 kg','160');has('8 000 FCFA / sac');
+ await toggle('Entreprise essai',true);await toggle('Bande essai',true);await tap('Vérifier le tarif');await tap('Confirmer et appliquer');has('Tarif 2');has('8 000 FCFA / sac');
+ const repriced=JSON.parse(raw);
+ assert.equal(store.reference(repriced,repriced.organisations[0].farms[0].bands[0],ym)?.price,8000);
  await back();has('Choisissez la recette à tarifer');await back(); await follow('Historique des tarifs','Historique');await follow('Renseigner le prix d’un aliment acheté','Prix');
  await act(async()=>root.unmount()); await render(); has('Entreprise essai'); assert.equal(JSON.parse(raw).organisations[0].farms[0].bands[0].name,'Bande essai');
- await tap('Entreprise essai');await tap('Ferme essai');await tap('Assistant expert avicole');await tap('Scénario C');
- await input('Début (AAAA-MM-JJ)',ym);await input('Poussins reçus vivants','100');await tap('Étape suivante');
- await tap('Magasin essai • Belgo • tarif 1 du '+ym);
- await input('Pré-démarrage J1–15 • g par poussin','1000');await input('Finition J16–fin • g par poussin','1000');
- has('7500 FCFA / 50 kg');has('7125 FCFA / 50 kg');has('Son • besoin 20 kg');has('Maïs • besoin 180 kg');
- await tap('Fermer • Assistant expert avicole');await back();await tap('Modules');await toggle('Pharmacie',true);
+ await tap('Entreprise essai');await tap('Paramètres de l’entreprise');await tap('Modules');await toggle('Pharmacie',true);await back();await back();await tap('Ferme essai');await tap('Magasin et pharmacie');await follow('Ouvrir la Pharmacie','Actions de la pharmacie');await back();
  await tap('Pharmacie');assert(choose('Nouvel achat'));assert(choose('Faire un inventaire'));assert(choose('Prévisions de stock'));
  await tap('Nouvel achat');await tap('Nouveau produit');await input('Nom du produit','Produit essai');await tap('Créer et saisir l’achat');
  await input('Quantité achetée','500');await input('Prix total (FCFA)','5000');await tap('Enregistrer l’achat');
@@ -138,6 +146,50 @@ async function follow(label,target){await tap(label);has(target); await back();}
  await tap('Pharmacie');await tap('Prévisions de stock');await input('Nombre de sujets','100');assert(!choose('Exporter le PDF'));await tap('Calculer la prévision');
  assert(root.root.findAllByType('Text').some(n=>/Manque\s*:\s*20\s*g/.test(text(n))),root.root.findAllByType('Text').map(text).join(' | '));await tap('Exporter le PDF');assert.equal(shared,'file:///devis.pdf');
  await input('Nombre de sujets','120');assert(!choose('Exporter le PDF'));
+ await act(async()=>root.unmount());await render();
+ await tap('Entreprise essai');await tap('Ferme essai');await tap('Bande essai');await tap('Rapports');await tap('Saisir des rapports');
+ const open=root.root.findAllByType('Pressable').find(n=>n.findAllByType('Text').some(t=>text(t).startsWith('Ouvrir les ')));assert(open);
+ await act(async()=>{await open.props.onPress();await timeout();});
+ assert(!root.root.findAllByType('TextInput').some(x=>x.props.accessibilityLabel==='Quantité'));
+ await input('Aliment consommé (sacs)','2');
+ await tap('Chauffage');insideBlueForm('Quantité');await tap('Type de chauffage');await tap('Gaz');await input('Quantité','2');await input('Prix unitaire','2000');has('Total chauffage du jour');
+ await tap('＋ Ajouter une ligne');insideBlueForm('Quantité consommée (g ou ml)');await tap('Créer dans la pharmacie');insideBlueForm('Nom du produit','#D6EBFA');await input('Nom du produit','Produit liquide');
+ await tap('Catégorie (facultative)');await tap('Vitamines');await tap('Unité de mesure');await tap('L');await input('Quantité directe (L, facultatif)','2');
+ await tap('Créer et utiliser');await input('Quantité consommée (ml)','100');
+ assert(!root.root.findAllByType('TextInput').some(x=>String(x.props.accessibilityLabel).startsWith('Prix par ')));
+ has('Montant : prix à compléter');await tap('Enregistrer');
+ const currentBand=()=>JSON.parse(raw).organisations[0].farms[0].bands[0];
+ const currentReport=()=>Object.values(currentBand().reports)[0];
+ assert.equal(currentReport().sacks,2);assert.equal(currentReport().feedRate.price,8000,JSON.stringify({report:currentReport(),tariffs:currentBand().datedFeedTariffs,arrival:currentBand().arrivalDate}));
+ assert.equal(currentReport().heating,4000);assert.equal(currentReport().products[0].price,null);
+ await act(async()=>root.unmount());await render();await tap('Entreprise essai');await tap('Ferme essai');await tap('Bande essai');await tap('Dépenses');await tap('Aliment');
+ has('Consommation par âge et tarif');has('Finition');has('Formule essai');has('16 000 FCFA');
+ await tap('Choisir ou modifier un tarif du Magasin');await tap('Magasin essai');await tap('Historique des tarifs');has('Prix et formules des fermes liées');has('Bande essai');has('Tarif 2');
+ const liquid=vetData().items.find(x=>x.name==='Produit liquide');assert.equal(liquid.category,'Vitamines');assert.equal(liquid.unit,'ml');
+ await act(async()=>root.unmount());await render();await tap('Pharmacie');await tap('Ferme essai');await tap('Produit liquide');await tap('Renseigner le prix de cet achat');
+ await input('Prix total de l’achat (FCFA)','6000');await tap('Enregistrer le prix d’achat');
+ assert.equal(currentReport().products[0].price,3);assert.equal(currentReport().products[0].quantity,100);
+ assert.equal(vetData().movements.filter(x=>x.itemId===liquid.id).reduce((a,x)=>a+x.deltaMilli,0),1900000);
+ await tap('Rectifier');has('Rectifier un achat');
+ assert.equal(root.root.findAllByType('TextInput').find(x=>x.props.accessibilityLabel==='Quantité achetée').props.value,'2000');
+ assert.equal(root.root.findAllByType('TextInput').find(x=>x.props.accessibilityLabel==='Prix total (FCFA)').props.value,'6000');
+ await input('Quantité achetée','2500');await input('Prix total (FCFA)','8750');await input('Motif','Erreur de quantité et prix');
+ await tap('Enregistrer la correction');has('Mouvement remplacé ou annulé');
+ assert.equal(vetData().movements.filter(x=>x.itemId===liquid.id).reduce((a,x)=>a+x.deltaMilli,0),2400000);
+ assert.equal(vetData().movements.filter(x=>x.itemId===liquid.id&&x.corrects).at(-1).receipt.amountTotal,8750);
+ assert.equal(currentReport().products[0].price,3);
+
+ // Two report days containing the same catalogue product give one cumulative expense.
+ const stateForVet=JSON.parse(raw),bandForVet=stateForVet.organisations[0].farms[0].bands[0];
+ const [firstDate,firstReport]=Object.entries(bandForVet.reports)[0];
+ const nextDate=require(dir+'/features/reports/model.cjs').addDays(firstDate,1);
+ bandForVet.reports[nextDate]={...firstReport,date:nextDate,sacks:null,heating:null,products:[{...firstReport.products[0],quantity:50,price:4,priceBasis:undefined}]};
+ await act(async()=>root.unmount());raw=JSON.stringify(stateForVet);await render();
+ await tap('Entreprise essai');await tap('Ferme essai');await tap('Bande essai');await tap('Dépenses');await tap('Produits vétérinaires');
+ has('Coût cumulé par produit');
+ assert.equal(root.root.findAllByType('Text').filter(x=>text(x)==='Produit liquide').length,1);
+ has('500 FCFA');
+ assert(!root.root.findAllByType('Text').some(x=>text(x).includes('Rapport d’origine')));
  await act(async()=>root.unmount());
  console.log('Parcours réel JSX simulé: Accueil, Paramètres, Retour de 44dp, persistance, Entreprise, Ferme, Bande, Rapports, Ventes, Dépenses, Résultat, annulation de l’archivage, achat et application du tarif Magasin, Pharmacie (achat, inventaire, prévision et partage PDF simulé).');
 })().catch(e=>{console.error(e);process.exitCode=1;});

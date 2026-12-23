@@ -24,7 +24,7 @@ export function PeriodFields({b,start,end,setStart,setEnd,existing={}}){
   {open===k&&<Calendar month={month} increment={i=>setMonth(new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5))-1+i,1)).toISOString().slice(0,7))} onPick={d=>{if(k==='start'){setStart(d);if(d>end)setEnd(d);}else{setEnd(d);if(d<start)setStart(d);}setOpen(null);}} selected={value} existing={existing} b={b}/>}
  </View>)}</>;
 }
-export function Choice({label,value,items,onChange,onCreate,createLabel='Créer un libellé',emptyLabel='Aucun choix configuré dans les paramètres de la ferme.'}){
+export function Choice({label,value,items,onChange,onCreate,inlineFormStyle,createLabel='Créer un libellé',emptyLabel='Aucun choix configuré dans les paramètres de la ferme.'}){
  const [open,setOpen]=useState(false),[adding,setAdding]=useState(false),[newName,setNewName]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const pick=option=>{onChange(option);setOpen(false);setAdding(false);setNewName('');};
  async function add(){
@@ -34,7 +34,7 @@ export function Choice({label,value,items,onChange,onCreate,createLabel='Créer 
  return <View style={{gap:5}}><Tile title={label} detail={value||'Sélectionner'} onPress={()=>setOpen(!open)}/>
   {open&&<>{items.length?items.map(x=><Tile key={x} title={x} onPress={()=>pick(x)}/>):<Text style={ui.muted}>{emptyLabel}</Text>}
    {onCreate&&!adding&&<Action compact mode="outline" label={'＋ '+createLabel} onPress={()=>setAdding(true)}/>}
-   {onCreate&&adding&&<View style={ui.box}>
+   {onCreate&&adding&&<View style={[ui.box,inlineFormStyle]}>
     <Field label={createLabel} value={newName} onChangeText={setNewName} maxLength={90}/>
     {!!error&&<Text accessibilityRole="alert" style={ui.error}>{error}</Text>}
     <View style={ui.row}><Action compact label="Créer et utiliser" disabled={busy||newName.trim().length<2} onPress={add}/><Action compact mode="quiet" label="Annuler" disabled={busy} onPress={()=>{setAdding(false);setError('');}}/></View>

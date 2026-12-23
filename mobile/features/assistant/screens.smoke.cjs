@@ -271,7 +271,7 @@ async function run() {
   assert.match(printed, /Prix par kg vif/);
   assert.match(printed, /Encaissement • 2026-02-10 • 50000 FCFA/);
   await mount("../inventory/Inventory", "inventory-add");
-  assert.equal(control("Choice", "Catégorie").value, "Non classé");
+  assert.equal(control("Choice", "Catégorie (facultative)").value, "Sans catégorie");
   await press("Afficher les informations vétérinaires (facultatif)");
   await fill("Composition, concentration et unité", "Essai");
   await mount("../inventory/Inventory", "inventory-list");

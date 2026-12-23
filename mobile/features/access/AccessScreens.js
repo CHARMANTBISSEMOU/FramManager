@@ -1,6 +1,7 @@
 import Assistant from '../assistant/Assistant';
 import PortableBackup from '../portableBackup/PortableBackup';
 import NativeAdmin,{nativeAdminReady} from '../support/NativeAdmin';
+import WorkspaceReset from '../workspaceReset/WorkspaceReset';
 import CloudAccount,{cloudAccountReady} from '../cloudBackup/CloudAccount';
 import PushPreferences from '../notifications/PushPreferences';
 import {signOutWithNotifications} from '../notifications/runtime';
@@ -23,7 +24,7 @@ const {effectiveAmount}=require('../bandSettings/model.cjs');
 const {totalCharges,journal}=require('../reports/model.cjs');
 const balance=b=>effectiveAmount(b,'sales')-totalCharges(b);
 const uid=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
-const today=()=>new Date().toISOString().slice(0,10);
+const today=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
 const fc=n=>new Intl.NumberFormat('fr-FR').format(n)+' FCFA';
 const date=v=>new Intl.DateTimeFormat('fr-FR',{dateStyle:'long',timeZone:'UTC'}).format(new Date(v+'T00:00:00Z'));
 const codeCaption=code=>code.slice(0,3)+' '+code.slice(3);
@@ -36,7 +37,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
  const allowed=right=>m.can(o,state.session,right);
  const orgTarget=(target,params={})=>go({name:target,orgId,farmId,bandId,...params});
  const [error,setError]=useState(''),[notice,setNotice]=useState('');
- const [draft,change]=useState(()=>({name:name==='farm-settings'?f?.name??'':'',description:'',published:false,code:'',type:'Poulets de chair',arrivalDate:today(),received:'',feedLabels:f?.preferences.feedLabels??'',notes:f?.preferences.notes??'',vetProducts:(f?.preferences?.vetProducts??[]).join('\n'),miscLabels:(f?.preferences?.miscLabels??[]).join('\n'),text:'',rights:o?.roles.find(r=>r.id===roleId)?.rights??[],roleName:o?.roles.find(r=>r.id===roleId)?.label??''}));
+ const [draft,change]=useState(()=>({name:name==='farm-settings'?f?.name??'':name==='company-edit'?o?.name??'':'',description:'',published:false,code:'',type:'Poulets de chair',arrivalDate:today(),received:'',feedLabels:f?.preferences.feedLabels??'',notes:f?.preferences.notes??'',vetProducts:(f?.preferences?.vetProducts??[]).join('\n'),miscLabels:(f?.preferences?.miscLabels??[]).join('\n'),text:'',rights:o?.roles.find(r=>r.id===roleId)?.rights??[],roleName:o?.roles.find(r=>r.id===roleId)?.label??''}));
  const [found,setFound]=useState(null);
  const [sizeOpen,setSizeOpen]=useState(false);
  const [adminOpen,setAdminOpen]=useState(false);
@@ -72,9 +73,9 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
  const Err=error?<Text accessibilityRole="alert" style={ui.error}>{error}</Text>:null;
  const Notice=notice?<Text style={ui.note} accessibilityLiveRegion="polite">{notice}</Text>:null;
  const openWithSession=target=>state.session?go(target):go({name:'login',resume:target});
- const protectedOrg=['company','company-evolution','company-modules','company-invitations','farm-invitations','roles','role-edit','member-role','create-farm','join-farm','requests','farm','farm-access','farm-settings','create-band','archives','band-trash','band-delete','band'];
+ const protectedOrg=['company','company-settings','company-activities','company-farms','company-edit','company-evolution','company-modules','company-invitations','farm-invitations','roles','role-edit','member-role','create-farm','join-farm','requests','farm','farm-settings-menu','farm-history','farm-modules','farm-access','farm-settings','create-band','archives','band-trash','band-delete','band'];
  if(protectedOrg.includes(name)&&!member)return <Intro title="Espace indisponible" caption="Ce compte n’a pas accès à cette entreprise."/>;
- if(['farm','farm-access','farm-settings','create-band','archives','band-trash','band-delete','band'].includes(name)&&!farmOK)return <Intro title="Ferme indisponible" caption="Ce compte n’a pas accès à cette ferme."/>;
+ if(['farm','farm-settings-menu','farm-history','farm-modules','farm-access','farm-settings','create-band','archives','band-trash','band-delete','band'].includes(name)&&!farmOK)return <Intro title="Ferme indisponible" caption="Ce compte n’a pas accès à cette ferme."/>;
  if(['band','band-delete'].includes(name)&&!bandOK)return <Intro title="Bande indisponible" caption="Ce compte n’a pas accès à cette bande."/>;
  if(name==='home'||name==='directory'){
    const my=m.companies(state);
@@ -120,6 +121,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
    <Section>Données</Section>
    <Tile title="Export et import des données" detail="Fichier JSON portable · hors ligne" onPress={()=>go({name:'portable-backup'})}/>
    <SyncStatus state={state} user={cloudUser}/>
+   <Action mode="danger" label="Réinitialiser mes données" onPress={()=>go({name:'workspace-reset'})}/>
    {cloudUser&&cloudAccountReady?<Action mode="outline" label="Ouvrir la synchronisation" onPress={()=>go({name:'cloud-account'})}/>:null}
    {nativeAdminReady?<Action mode="outline" label="Super-administration · Signalements" onPress={()=>setAdminOpen(true)}/>:null}
    {adminConsoleUrl&&state.session?<><Section>Administration</Section>
@@ -130,6 +132,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
    {logoutError&&<Text accessibilityRole="alert" style={ui.error}>{logoutError}</Text>}
   </>;
  }
+ if(name==='workspace-reset')return <WorkspaceReset state={state} commit={commit} go={go} reset={reset}/>;
  if(name==='portable-backup')return <PortableBackup state={state} commit={commit}/>;
  if(name==='cloud-account')return <CloudAccount state={state} commit={commit}/>;
  if(name==='account')return <>
@@ -191,18 +194,44 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
     {!context&&<View style={ui.cluster}><Text style={ui.tileTitle}>Vous n’avez pas de code ?</Text><Action mode="bare" label="Consulter l’annuaire public →" onPress={()=>go({name:'directory'})}/></View>}
    </>;
  }
+ if(name==='company-edit'){
+   if(o.owner!==state.session||!member)return <Intro title="Modification non autorisée" caption="Seul le PDG peut modifier le nom."/>;
+   return <><Intro title="Modifier l’entreprise" kicker={o.name} caption="Les fermes, bandes, membres et liaisons sont conservés."/>
+    <Field label="Nom de l’entreprise" value={draft.name} onChangeText={v=>set('name',v)} maxLength={70}/>
+    {Err}<Action label="Enregistrer le nom" onPress={()=>run(s=>m.renameCompany(s,orgId,draft.name),back)}/>
+    <Action label="Annuler" mode="outline" onPress={back}/>
+   </>;
+ }
+ if(name==='company-settings'){
+   const owner=o.owner===state.session;
+   return <><Intro title="Paramètres de l’entreprise" kicker={o.name}/>
+    <Section>Profil</Section>
+    <Tile title={o.name} detail={owner?'Votre entreprise':'Nom de l’entreprise'}>{o.photo&&avatar(o.photo)}</Tile>
+    {owner&&<><Action compact mode="outline" label="Modifier l’entreprise" onPress={()=>orgTarget('company-edit')}/>
+     <View style={ui.row}><Action compact mode="outline" label={o.photo?'Changer la photo de profil':'Ajouter une photo de profil'} onPress={companyPhoto}/>{o.photo&&<Action compact mode="quiet" label="Retirer la photo" onPress={()=>run(s=>m.updateCompanyPhoto(s,orgId,null))}/>}</View></>}
+    {allowed('company.invite')&&<><Section>Équipe et accès</Section><Tile title="Invitations" detail="Codes, membres et rôles selon vos droits" onPress={()=>orgTarget('company-invitations')}/></>}
+    {stock.isOwner(o,state.session)&&<><Section>Modules et liaisons</Section>
+     <Tile title="Modules" detail="Activer le Magasin ou la Pharmacie" onPress={()=>orgTarget('company-modules')}/>
+     {owner&&<Tile title="Demandes de liaison" detail="Magasins et pharmacies" onPress={()=>go({name:'module-links'})}/>}
+    </>}{Err}
+   </>;
+ }
+ if(name==='company-activities')return <><Intro title="Suivi et échanges" kicker={o.name}/>
+   {allowed('company.evolution')&&<Tile title="Évolution" detail="Bandes, bénéfices et droits d’accès" onPress={()=>orgTarget('company-evolution')}/>}
+   <Tile title="Chat de l’entreprise" detail="Messages et documents" onPress={()=>orgTarget('company-chat')}/>
+ </>;
+ if(name==='company-farms')return <><Intro title="Gérer les fermes" kicker={o.name}/>
+   {allowed('farm.create')&&<Action label={o.farms.length?'＋ Créer une ferme':'Créer ma première ferme'} onPress={()=>orgTarget('create-farm')}/>}
+   <Action label="Rejoindre une ferme" mode="outline" onPress={()=>orgTarget('join-farm')}/>
+ </>;
  if(name==='company'){
    const farms=o.farms.filter(x=>m.canFarm(o,state.session,x));
-   return <><Intro title={o.name} kicker="Entreprise"/>{o.photo&&avatar(o.photo)}
-    {o.owner===state.session&&<View style={ui.row}><Action compact mode="outline" label={o.photo?'Changer la photo de profil':'Ajouter une photo de profil'} onPress={companyPhoto}/>{o.photo&&<Action compact mode="quiet" label="Retirer la photo" onPress={()=>run(s=>m.updateCompanyPhoto(s,orgId,null))}/>}</View>}{Err}
-    {allowed('company.invite')&&<Tile title="Invitations" detail="Codes d’invitation par rôle" onPress={()=>orgTarget('company-invitations')}/>}
-    <Tile title="Chat de l’entreprise" detail="Messages et documents" onPress={()=>orgTarget('company-chat')}/>
-    {allowed('company.evolution')&&<Tile title="Évolution" detail="Bandes, bénéfices et droits d’accès" tint onPress={()=>orgTarget('company-evolution')}/>}
-    {stock.isOwner(o,state.session)&&<Tile title="Modules" detail="Activer le Magasin ou la Pharmacie" onPress={()=>orgTarget('company-modules')}/>}
-    {o.owner===state.session&&<Tile title="Demandes de liaison" detail="Magasins et pharmacies" onPress={()=>go({name:'module-links'})}/>}
+   return <><View style={[ui.row,{alignItems:'flex-start'}]}><View style={{flex:1,minWidth:0}}><Intro title={o.name} kicker="Entreprise"/></View>{o.photo&&avatar(o.photo)}</View>
     <Section>Fermes accessibles</Section>
     {farms.length?farms.map(x=>{const n=m.activeBands(x).filter(y=>m.canBand(o,state.session,x,y)).length;return <Tile key={x.id} title={x.name} detail={n+' bande'+(n===1?'':'s')+' en cours'} onPress={()=>orgTarget('farm',{farmId:x.id})}/>;}):<Text style={ui.muted}>Aucune ferme accessible.</Text>}
-    <View style={ui.cluster}>{allowed('farm.create')&&<Action label={o.farms.length?'＋ Créer une ferme':'Créer ma première ferme'} onPress={()=>orgTarget('create-farm')}/>}<Action label="Rejoindre une ferme" mode="outline" onPress={()=>orgTarget('join-farm')}/></View>
+    {!o.farms.length&&allowed('farm.create')&&<Action label="Créer ma première ferme" onPress={()=>orgTarget('create-farm')}/>}
+    <Tile title="Gérer les fermes" detail={allowed('farm.create')?'Créer ou rejoindre une ferme':'Rejoindre une ferme'} onPress={()=>orgTarget('company-farms')}/>
+    <Tile title="Suivi et échanges" detail={allowed('company.evolution')?'Évolution et chat de l’entreprise':'Chat de l’entreprise'} onPress={()=>orgTarget('company-activities')}/>
    </>;
  }
  if(name==='company-modules'){
@@ -272,24 +301,35 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
   const editing=name==='farm-settings',right=editing?'farm.settings':'farm.create';if(!allowed(right))return <Intro title="Action non autorisée"/>;
   return <><Intro title={editing?'Paramètres de la ferme':'Créer une ferme'} kicker={o.name}/>
    <Field label="Nom de la ferme" value={draft.name} onChangeText={v=>set('name',v)} maxLength={70}/>
-   {editing&&<><Field label="Types d’aliment" value={draft.feedLabels} onChangeText={v=>set('feedLabels',v)} maxLength={200}/><Field label="Produits vétérinaires" value={draft.vetProducts} onChangeText={v=>set('vetProducts',v)} placeholder="Un produit par ligne" multiline maxLength={3500}/><Field label="Libellés des dépenses diverses" value={draft.miscLabels} onChangeText={v=>set('miscLabels',v)} placeholder="Un libellé par ligne" multiline maxLength={3500}/><Field label="Préférences" value={draft.notes} onChangeText={v=>set('notes',v)} multiline maxLength={300}/></>}
+   {editing&&<><Tile title="Formules et tarifs du Magasin" detail="Gérer les prix depuis le module dédié" onPress={()=>go({name:'module-hub',kind:'feed',orgId,farmId})}/><Field label="Types d’aliment" value={draft.feedLabels} onChangeText={v=>set('feedLabels',v)} maxLength={200}/><Field label="Produits vétérinaires" value={draft.vetProducts} onChangeText={v=>set('vetProducts',v)} placeholder="Un produit par ligne" multiline maxLength={3500}/><Field label="Libellés des dépenses diverses" value={draft.miscLabels} onChangeText={v=>set('miscLabels',v)} placeholder="Un libellé par ligne" multiline maxLength={3500}/><Field label="Préférences" value={draft.notes} onChangeText={v=>set('notes',v)} multiline maxLength={300}/></>}
    {Err}<Action label={editing?'Enregistrer':'Créer la ferme'} onPress={()=>{const id=uid();run(s=>editing?m.updateFarm(s,orgId,farmId,draft):m.createFarm(s,orgId,{id,name:draft.name}),editing?back:()=>go({name:'farm',orgId,farmId:id},{replace:true}));}}/>
   </>;
  }
+ if(name==='farm-settings-menu'){
+   if(!allowed('farm.settings')&&!allowed('farm.access'))return <Intro title="Paramètres de la ferme indisponibles"/>;
+   return <><Intro title="Paramètres de la ferme" kicker={f.name}/>
+    {allowed('farm.settings')&&<Tile title="Modifier les paramètres" detail="Nom, listes de saisie et préférences" onPress={()=>orgTarget('farm-settings')}/>}
+    {allowed('farm.access')&&<Tile title="Accès à la ferme" detail="Personnes autorisées et retrait d’accès" onPress={()=>orgTarget('farm-access')}/>}
+   </>;
+ }
+ if(name==='farm-modules')return <><Intro title="Magasin et pharmacie" kicker={f.name}/>
+   <Tile title="Ouvrir le Magasin" detail="Formules, tarifs et achats" onPress={()=>go({name:'module-hub',kind:'feed',orgId,farmId})}/>
+   {stock.canRead(state,orgId,farmId,'vet')&&<Tile title="Ouvrir la Pharmacie" detail="Raccourci vers le module séparé" onPress={()=>orgTarget('module-hub',{kind:'vet'})}/>}
+   <Tile title="Modules liés" detail="Consulter les liaisons approuvées pour cette ferme" onPress={()=>orgTarget('module-links-available')}/>
+ </>;
+ if(name==='farm-history')return <><Intro title="Historique des bandes" kicker={f.name}/>
+   <Tile title="Archives" detail="Consulter les bandes terminées" onPress={()=>orgTarget('archives')}/>
+   {allowed('band.delete')&&<Tile title="Corbeille des bandes" detail="Bandes retirées de l’évolution, restaurables" onPress={()=>orgTarget('band-trash')}/>}
+ </>;
  if(name==='farm'||name==='archives'){
    const archived=name==='archives',list=f.bands.filter(x=>!!x.archived===archived&&m.canBand(o,state.session,f,x));
    return <><Intro title={archived?'Archives':f.name} kicker={archived?f.name:o.name} caption={archived?'Bandes terminées en lecture seule.':'Choisissez la bande à consulter.'}/>
     {!archived&&<Assistant commit={commit} state={state} orgId={orgId} farmId={farmId}/>}
     {!archived&&<Section>Bandes en cours</Section>}
     {list.length?list.map(x=><Tile key={x.id} title={x.name} detail={archived?'Bande terminée':'Jour '+x.day+' · '+x.type} onPress={()=>orgTarget('band',{bandId:x.id})}/>):<Text style={ui.muted}>{archived?'Aucune bande archivée.':'Aucune bande en cours accessible.'}</Text>}
-    {!archived&&<><View style={ui.cluster}>{allowed('band.create')&&<Action label="＋ Nouvelle bande" onPress={()=>orgTarget('create-band')}/>}</View><View style={ui.cluster}>
-    <Tile title="Ouvrir le Magasin" detail="Formules et achats dans le module séparé" onPress={()=>go({name:'module-hub',kind:'feed'})}/>
-    {stock.canRead(state,orgId,farmId,'vet')&&<Tile title="Ouvrir la Pharmacie" detail="Raccourci vers le module séparé" onPress={()=>orgTarget('module-hub',{kind:'vet'})}/>}
-    <Tile title="Modules liés" detail="Consulter les liaisons approuvées pour cette ferme" onPress={()=>orgTarget('module-links-available')}/>
-    <Tile title="Archives" detail="Consulter les bandes terminées" onPress={()=>orgTarget('archives')}/>
-    {allowed('band.delete')&&<Tile title="Corbeille des bandes" detail="Bandes retirées de l’évolution, restaurables" onPress={()=>orgTarget('band-trash')}/>}
-    {allowed('farm.access')&&<Tile title="Accès à la ferme" detail="Personnes autorisées et retrait d’accès" onPress={()=>orgTarget('farm-access')}/>}
-    {allowed('farm.settings')&&<Tile title="Paramètres de la ferme" detail="Nom, listes de saisie et préférences" onPress={()=>orgTarget('farm-settings')}/>}</View></>}
+    {!archived&&<>{allowed('band.create')&&<Action label="＋ Nouvelle bande" onPress={()=>orgTarget('create-band')}/>}
+    <Tile title={stock.canRead(state,orgId,farmId,'vet')?'Magasin et pharmacie':'Magasin et modules liés'} detail="Accéder aux modules de cette ferme" onPress={()=>orgTarget('farm-modules')}/>
+    <Tile title="Historique des bandes" detail={allowed('band.delete')?'Archives et corbeille':'Bandes terminées'} onPress={()=>orgTarget('farm-history')}/></>}
    </>;
  }
  if(name==='farm-access'){

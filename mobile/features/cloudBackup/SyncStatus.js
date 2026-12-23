@@ -13,7 +13,7 @@ export default function SyncStatus({state,user}){
  useEffect(()=>{
   let active=true, generation=0;
   const clear=()=>{generation++;if(active)setProof(null);};
-  if(!services||!uid||!user.emailVerified||!state.localProfile||state.session!==state.localProfile.id){setProof(null);return;}
+  if(state.cloudResetPending||!services||!uid||!user.emailVerified||!state.localProfile||state.session!==state.localProfile.id){setProof(null);return;}
   const run=async()=>{
    const request=++generation;setProof({pending:true});
    try{
@@ -26,7 +26,7 @@ export default function SyncStatus({state,user}){
   const timer=setInterval(()=>{if(AppState.currentState==='active')run();},4*60*1000);
   const unsubscribe=services.auth.subscribe(()=>{if(services.auth.getSessionVersion?.()!==sessionVersion||services.auth.getCurrentUser()?.uid!==uid)clear();});
   return ()=>{active=false;generation++;clearInterval(timer);sub?.remove();unsubscribe?.();};
- },[uid,user?.emailVerified,mutation,revision,state.session,sessionVersion]);
+ },[uid,user?.emailVerified,mutation,revision,state.session,sessionVersion,state.cloudResetPending]);
  const currentProof=proof?.matched&&proof.sessionVersion!==sessionVersion?null:proof;
  const sync=syncStatus(state,user,!!services,Date.now(),currentProof);
  return <View style={ui.box} accessibilityLiveRegion="polite">

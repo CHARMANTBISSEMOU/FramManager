@@ -81,6 +81,13 @@ function Parcours({updateReady}) {
   });return()=>sub.remove();
  },[stack.length,salesForm]);
  const isHome=route.name==='home';
+ const headerOrg=access.orgOf(state,route.orgId);
+ const headerFarm=headerOrg?.farms.find(f=>f.id===route.farmId);
+ const farmSettingsAvailable=route.name==='farm'&&access.canFarm(headerOrg,state.session,headerFarm)&&
+  (access.can(headerOrg,state.session,'farm.settings')||access.can(headerOrg,state.session,'farm.access'));
+ const companySettingsAvailable=route.name==='company'&&access.memberOf(headerOrg,state.session);
+ const settingsLabel=companySettingsAvailable?'Paramètres de l’entreprise':farmSettingsAvailable?'Paramètres de la ferme':null;
+
  const tabs=navigation.entries(state,route),tab=navigation.selected(route);
  const showTabs=navigation.mayShowBar(route);
  const inboxCount=alertSummary(state).count;
@@ -98,7 +105,10 @@ function Parcours({updateReady}) {
   <StatusBar style="dark"/>
   <View style={isHome?[ui.top,ui.topHome]:ui.pageTop}>
     {isHome?<View style={ui.topRow}><View style={ui.logo} accessibilityLabel="FramManager"><Text style={ui.logoText}>FM</Text></View>
-    </View>:<View style={ui.topRow}><Pressable accessibilityRole="button" accessibilityLabel="Retour" hitSlop={8} onPress={()=>salesForm&&salesRef.current?salesRef.current.requestBack():back()} style={({pressed})=>({width:44,height:44,borderRadius:22,backgroundColor:pressed?colors.soft:colors.base,alignItems:"center",justifyContent:"center"})}><Text style={{fontSize:30,lineHeight:32,color:colors.navy}}>‹</Text></Pressable>{salesForm&&<Action compact label="Enregistrer" onPress={()=>salesRef.current?.save()}/>} {route.name==='result-preview'&&<><Text accessibilityRole="header" style={ui.tileTitle}>Aperçu PDF</Text><View style={{width:62}}/></>}</View>}
+    </View>:<View style={ui.topRow}><Pressable accessibilityRole="button" accessibilityLabel="Retour" hitSlop={8} onPress={()=>salesForm&&salesRef.current?salesRef.current.requestBack():back()} style={({pressed})=>({width:44,height:44,borderRadius:22,backgroundColor:pressed?colors.soft:colors.base,alignItems:"center",justifyContent:"center"})}><Text style={{fontSize:30,lineHeight:32,color:colors.navy}}>‹</Text></Pressable>{settingsLabel&&
+     <Pressable accessibilityRole="button" accessibilityLabel={settingsLabel} onPress={()=>go(companySettingsAvailable?{name:'company-settings',orgId:route.orgId}:{name:'farm-settings-menu',orgId:route.orgId,farmId:route.farmId})} style={({pressed})=>({width:44,height:44,borderRadius:22,backgroundColor:pressed?colors.base:colors.soft,alignItems:'center',justifyContent:'center'})}>
+      <Text accessibilityElementsHidden importantForAccessibility="no" style={{fontSize:24,lineHeight:28,color:colors.navy}}>⚙</Text>
+     </Pressable>}{salesForm&&<Action compact label="Enregistrer" onPress={()=>salesRef.current?.save()}/>} {route.name==='result-preview'&&<><Text accessibilityRole="header" style={ui.tileTitle}>Aperçu PDF</Text><View style={{width:62}}/></>}</View>}
   </View>
   {updateReady&&<UpdateBanner routeName={route.name} waitForSave={waitForSave}/>}
   {storageMessage&&<Text accessibilityRole="alert" style={ui.note}>{storageMessage}</Text>}

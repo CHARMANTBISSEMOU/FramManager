@@ -47,7 +47,8 @@ test('dossier privé inclus seulement après accord lié au compte vérifié',as
  s.cloudBackupMeta=await api.save(s,null,'userA');
  assert.equal((await api.read('userA')).state.assistantFiles,undefined);
  s=files.change(s,key,{type:'cloud',uid:'userA'});
- await api.save(s,1,'userA');
+ await api.save(s,1);
+ assert.equal((await api.verify(s)).matched,true);
  assert.equal((await api.verify(s,'userA')).matched,true);
  const {state,meta}=await api.read('userA');
  assert.equal(files.read(model.restoreOnEmpty(initialState(),state,meta),key).data.A.label,'Projet fictif');
@@ -173,4 +174,53 @@ test('diagnostics techniques de session : aucun texte brut, répétition passive
  assert.deepEqual(d.snapshot(),[{event:'sync-verification-failed',surface:'mobile',release:'unknown'}]);
  identity='A:2';assert.equal(d.snapshot().length,0);
  identity=null;assert.equal(d.add(event),false);
+});
+
+test('réinitialisation : efface les données métier de l’appareil et tous les fragments Firebase, conserve le compte',async()=>{
+ const {createBackupSync}=require('./sync.cjs'), t=testApi(),auth={getCurrentUser:()=>({uid:'userA',emailVerified:true})};
+ const origin=fixture();origin.organisations[0].note='FICTIF'.repeat(50000);origin.feedStores=[{id:'fictif'}];
+ origin.organisations[0].farms[0].trashedBands=[{band:{name:'ancienne bande test'}}];
+ const first=await t.service.save(origin,null,'userA');assert(t.docs.size>2);
+ let local={...origin,backupMutation:5,cloudBackupMeta:{...first,localMutation:5},cloudBackupPreference:{uid:'userA',enabled:true}};
+ const db=createLocalState({getItem:async()=>JSON.stringify(local),setItem:async(_,raw)=>{local=JSON.parse(raw);}});await db.load();
+ const sync=createBackupSync({auth,backup:t.service});
+ const io={getState:()=>local,commit:f=>db.commit(f),expectedUid:'userA',expectedMutation:5,confirmation:'EFFACER',operationId:'test-reset-1',newProfileId:'local-reset-test'};
+ await sync.resetWorkspace(io);
+ assert.deepEqual(local.organisations,[]);assert.deepEqual(local.requests,[]);assert.equal(local.feedStores,undefined);
+ assert.equal(local.localProfile.name,origin.localProfile.name);assert.equal(local.cloudBackupPreference.enabled,false);
+ assert.equal(local.cloudResetPending,undefined);assert.equal(local.cloudBackupMeta.localMutation,local.backupMutation);
+ assert.equal(t.docs.size,2);assert.deepEqual((await t.service.read()).state.organisations,[]);
+ assert.deepEqual((await t.service.read()).state.requests,[]);
+ assert.equal((await t.service.verify(local,'userA')).matched,true);
+ await assert.rejects(t.service.save(origin,1,'userA'),e=>e.code==='conflict');
+ const next=createCompany(local,{id:'real',name:'Vraie entreprise'});
+ await db.commit(()=>next);
+ await sync.flush({getState:()=>local,commit:f=>db.commit(f),expectedUid:'userA'});
+ assert.equal((await t.service.read()).state.organisations[0].name,'Vraie entreprise');
+});
+test('annulation, mauvais compte, réseau coupé : aucun effacement local; retry sécurisé',async()=>{
+ const {createBackupSync}=require('./sync.cjs'),t=testApi(),origin=fixture();let uid='userA',local=origin;
+ const auth={getCurrentUser:()=>({uid,emailVerified:true})};
+ const cloud=await t.service.save(origin,null,'userA');
+ local={...origin,cloudBackupMeta:{...cloud,localMutation:0},cloudBackupPreference:{uid:'userA',enabled:true}};
+ const db=createLocalState({getItem:async()=>JSON.stringify(local),setItem:async(_,raw)=>{local=JSON.parse(raw);}});await db.load();
+ const sync=createBackupSync({auth,backup:t.service});
+ const io={getState:()=>local,commit:f=>db.commit(f),expectedUid:'userA',expectedMutation:0,confirmation:'EFFACER',operationId:'test-reset-2',newProfileId:'local-reset-test'};
+ await assert.rejects(sync.resetWorkspace({...io,confirmation:'NON'}),/EFFACER/);assert(!local.cloudResetPending);
+ uid='userB';await assert.rejects(sync.resetWorkspace(io),/compte Firebase/);uid='userA';assert(!local.cloudResetPending);
+ t.offline();await assert.rejects(sync.resetWorkspace(io));assert(local.organisations.length===1);
+ assert(local.cloudResetPending);assert.equal(local.cloudBackupPreference.enabled,false);
+ assert.equal(await sync.flush({...io,automatic:true}),null);
+ await assert.rejects(sync.flush(io),/Réinitialisation interrompue/);
+ t.online();assert.equal((await t.service.read()).state.organisations.length,1);
+ await sync.resetWorkspace({...io,operationId:'test-reset-3'});
+ assert.deepEqual(local.organisations,[]);assert.equal(local.cloudResetPending,undefined);
+});
+test('un reçu distant incertain ne vide pas le téléphone',async()=>{
+ const {createBackupSync}=require('./sync.cjs'), t=testApi(), origin=fixture();
+ await t.service.save(origin,null,'userA');t.ack('fake');let local=origin;
+ const db=createLocalState({getItem:async()=>JSON.stringify(local),setItem:async(_,raw)=>{local=JSON.parse(raw);}});await db.load();
+ const sync=createBackupSync({auth:{getCurrentUser:()=>({uid:'userA',emailVerified:true})},backup:t.service});
+ await assert.rejects(sync.resetWorkspace({getState:()=>local,commit:f=>db.commit(f),expectedUid:'userA',expectedMutation:0,confirmation:'EFFACER',operationId:'test-reset-4',newProfileId:'local-reset-test'}),e=>e.code==='unconfirmed');
+ assert(local.organisations.length);assert(local.cloudResetPending);assert.equal((await t.service.read()).state.organisations.length,1);
 });
