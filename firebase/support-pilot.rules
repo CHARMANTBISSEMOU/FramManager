@@ -62,7 +62,7 @@ service cloud.firestore {
     }
     // Native review: projections never writable by clients; own preference request only.
     match /frammanagerNativeReviewProjection/{id} {
-      allow get: if id in ['settings','latest'] && nativeAdmin('reviews');
+      allow get: if id in ['settings','latest','analysis'] && nativeAdmin('reviews');
     }
     match /frammanagerNativeReviewRequests/{uid} {
       allow get: if uid == request.auth.uid && nativeAdmin('reviews');

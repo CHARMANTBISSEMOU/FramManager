@@ -12,7 +12,7 @@
   const projectId=process.env.FRAM_ADMIN_FIREBASE_PROJECT_ID;
   if(!/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(projectId??''))throw Error();
   if(process.argv.length!==2&&(process.argv.length!==4||process.argv[2]!=='--certified-hour'))throw Error();
-  const app=initializeApp({credential:applicationDefault(),projectId},'frammanager-periodic-review');
+  const credential=applicationDefault(),app=initializeApp({credential,projectId},'frammanager-periodic-review');
   const db=getFirestore(app);
   try{
    const receivedOnly=process.env.FRAM_ADMIN_RECEIVED_SYNC_SOURCE==='on';
@@ -32,7 +32,13 @@
     await require('./native-review-bridge.cjs').applyPendingNativeReviews(db);
     await review.ensureDefault();
     const result=receivedOnly?await require('./received-sync-source.cjs').runReceivedReview({db,review}):await review.run();
-    console.log(JSON.stringify({status:result.status,...(result.id?{id:result.id,coveredHours:result.coveredHours,expectedHours:result.expectedHours,total:result.summary.total}:{})}));
+    let aiStatus;
+    if(process.env.FRAM_ADMIN_AI_PERIODIC_REVIEW==='on'){
+     const ai=require('./ai-runtime.cjs').configuredAi({env:process.env,db,credential});
+     const worker=require('./periodic-ai-review.cjs').createPeriodicAiReview({db,ai,env:process.env});
+     aiStatus=(await worker.run(await review.latest())).status;
+    }
+    console.log(JSON.stringify({status:result.status,...(aiStatus?{aiStatus}:{}),...(result.id?{id:result.id,coveredHours:result.coveredHours,expectedHours:result.expectedHours,total:result.summary.total}:{})}));
    }
   }finally{await db.terminate();}
  }catch{console.error('Revue périodique indisponible.');process.exitCode=1;}

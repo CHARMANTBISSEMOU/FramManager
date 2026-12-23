@@ -9,13 +9,13 @@ const invalid=()=>publicError(400,'Demande non valide.');
 const denied=()=>publicError(403,'Accès non autorisé. Une vérification récente est nécessaire.');
 function aiRoute(path){
  if(path===PATH)return {operation:'collection',methods:['GET','POST']};
- const m=/^\/api\/admin\/ai\/keys\/([a-f0-9]{32})(?:\/(test|activation|model))?$/.exec(path);
+ const m=/^\/api\/admin\/ai\/keys\/([a-f0-9]{32})(?:\/(test|activation|model|purpose))?$/.exec(path);
  if(!m||!idOk(m[1]))return null;
  return {id:m[1],operation:m[2]??'delete',methods:m[2]?['POST']:['DELETE']};
 }
 function aiHasBody(path,method){
  const r=aiRoute(path);
- return method==='POST'&&!!r&&['collection','activation','model'].includes(r.operation);
+ return method==='POST'&&!!r&&['collection','activation','model','purpose'].includes(r.operation);
 }
 async function payload(request,keys){
  if(!/^application\/json(?:;\s*charset=utf-8)?$/i.test(request.headers.get('content-type')??''))return null;
@@ -36,14 +36,14 @@ async function payload(request,keys){
  finally{read.releaseLock();}
 }
 const fresh=(session,now)=>Number.isSafeInteger(session?.authAt)&&now-session.authAt>=0&&now-session.authAt<=MAX_MFA;
-async function runAiRoute({request,url,route,session,verify,service,origin,now}){
+async function runAiRoute({request,url,route,session,verify,service,origin,now,nativeBearer=false}){
  if(!allowedMethods.has(request.method)||!route.methods.includes(request.method))return publicError(405,'Méthode non autorisée.');
  if(url.search)return invalid();
  if(!service||!session?.has('ai.keys'))return denied();
  try{
-  if(request.method==='GET')return [200,await service.list()];
-  if(!session.has('ai.keys.write')||!origin||request.headers.get('origin')!==origin||!fresh(session,now()))return denied();
-  const keys={collection:['provider','label','apiKey'],activation:['active'],model:['model']}[route.operation];
+  if(request.method==='GET'){const data=await service.list();const current=await verify(request);if(!current||current.uid!==session.uid||!current.has('ai.keys'))return denied();return [200,data];}
+  if(!session.has('ai.keys.write')||(!nativeBearer&&(!origin||request.headers.get('origin')!==origin))||!fresh(session,now()))return denied();
+  const keys={collection:['provider','label','apiKey'],activation:['active'],model:['model'],purpose:['purpose']}[route.operation];
   const body=keys?await payload(request,keys):null;
   if(keys&&!body)return invalid();
   const current=await verify(request);
@@ -53,6 +53,7 @@ async function runAiRoute({request,url,route,session,verify,service,origin,now})
    case 'test':return [200,await service.test(route.id,session.uid)];
    case 'activation':return [200,await service.activate(route.id,body.active,session.uid)];
    case 'model':return [200,await service.selectModel(route.id,body.model,session.uid)];
+   case 'purpose':return [200,await service.assignPurpose(route.id,body.purpose,session.uid)];
    case 'delete':await service.remove(route.id,session.uid);return [204,null];
    default:return invalid();
   }

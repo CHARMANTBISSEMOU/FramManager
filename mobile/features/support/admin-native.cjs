@@ -7,10 +7,11 @@ const date=f=>f?.createdAt?.timestampValue;
 const col='frammanagerSupportTickets';
 const review=require('./native-review.cjs');
 const control=require('./native-control.cjs');
-function createNativeAdmin({projectId,apiKey,fetchImpl=globalThis.fetch,now=Date.now}){
+const ai=require('./native-ai.cjs');
+function createNativeAdmin({projectId,apiKey,aiOrigin,fetchImpl=globalThis.fetch,now=Date.now}){
  if(!/^[a-z][a-z0-9-]{4,29}$/.test(projectId??'')||!/^[a-z0-9_-]+$/i.test(apiKey??''))throw Error('Administration non configurée.');
  const doc='projects/'+projectId+'/databases/(default)/documents';
- const root='https://firestore.googleapis.com/v1/'+doc;
+ const root='https://firestore.googleapis.com/v1/'+doc,aiRoot=ai.safeOrigin(aiOrigin);
  let challenge=null,session=null,epoch=0;
  function close(){epoch++;challenge=null;session=null;}
  async function req(url,body,token,missing=false){
@@ -46,7 +47,7 @@ function createNativeAdmin({projectId,apiKey,fetchImpl=globalThis.fetch,now=Date
   const caps=grant.fields?.capabilities?.arrayValue?.values??[];
   const scopes=caps.map(x=>x.stringValue);
   session={token:t.idToken,uid:user.localId,expires:now()+240000,scopes};
-  return {reviews:caps.some(x=>x.stringValue==='reviews'),reviewWrite:caps.some(x=>x.stringValue==='reviews.write'),directory:scopes.includes('control.directory'),usage:scopes.includes('control.usage'),bands:scopes.includes('control.bands')};
+  return {reviews:caps.some(x=>x.stringValue==='reviews'),reviewWrite:caps.some(x=>x.stringValue==='reviews.write'),directory:scopes.includes('control.directory'),usage:scopes.includes('control.usage'),bands:scopes.includes('control.bands'),ai:!!aiRoot&&scopes.includes('ai.keys'),aiWrite:!!aiRoot&&scopes.includes('ai.keys')&&scopes.includes('ai.keys.write')};
  }
  async function call(path,body,missing=false){
   const s=session;
@@ -79,6 +80,7 @@ function createNativeAdmin({projectId,apiKey,fetchImpl=globalThis.fetch,now=Date
   const settings=await call('/frammanagerNativeReviewProjection/settings',null,true);
   const pending=await call('/frammanagerNativeReviewRequests/'+s.uid,null,true);
   const latest=review.projection(await call('/frammanagerNativeReviewProjection/latest',null,true));
+  if(latest)latest.analysis=review.analysis(await call('/frammanagerNativeReviewProjection/analysis',null,true),latest);
   return {configured:settings?.fields?.configured?.booleanValue===true,
    intervalHours:settings?review.interval(Number(settings.fields?.intervalHours?.integerValue)):168,
    pending:pending?review.interval(Number(pending.fields?.intervalHours?.integerValue)):null,latest};
@@ -94,6 +96,30 @@ function createNativeAdmin({projectId,apiKey,fetchImpl=globalThis.fetch,now=Date
   if(section==='bands')return control.list(result,'bands');
   return control.usage(result,period);
  }
- return {begin,finish,list,thread,reply,close,reviewState,changeInterval,controlState};
+ async function aiCall(suffix,method='GET',body){
+  const s=session;
+  if(!aiRoot||!s||s.expires<=now()||!s.scopes.includes('ai.keys')||(method!=='GET'&&!s.scopes.includes('ai.keys.write')))throw Object.assign(Error('Accès aux clés IA non autorisé.'),{code:'auth'});
+  try{
+   const ac=new AbortController(),timer=setTimeout(()=>ac.abort(),20000);
+   try{
+    const r=await fetchImpl(aiRoot+'/v1/admin-native/ai/keys'+suffix,{method,redirect:'error',signal:ac.signal,headers:{Authorization:'Bearer '+s.token,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
+    if(session!==s||s.expires<=now())throw Error('Session fermée.');
+    if(r.status===401||r.status===403){close();throw Object.assign(Error('Accès refusé.'),{code:'auth'});}
+    if(!r.ok)throw Object.assign(Error('Opération IA non confirmée.'),{status:r.status});
+    const result=r.status===204?null:await r.json();
+    if(session!==s||s.expires<=now())throw Error('Session fermée.');
+    return result;
+   }finally{clearTimeout(timer);}
+  }catch(e){if(e?.code==='auth'||session!==s||s.expires<=now())throw Object.assign(Error('Reconnectez-vous à l’administration.'),{code:'auth'});const messages={400:'Valeur non valide.',409:'Testez la clé et choisissez un modèle.',429:'Attendez avant de réessayer.',502:'Le fournisseur n’a pas confirmé la clé.'};throw Error(messages[e?.status]??'Gestion IA non confirmée. Actualisez avant de réessayer.');}
+ }
+ const aiId=id=>{if(!ai.ID.test(id??''))throw Error('Clé invalide.');return '/'+id;};
+ async function aiList(){return ai.keys(await aiCall(''));}
+ async function aiAdd(provider,label,apiKey){if(!ai.PROVIDERS.includes(provider)||!ai.labelOk(label)||!ai.secretOk(apiKey)||label.includes(apiKey))throw Error('Fournisseur, libellé ou clé invalide.');await aiCall('','POST',{provider,label,apiKey});}
+ async function aiTest(id){return ai.models(await aiCall(aiId(id)+'/test','POST'));}
+ async function aiModel(id,model){if(!ai.MODEL.test(model??''))throw Error('Modèle invalide.');await aiCall(aiId(id)+'/model','POST',{model});}
+ async function aiActivate(id,active){if(typeof active!=='boolean')throw Error('État invalide.');await aiCall(aiId(id)+'/activation','POST',{active});}
+ async function aiPurpose(id,purpose){if(!['incidents','avicole'].includes(purpose))throw Error('Service invalide.');await aiCall(aiId(id)+'/purpose','POST',{purpose});}
+ async function aiRemove(id){await aiCall(aiId(id),'DELETE');}
+ return {begin,finish,list,thread,reply,close,reviewState,changeInterval,controlState,aiList,aiAdd,aiTest,aiModel,aiActivate,aiPurpose,aiRemove};
 }
 module.exports={createNativeAdmin};

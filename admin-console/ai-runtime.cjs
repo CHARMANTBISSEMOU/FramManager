@@ -2,6 +2,7 @@
 
 const {providerTransport}=require('./ai-providers.cjs');
 const {createSecretVault}=require('./ai-secret-manager.cjs');
+const {createEncryptedVault}=require('./ai-encrypted-vault.cjs');
 const {createAiKeys,idOk}=require('./ai-keys.cjs');
 const {createAiStore}=require('./ai-store.cjs');
 const {createWorker,hypothesisCodes}=require('./incident-worker.cjs');
@@ -11,7 +12,9 @@ const system='Tu classes des incidents logiciels à partir de compteurs anonymes
 function configuredAi({env,db,credential,fetchImpl=globalThis.fetch,now=Date.now}){
  if(!env||env.FRAM_ADMIN_AI_KEYS!=='on'||typeof credential?.getAccessToken!=='function')throw new Error('Clés IA désactivées.');
  const store=createAiStore(db,{now});
- const keyVault=createSecretVault({projectId:env.FRAM_ADMIN_AI_VAULT_PROJECT_ID,getAccessToken:()=>credential.getAccessToken(),fetchImpl});
+ const mode=env.FRAM_ADMIN_AI_VAULT_MODE??'secret-manager';
+ if(!['secret-manager','firestore-encrypted'].includes(mode))throw Error('Mode de coffre invalide.');
+ const keyVault=mode==='firestore-encrypted'?createEncryptedVault({db,projectId:env.FRAM_ADMIN_FIREBASE_PROJECT_ID,masterKey:env.FRAM_ADMIN_AI_VAULT_MASTER_KEY}):createSecretVault({projectId:env.FRAM_ADMIN_AI_VAULT_PROJECT_ID,getAccessToken:()=>credential.getAccessToken(),fetchImpl});
  const transport=providerTransport(fetchImpl);
  const maxKeys=env.FRAM_ADMIN_AI_MAX_KEYS===undefined?256:Number(env.FRAM_ADMIN_AI_MAX_KEYS);
  return {store,keys:createAiKeys({store,vault:keyVault,transport,now,maxKeys}),transport};

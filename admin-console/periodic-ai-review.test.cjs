@@ -1,0 +1,21 @@
+'use strict';
+const {test}=require('node:test'),a=require('node:assert/strict');
+const {createPeriodicAiReview}=require('./periodic-ai-review.cjs');
+const {summarize}=require('./diagnostics.cjs'),{HOUR}=require('./interval-review.cjs');
+test('revue 168 h : couverture exigée, clé choisie par l’administrateur, un seul appel et projection sans clé',async()=>{
+ const end=500000*HOUR,start=end-168*HOUR,now=()=>end+1000;
+ const rows=new Map();const db={collection:c=>({doc:id=>({path:c+'/'+id,get:async()=>({data:()=>rows.get(c+'/'+id)})})}),runTransaction:async fn=>fn({get:async ref=>({data:()=>rows.get(ref.path)}),create:(ref,v)=>{a.ok(!rows.has(ref.path));rows.set(ref.path,v);},set:(ref,v)=>rows.set(ref.path,v)})};
+ let selected=null,reserved=false,calls=0;
+ const secret='fictional-private-key-1357';
+ const ai={keys:{purpose:async purpose=>{a.equal(purpose,'incidents');return selected;},useForAnalysis:(id,fn)=>{a.equal(id,selected);return fn({provider:'gemini',key:secret,model:'fixture-model'});}},store:{reserveInference:async(id,options)=>{a.equal(id,selected);a.equal(options.windowEnd,end);if(reserved)return false;reserved=true;return true;}},transport:{generate:async req=>{calls++;a.equal(req.key,secret);a.doesNotMatch(req.input,new RegExp(secret));a.deepEqual(JSON.parse(req.input).signals,[{event:'sync-conflict',surface:'mobile',release:'unknown',count:4}]);return {version:1,hypotheses:[{event:'sync-conflict',surface:'mobile',release:'unknown',code:'concurrent-update'}]};}}};
+ const report={id:start+'-'+end,version:1,start,end,complete:true,expectedHours:168,coveredHours:168,summary:summarize(Array.from({length:4},()=>({event:'sync-conflict',surface:'mobile',release:'unknown'})))};
+ const worker=createPeriodicAiReview({db,ai,env:{FRAM_ADMIN_AI_PERIODIC_REVIEW:'on'},now});
+ a.equal(createPeriodicAiReview({db,ai,env:{},now}),null);
+ a.equal((await worker.run({...report,complete:false})).status,'couverture-incomplete');a.equal(calls,0);
+ a.equal((await worker.run(report)).status,'sans-cle');a.equal(calls,0);
+ selected='a'.repeat(32);
+ a.equal((await worker.run(report)).status,'analyse');a.equal(calls,1);
+ a.equal((await worker.run(report)).status,'deja-traite');a.equal(calls,1);
+ const output=rows.get('frammanagerNativeReviewProjection/analysis');a.equal(output.incidents[0].code,'concurrent-update');
+ a.doesNotMatch(JSON.stringify([...rows.values()]),new RegExp(secret));
+});

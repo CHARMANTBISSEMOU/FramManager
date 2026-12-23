@@ -2,7 +2,7 @@
 
 const COLLECTION='frammanagerAiKeyMetadata', CONTROL='frammanagerAiControl', AUDIT='frammanagerAiAudit';
 const safeId=/^[A-Za-z0-9_-]{1,128}$/;
-const actions=new Set(['ai.key.reserve','ai.key.failed','ai.key.add','ai.key.test','ai.key.test.failed','ai.key.test.ok','ai.key.model','ai.key.activate','ai.key.disable','ai.key.removing','ai.key.delete']);
+const actions=new Set(['ai.key.reserve','ai.key.failed','ai.key.add','ai.key.test','ai.key.test.failed','ai.key.test.ok','ai.key.model','ai.key.activate','ai.key.disable','ai.key.removing','ai.key.delete','ai.key.assign']);
 const forbidden=()=>Object.assign(new Error('Accès non autorisé.'),{status:403});
 function createAiStore(db,{now=Date.now}={}){
  const keys=db.collection(COLLECTION),audit=db.collection(AUDIT),control=db.collection(CONTROL);
@@ -38,9 +38,18 @@ function createAiStore(db,{now=Date.now}={}){
    const ref=keys.doc(id),old=(await tx.get(ref)).data();
    if(!old)return;
    if(old.state!=='deleting')throw forbidden();
-   const count=validCount((await tx.get(counter)).data());
+   const count=validCount((await tx.get(counter)).data()),purposesRef=control.doc('purposes'),purposes=(await tx.get(purposesRef)).data()??{};
    if(!Number.isSafeInteger(count)||count<1)throw new Error('Configuration IA incohérente.');
-   tx.delete(ref);tx.set(counter,{count:count-1});audited(tx,info,id);
+   tx.delete(ref);tx.set(counter,{count:count-1});tx.set(purposesRef,Object.fromEntries(Object.entries(purposes).filter(([k,v])=>['incidents','avicole'].includes(k)&&v!==id)));audited(tx,info,id);
+  }),
+  readPurposes:async()=>{const value=(await control.doc('purposes').get()).data()??{};return Object.fromEntries(['incidents','avicole'].filter(k=>/^[a-f0-9]{32}$/.test(value[k]??'')).map(k=>[k,value[k]]));},
+  assignPurpose:(id,purpose,info)=>db.runTransaction(async tx=>{
+   await authorize(tx,info);
+   if(!/^[a-f0-9]{32}$/.test(id??'')||!['incidents','avicole'].includes(purpose))throw forbidden();
+   const row=(await tx.get(keys.doc(id))).data(),ref=control.doc('purposes'),old=(await tx.get(ref)).data()??{};
+   if(row?.state!=='ready'||row.active!==true||row.lastTestStatus!=='ok'||typeof row.model!=='string'||!row.catalog?.includes(row.model))throw Object.assign(Error('Clé active requise.'),{status:409});
+   if(Object.keys(old).some(k=>!['incidents','avicole'].includes(k)||!(/^[a-f0-9]{32}$/.test(old[k]??''))))throw Error('Affectations IA incohérentes.');
+   tx.set(ref,{...old,[purpose]:id});audited(tx,info,id);
   }),
   reserveInference:(keyId,{dailyLimit=4,minGapMs=15*60000,windowEnd}={})=>db.runTransaction(async tx=>{
    if(!Number.isSafeInteger(windowEnd)||!/^[a-f0-9]{32}$/.test(keyId??'')||!Number.isSafeInteger(dailyLimit)||dailyLimit<1||dailyLimit>24||!Number.isSafeInteger(minGapMs)||minGapMs<15*60000)throw forbidden();

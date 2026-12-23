@@ -32,9 +32,21 @@ function projection(doc){
  const status=!d.complete?'Couverture incomplète — impossible de conclure':d.total?'Signaux à vérifier':'Aucun signal reçu dans la période (pannes non transmises inconnues)';
  return {start:d.start,end:d.end,expectedHours:d.expectedHours,coveredHours:d.coveredHours,complete:d.complete,total:d.total,status,groups};
 }
+const codes={
+ 'startup-regression':'Régression possible au démarrage','runtime-incompatible':'Compatibilité du logiciel à vérifier',
+ 'storage-unavailable':'Stockage possiblement indisponible','storage-migration':'Migration des données à vérifier','storage-quota':'Espace ou quota de stockage à vérifier',
+ 'network-intermittent':'Connexion réseau possiblement instable','service-unavailable':'Service possiblement indisponible','concurrent-update':'Modifications concurrentes possibles','version-mismatch':'Écart de version des données à vérifier','remote-proof-mismatch':'Preuve de sauvegarde distante incohérente à vérifier','permission-mismatch':'Habilitations à vérifier','session-expired':'Expiration de session possible','rendering-unavailable':'Moteur de rendu possiblement indisponible'
+};
+function analysis(doc,report){
+ if(!doc||!report||!report.complete)return null;
+ const d=decodeDoc(doc.fields),statuses={'sans-cle':'Aucune clé IA affectée aux incidents','aucun-signal':'Aucun signal atteignant le seuil d’analyse','analyse':'Hypothèses IA disponibles (non vérifiées)','reponse-invalide':'Réponse IA inexploitable','indisponible':'Analyse IA non confirmée'};
+ if(d.version!==1||d.start!==report.start||d.end!==report.end||!Object.hasOwn(statuses,d.status)||!Array.isArray(d.incidents)||d.incidents.length>8)return null;
+ const incidents=d.incidents.map(i=>{if(!Object.hasOwn(eventNames,i.event)||!Object.hasOwn(surfaces,i.surface)||!Object.hasOwn(releases,i.release)||!bounded(i.count,1,10000)||i.code&&!Object.hasOwn(codes,i.code))throw Error('Analyse indisponible.');return {event:eventNames[i.event],count:i.count,hypothesis:i.code?codes[i.code]:null};});
+ return {status:statuses[d.status],incidents};
+}
 const escape=s=>String(s).replace(/[<>&"']/g,x=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&#39;'}[x]));
 function html(d){
  const line=x=>new Date(x).toISOString();
- return '<!doctype html><html lang="fr"><meta charset="utf-8"><style>body{font-family:Arial,sans-serif;padding:36px}table{border-collapse:collapse;width:100%}td,th{padding:8px;text-align:left;border-bottom:1px solid #ccc}</style><h1>FramManager — Revue des incidents</h1><p>Période UTC : '+line(d.start)+' au '+line(d.end)+'</p><p>'+escape(d.status)+' · '+d.coveredHours+'/'+d.expectedHours+' heures certifiées</p><p>Signaux relevés : '+d.total+'</p><table><thead><tr><th>Signal</th><th>Source</th><th>Version</th><th>Nombre</th></tr></thead><tbody>'+d.groups.map(g=>'<tr><td>'+escape(g.event)+'</td><td>'+escape(g.surface)+'</td><td>'+escape(g.release)+'</td><td>'+g.count+'</td></tr>').join('')+'</tbody></table><p>Analyse IA non exécutée. Les signaux ne prouvent pas la cause. Les pannes non transmises ne sont pas observées.</p></html>';
+ return '<!doctype html><html lang="fr"><meta charset="utf-8"><style>body{font-family:Arial,sans-serif;padding:36px}table{border-collapse:collapse;width:100%}td,th{padding:8px;text-align:left;border-bottom:1px solid #ccc}</style><h1>FramManager — Revue des incidents</h1><p>Période UTC : '+line(d.start)+' au '+line(d.end)+'</p><p>'+escape(d.status)+' · '+d.coveredHours+'/'+d.expectedHours+' heures certifiées</p><p>Signaux relevés : '+d.total+'</p><table><thead><tr><th>Signal</th><th>Source</th><th>Version</th><th>Nombre</th></tr></thead><tbody>'+d.groups.map(g=>'<tr><td>'+escape(g.event)+'</td><td>'+escape(g.surface)+'</td><td>'+escape(g.release)+'</td><td>'+g.count+'</td></tr>').join('')+'</tbody></table><p>'+escape(d.analysis?.status??'Analyse IA non exécutée.')+'</p>'+(d.analysis?.incidents??[]).map(i=>'<p>'+escape(i.event)+' : '+i.count+' — '+escape(i.hypothesis??'Aucune hypothèse confirmée')+'</p>').join('')+'<p>Les signaux ne prouvent pas la cause. Les pannes non transmises ne sont pas observées.</p></html>';
 }
-module.exports={decodeDoc,interval,projection,html};
+module.exports={decodeDoc,interval,projection,analysis,html};

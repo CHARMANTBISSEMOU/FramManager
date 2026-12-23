@@ -26,7 +26,9 @@ function createAiKeys({store,vault,transport,now=Date.now,newId=()=>randomUUID()
   return store.mutate(id,{actor,action,at:now()},r=>{if(!metadata(r))absent();return transform(r);});
  }
  return {
-  list:async()=>({keys:(await store.list(maxKeys)).filter(x=>x.state!=='provisioning').map(metadata).filter(Boolean)}),
+  list:async()=>({keys:(await store.list(maxKeys)).filter(x=>x.state!=='provisioning').map(metadata).filter(Boolean),...(store.readPurposes?{purposes:await store.readPurposes()}:{})}),
+  async assignPurpose(id,purpose,actor){if(!idOk(id)||!['incidents','avicole'].includes(purpose))reject(400,'Service invalide.');if(!store.assignPurpose)unavailable();await store.assignPurpose(id,purpose,{actor,action:'ai.key.assign',at:now()});return {purpose,id};},
+  async purpose(purpose){if(!['incidents','avicole'].includes(purpose))reject(400,'Service invalide.');return (await store.readPurposes?.())?.[purpose]??null;},
   async add({provider,label,apiKey},actor){
    if(typeof label!=='string'||!LABEL.test(label.trim())||!PROVIDERS.includes(provider)||!safeKey(apiKey)||label.includes(apiKey))
     reject(400,'Fournisseur, libellé ou clé invalide.');

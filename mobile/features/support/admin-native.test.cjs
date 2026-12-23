@@ -45,3 +45,26 @@ test('A closed admin session cannot read or reply',async()=>{
  const {api}=fixture();await api.begin('foo@example.invalid','pass');await api.finish('a','123456');api.close();
  await assert.rejects(api.list());await assert.rejects(api.reply(id,mid,'Réponse'));
 });
+test('clé IA depuis la session MFA : origine HTTPS fixe, secret uniquement dans le POST, fermeture et droits',async()=>{
+ const calls=[],secret='fake-only-key-1234',origin='https://admin.example.invalid';
+ const api=createNativeAdmin({projectId:'demo-frammanager',apiKey:'emulator-only',aiOrigin:origin,now:()=>1000,fetchImpl:async(url,req)=>{
+  const body=req.body&&JSON.parse(req.body);calls.push({url,method:req.method,body,auth:req.headers.Authorization,redirect:req.redirect});
+  const str=stringValue=>({stringValue});
+  let out={};
+  if(url.includes('signInWithPassword'))out={mfaPendingCredential:'pending',mfaInfo:[{totpInfo:{},mfaEnrollmentId:'a'}]};
+  else if(url.includes('mfaSignIn:finalize'))out={idToken:'signed'};
+  else if(url.includes('accounts:lookup'))out={users:[{localId:'test',emailVerified:true}]};
+  else if(url.includes('frammanagerAdminGrants'))out={fields:{role:str('super-admin'),capabilities:{arrayValue:{values:['tickets','ai.keys','ai.keys.write'].map(str)}}}};
+  else if(url.endsWith('/test'))out={models:[{id:'fixture-model',unexpected:secret}]};
+  else if(req.method==='GET')out={keys:[{id,provider:'gemini',label:'Recette',active:false,unexpected:secret}]};
+  return {ok:true,status:req.method==='DELETE'?204:200,json:async()=>out};
+ }});
+ await api.begin('test@example.invalid','fake');const caps=await api.finish('a','123456');assert.equal(caps.ai,true);assert.equal(caps.aiWrite,true);
+ await api.aiAdd('gemini','Recette',secret);assert.equal(calls.at(-1).url,origin+'/v1/admin-native/ai/keys');assert.equal(calls.at(-1).body.apiKey,secret);
+ assert.equal(calls.at(-1).redirect,'error');assert(!calls.at(-1).url.includes(secret));
+ assert(!JSON.stringify(await api.aiList()).includes(secret));
+ assert.deepEqual(await api.aiTest(id),['fixture-model']);await api.aiModel(id,'fixture-model');await api.aiActivate(id,true);await api.aiPurpose(id,'incidents');assert.equal(calls.at(-1).body.purpose,'incidents');await api.aiRemove(id);
+ api.close();await assert.rejects(api.aiList(),/non autorisé/);
+ const safe=require('./native-ai.cjs').safeOrigin;
+ for(const x of ['http://example.com','https://example.com/','https://name@admin.example.com','https://127.0.0.1'])assert.equal(safe(x),null);
+});

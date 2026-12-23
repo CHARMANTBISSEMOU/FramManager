@@ -1,8 +1,9 @@
 'use strict';
 const {test,after}=require('node:test');
 const assert=require('node:assert/strict');
-const {initializeApp,deleteApp}=require('firebase-admin/app');
-const {getFirestore}=require('firebase-admin/firestore');
+const adminRequire=require('node:module').createRequire(require('node:path').resolve(__dirname,'../admin-console/package.json'));
+const {initializeApp,deleteApp}=adminRequire('firebase-admin/app');
+const {getFirestore}=adminRequire('firebase-admin/firestore');
 const {createAiStore}=require('../admin-console/ai-store.cjs');
 const {createAiKeys}=require('../admin-console/ai-keys.cjs');
 const projectId='demo-frammanager';
@@ -39,4 +40,29 @@ test('règles et Firestore réel sur émulateur : état privé, quota partagé, 
  await assert.rejects(keys.activate(id,false,uid),e=>e.status===403);
  await grant.update({active:true});
  await keys.remove(id,uid);assert.equal(await store.get(id),undefined);assert.equal(vault.has(id),false);
+});
+
+test('coffre chiffré réel et affectation transactionnelle : règles clients fermées',async()=>{
+ const {createEncryptedVault,COLLECTION}=require('../admin-console/ai-encrypted-vault.cjs');
+ const {initializeTestEnvironment,assertFails}=require('@firebase/rules-unit-testing');
+ const {doc,getDoc,setDoc}=require('firebase/firestore');
+ const uid='faux-super-admin-vault',id='e'.repeat(32),sample='test-only-fake-credential-7843';
+ const now=Date.now(),grant=db.collection('frammanagerAdminGrants').doc(uid);
+ const testEnv=await initializeTestEnvironment({projectId,firestore:{rules:require('node:fs').readFileSync(__dirname+'/support-pilot.rules','utf8'),host:'127.0.0.1',port:8080}});
+ try{
+  await grant.set({uid,active:true,role:'super-admin',capabilities:['tickets','ai.keys','ai.keys.write'],expiresAt:new Date(now+3600000)});
+  const vault=createEncryptedVault({db,projectId,masterKey:Buffer.alloc(32,5).toString('base64')});
+  const store=createAiStore(db,{now:()=>now}),keys=createAiKeys({store,vault,now:()=>now,newId:()=>id,transport:{list:async()=>[{id:'fixture-text'}]}});
+  await keys.add({provider:'gemini',label:'Recette chiffrée',apiKey:sample},uid);
+  await assert.rejects(keys.assignPurpose(id,'incidents',uid),e=>e.status===409);
+  await keys.test(id,uid);await keys.selectModel(id,'fixture-text',uid);await keys.activate(id,true,uid);
+  await keys.assignPurpose(id,'incidents',uid);await keys.assignPurpose(id,'avicole',uid);
+  assert.equal(await keys.purpose('incidents'),id);assert.equal(await keys.purpose('avicole'),id);
+  const row=(await db.collection(COLLECTION).doc(id).get()).data();assert(!JSON.stringify(row).includes(sample));assert.equal(await vault.read(id),sample);
+  const client=testEnv.authenticatedContext(uid,{email_verified:true,frammanagerGlobalAdmin:true,auth_time:Math.floor(now/1000),firebase:{sign_in_second_factor:'totp'}}).firestore();
+  for(const path of [COLLECTION+'/'+id,'frammanagerAiKeyMetadata/'+id,'frammanagerAiControl/purposes']){
+   await assertFails(getDoc(doc(client,path)));await assertFails(setDoc(doc(client,path),{test:true},{merge:true}));
+  }
+  await keys.remove(id,uid);assert.equal(await keys.purpose('incidents'),null);assert.equal(await keys.purpose('avicole'),null);await assert.rejects(vault.read(id));
+ }finally{await testEnv.cleanup();}
 });
