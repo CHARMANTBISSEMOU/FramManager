@@ -305,6 +305,11 @@ async function run() {
   await press("Confirmer l’effacement du dossier");
   assert.equal(control("Action", "Reprendre la consultation"), undefined);
   await verifyRemote();
+  const study=require("./study.smoke.cjs");
+  const original=state;
+  state=study.seed({...state,assistantFiles:undefined});
+  await study.exercise({mount,press,fill,control,read:()=>JSON.stringify(root.toJSON()).replace(/\s/g,""),output:()=>printed,snapshot:()=>JSON.stringify([state.organisations,state.feedStores])});
+  state=original;
   state.session = "intrus";
   await mount("../inventory/Inventory", "inventory-list");
   assert.equal(control("Action", "Vétérinaire IA"), undefined);
