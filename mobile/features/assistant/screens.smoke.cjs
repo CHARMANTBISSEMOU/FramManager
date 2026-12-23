@@ -17,7 +17,7 @@ const storage = {
     db.prepare("insert or replace into kv values(?,?)").run(k, v),
 };
 let printed,
-  shared = 0;
+  shared = 0, sharedUri;
 function load(file) {
   const filename = path.resolve(__dirname, file + ".js"),
     local = createRequire(filename);
@@ -40,10 +40,12 @@ function load(file) {
           return { uri: "test" };
         },
       };
+    if (id === "expo-file-system")
+      return {Paths:{cache:"file:///cache"},Directory:class{constructor(base,name){this.uri=base+"/"+name;}create(){}},File:class{constructor(base,name){this.uri=name?base.uri+"/"+name:base;}copy(dest){assert.ok(dest.uri.endsWith(".pdf"));}}};
     if (id === "expo-sharing")
       return {
         isAvailableAsync: async () => true,
-        shareAsync: async () => shared++,
+        shareAsync: async (uri) => {shared++;sharedUri=uri;},
       };
     if (id.endsWith("cloudBackup/services"))
       return {
@@ -296,6 +298,7 @@ async function run() {
   await press("Partager le PDF • Suivi vétérinaire");
   assert.equal(shared, 3);
   assert.match(printed, /Observation fictive/);
+  assert.match(sharedUri,/Lot fictif - Suivi vétérinaire - \d{2}\.\d{2}\.pdf$/);
   await press("Effacer ce dossier local");
   await press("Annuler l’effacement");
   await press("Effacer ce dossier local");

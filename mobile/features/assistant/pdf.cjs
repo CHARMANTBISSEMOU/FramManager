@@ -23,7 +23,8 @@ function metadata(state,file){
  if(!dossiers.canExport(state,file))throw Error('Export non autorisé.');
  const addr=dossiers.address(file);
  const o=require('../access/model.cjs').orgOf(state,addr.org),f=o?.farms.find(x=>x.id===addr.farm),b=f?.bands.find(x=>x.id===addr.band);
- return {date:new Date().toLocaleDateString('fr-FR'),enterprise:o?.name,farm:f?.name,band:b?.name,author:state.localProfile?.id===state.session?state.localProfile.name:o?.members.find(x=>x.id===state.session)?.name};
+ const now=new Date();
+ return {date:now.toLocaleDateString('fr-FR'),monthYear:String(now.getMonth()+1).padStart(2,'0')+'.'+String(now.getFullYear()).slice(-2),enterprise:o?.name,farm:f?.name,band:b?.name,author:state.localProfile?.id===state.session?state.localProfile.name:o?.members.find(x=>x.id===state.session)?.name};
 }
 function scenario(s){
  const q=s.result??{},f=s.form??{},parts=[];
@@ -69,4 +70,22 @@ function document(titleText,lines,{meta={},scenarios}={}){
  '<p class="warning">'+(scenarios?.length?'Simulation prévisionnelle en FCFA. Les résultats ne sont pas garantis. Vérifiez prix, quantités, débouchés et conditions sanitaires avant de décider.':'Document à vérifier par son responsable. Les observations et estimations ne constituent pas une prescription.')+'</p>'+
  comparison+(scenarios??[]).map(scenario).join('')+'<div class="footer">FramManager · Document local, à vérifier avant utilisation ou partage.</div></body></html>';
 }
-module.exports={document,metadata,scenario};
+function safePart(value, fallback, maxBytes){
+ const clean=String(value??'').normalize('NFC').replace(/[<>:"/\\|?*\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g,' ').replace(/\s+/g,' ').replace(/^[. ]+|[. ]+$/g,'');
+ let result='',bytes=0;
+ for(const c of clean){const n=c.codePointAt(0),size=n<=127?1:n<=2047?2:n<=65535?3:4;if(bytes+size>maxBytes)break;result+=c;bytes+=size;}
+ return result.replace(/[. ]+$/g,'')||fallback;
+}
+function fileName(title,meta={}){
+ const scope=safePart(meta.band||meta.farm,'FramManager',90),type=safePart(title,'Document',90);
+ const month=/^(0[1-9]|1[0-2])\.\d{2}$/.test(meta.monthYear??'')?' - '+meta.monthYear:'';
+ return scope+' - '+type+month+'.pdf';
+}
+async function shareDocument({title,lines,scenarios,meta,allowed,canShare,print,copyNamed,share}){
+ const guard=()=>{if(!allowed())throw Error('Export non autorisé.');};
+ guard();if(!await canShare())throw Error('Partage indisponible.');guard();
+ const result=await print({html:document(title,lines,{meta,scenarios}),width:595,height:842});
+ guard();const uri=await copyNamed(result.uri,fileName(title,meta));guard();
+ await share(uri,{mimeType:'application/pdf',UTI:'com.adobe.pdf',dialogTitle:title});
+}
+module.exports={document,metadata,scenario,fileName,shareDocument};

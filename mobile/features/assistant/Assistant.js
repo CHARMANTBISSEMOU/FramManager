@@ -917,31 +917,39 @@ function Export({ file, title, lines, scenarios }) {
   }, [state, file]);
   const allowed = () =>
     current.current && files.canExport(current.current, file);
-  const [message, tell] = useState("");
+  const [message, tell] = useState(""), [exporting,setExporting]=useState(false);
+  const busy=React.useRef(false);
   if (!files.canExport(state, file)) return null;
   async function share() {
+    if(busy.current)return;
+    busy.current=true;setExporting(true);
     try {
-      const Print = require("expo-print"),
-        Sharing = require("expo-sharing");
-      if (!allowed() || !(await Sharing.isAvailableAsync()) || !allowed())
-        throw Error();
-      const { uri } = await Print.printToFileAsync({
-        html: html(title, lines, {meta:require("./pdf.cjs").metadata(current.current,file),scenarios}),
-      });
-      if (!allowed()) throw Error();
-      await Sharing.shareAsync(uri, {
-        mimeType: "application/pdf",
-        UTI: "com.adobe.pdf",
-        dialogTitle: title,
+      const Print = require("expo-print"), Sharing = require("expo-sharing");
+      const {File,Directory,Paths}=require("expo-file-system");
+      const pdf=require("./pdf.cjs");
+      if(!allowed())throw Error();
+      await pdf.shareDocument({
+        title,lines,scenarios,meta:pdf.metadata(current.current,file),allowed,
+        canShare:()=>Sharing.isAvailableAsync(),print:options=>Print.printToFileAsync(options),
+        copyNamed:(uri,name)=>{
+          const folder=new Directory(Paths.cache,"fram-pdf-"+Date.now()+"-"+Math.random().toString(36).slice(2));
+          folder.create();
+          const dest=new File(folder,name);
+          new File(uri).copy(dest);
+          return dest.uri;
+        },
+        share:(uri,options)=>Sharing.shareAsync(uri,options),
       });
       tell("");
     } catch {
-      tell("PDF indisponible sur cet appareil.");
+      tell("PDF indisponible sur cet appareil. Réessayez.");
+    } finally {
+      busy.current=false;setExporting(false);
     }
   }
   return (
     <>
-      <Button label={"Partager le PDF • " + title} onPress={share} />
+      <Button label={"Partager le PDF • " + title} disabled={exporting} onPress={share} />
       {!!message && <Note>{message}</Note>}
     </>
   );

@@ -24,3 +24,20 @@ test('un devis incomplet ou déficitaire ne présente pas une valeur manquante c
  assert.match(html,/Données manquantes : Prix de vente/);
  assert.match(html,/Non renseigné/);
 });
+test('nom explicite et sûr, y compris accents, séparateurs et nom long',()=>{
+ const {fileName}=require('./pdf.cjs');
+ assert.equal(fileName('Suivi vétérinaire',{band:'Février',farm:'Nord',monthYear:'12.26'}),'Février - Suivi vétérinaire - 12.26.pdf');
+ assert.equal(fileName('Devis prévisionnel',{farm:'Ferme Nord',monthYear:'12.26'}),'Ferme Nord - Devis prévisionnel - 12.26.pdf');
+ const name=fileName('Devis / A',{band:'../A\\B\u202e'+ '🐔'.repeat(120),monthYear:'99.26'});
+ assert(!/[\\/\u202e]/.test(name));assert(Buffer.byteLength(name)<220);
+});
+test('export nommé, aucun partage si les droits disparaissent pendant impression ou copie',async()=>{
+ const {shareDocument}=require('./pdf.cjs');let allowed=true,shared=[],copies=[];
+ const args={title:'Devis',lines:[],meta:{farm:'Nord',monthYear:'12.26'},allowed:()=>allowed,canShare:async()=>true,print:async()=>({uri:'temp'}),copyNamed:async(uri,name)=>{copies.push([uri,name]);return name;},share:async(uri)=>shared.push(uri)};
+ await shareDocument(args);
+ assert.deepEqual(shared,['Nord - Devis - 12.26.pdf']);assert.deepEqual(copies,[['temp','Nord - Devis - 12.26.pdf']]);
+ await assert.rejects(shareDocument({...args,print:async()=>{allowed=false;return {uri:'temp'};}}));
+ assert.equal(copies.length,1);
+ allowed=true;await assert.rejects(shareDocument({...args,copyNamed:async()=>{allowed=false;return 'named';}}));
+ assert.equal(shared.length,1);
+});
