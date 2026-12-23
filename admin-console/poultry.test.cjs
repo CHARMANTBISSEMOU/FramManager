@@ -273,3 +273,12 @@ test("leçon contextualisée, refus hors thème, chiffre inventé et prudence cl
     );
   assert.throws(() => kb.validate({ unsupported: true, lesson }, kb.cards));
 });
+test("quota distant refusé ou indisponible : aucune requête IA",async(t)=>{
+ let called=0;
+ for(const [reserve,expected] of [[async()=>false,429],[async()=>{throw Error("counter offline");},503]]){
+  const {url}=await start(t,async()=>{called++;return kb.evidence([kb.cards[1]]);},{reserve});
+  const r=await fetch(url+"/v1/dialogue",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer mock"},body:JSON.stringify(request)});
+  assert.equal(r.status,expected);
+ }
+ assert.equal(called,0);
+});

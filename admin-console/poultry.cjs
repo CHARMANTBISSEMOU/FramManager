@@ -54,6 +54,7 @@ function createService({
   timeout = 10000,
   limit = 20,
   dayLimit = 100,
+  reserve = null,
   now = Date.now,
 }) {
   const calls = new Map();
@@ -97,6 +98,7 @@ function createService({
       )
         throw error(403);
       const minute = Math.floor(now() / 60000);
+      for (const [uid,bucket] of calls) if(bucket.minute!==minute) calls.delete(uid);
       if (calls.get(principal.uid)?.minute !== minute)
         calls.set(principal.uid, { minute, n: 0 });
       if (++calls.get(principal.uid).n > limit) throw error(429);
@@ -125,6 +127,14 @@ function createService({
       }
       if (spent >= dayLimit) throw error(429);
       spent++;
+      // A reservation is never refunded after a failed call: a provider may
+      // already have accepted it. A failed/unavailable shared counter stops all calls.
+      if(reserve){
+        let accepted;
+        try{accepted=await reserve();}catch{throw error(503);}
+        if(accepted!==true)throw error(429);
+      }
+      if(controller.signal.aborted)throw error(504);
       const candidates = kb.update([], kb.cards);
       const timer = setTimeout(() => controller.abort(), timeout);
       try {
@@ -200,5 +210,6 @@ if (require.main === module) {
       );
     },
     generate: provider(ai, env.POULTRY_KEY_ID),
+    reserve: ai ? require("./poultry-budget.cjs").sharedBudget({db,limit:Number(env.POULTRY_DAILY_LIMIT??100)}) : null,
   }).listen(8787, "127.0.0.1");
 }
