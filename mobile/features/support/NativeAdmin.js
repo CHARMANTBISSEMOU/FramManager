@@ -20,13 +20,13 @@ export default function NativeAdmin({onClose}){
  const api=useRef(null);
  if(!api.current&&nativeAdminReady)api.current=createNativeAdmin({projectId,apiKey,aiOrigin:process.env.EXPO_PUBLIC_FRAM_ADMIN_LEGACY_API==='true'?process.env.EXPO_PUBLIC_FRAMMANAGER_ADMIN_API_ORIGIN:undefined,relayPublicKey:process.env.EXPO_PUBLIC_FRAM_ADMIN_RELAY_PUBLIC_KEY?.replace(/\\n/g,'\n')});
  const [phase,P]=useState('login'),[email,E]=useState(''),[password,W]=useState(''),[factors,F]=useState([]),[factor,I]=useState(''),[code,C]=useState('');
- const [pairEmail,PE]=useState('');
+ const [pairEmail,PE]=useState(''),[pairNeedsEmail,PN]=useState(false);
  const [rows,R]=useState([]),[id,T]=useState(''),[detail,D]=useState(null),[draft,V]=useState(''),[error,X]=useState(''),[busy,B]=useState(false);
  const [controlSection,CS]=useState(''),[controlData,CD]=useState(null),[controlPeriod,CP]=useState(null);
  const [aiOpen,AI]=useState(false);
  const [caps,K]=useState({}),[reviewOpen,O]=useState(false),[review,RV]=useState(null),[hours,H]=useState('168');
  const locked=useRef(false),mounted=useRef(true),attempt=useRef(null),generation=useRef(0);
- const reset=()=>{AI(false);CS('');CD(null);CP(null);K({});O(false);RV(null);H('168');generation.current++;api.current?.close();P('login');R([]);T('');D(null);V('');W('');C('');F([]);I('');PE('');attempt.current=null;};
+ const reset=()=>{AI(false);CS('');CD(null);CP(null);K({});O(false);RV(null);H('168');generation.current++;api.current?.close();P('login');R([]);T('');D(null);V('');W('');C('');F([]);I('');PE('');PN(false);attempt.current=null;};
  useEffect(()=>{
   mounted.current=true;
   const s=AppState.addEventListener('change',st=>{if(st!=='active')reset();});
@@ -59,7 +59,7 @@ export default function NativeAdmin({onClose}){
  <Field label="E-mail administrateur" value={email} onChangeText={E} autoCapitalize="none"/>
  <Secret label="Mot de passe" value={password} onChangeText={W}/>
  {totpReady&&<Action label="Continuer" disabled={busy} onPress={()=>act(async valid=>{try{const f=await api.current.begin(email,password);if(valid()){F(f);I(f[0].id);P('factor');}}finally{if(valid())W('');}})}/>}
- {pairReady&&<Action label="Continuer avec deux comptes" disabled={busy} onPress={()=>act(async valid=>{try{const p=await api.current.beginPair(email,password);if(valid()){PE(p.email);P('pair');}}finally{if(valid())W('');}})}/>}
+ {pairReady&&<Action label="Continuer avec deux comptes" disabled={busy} onPress={()=>act(async valid=>{try{const p=await api.current.beginPair(email,password);if(valid()){PE(p.email??'');PN(p.pinned===true);P('pair');}}finally{if(valid())W('');}})}/>}
  {pairReady&&<Action mode="outline" label="Configurer le deuxième compte" onPress={()=>{reset();E('');P('pair-setup');}}/>}
  {pairReady&&<Text style={ui.muted}>Le deuxième compte doit être une adresse distincte, préalablement autorisée et confirmée. Cette option ne modifie pas votre compte de sauvegarde.</Text>}
  </>}
@@ -73,11 +73,13 @@ export default function NativeAdmin({onClose}){
  <Action mode="outline" label="Retour à la connexion privée" onPress={()=>{reset();E('');}}/>
  </>}
  {phase==='pair'&&<>
- <Text style={ui.tileTitle}>Confirmation du deuxième compte</Text>
- <Text>{pairEmail}</Text>
+ <Text style={ui.tileTitle}>Étape 2 sur 2 : confirmer le deuxième compte</Text>
+ <Text style={ui.note}>Premier compte confirmé. Saisissez le second compte autorisé, sans quitter cet écran.</Text>
+ {pairNeedsEmail?<Field label="E-mail du deuxième compte" value={pairEmail} onChangeText={PE} autoCapitalize="none"/>:<Text>{pairEmail}</Text>}
  <Secret label="Mot de passe du deuxième compte" value={password} onChangeText={W}/>
- <Action label="Confirmer l’accès privé" disabled={busy||!password} onPress={()=>act(async valid=>{try{const c=await api.current.finishPair(password);if(valid()){K(c);P('inbox');}}finally{if(valid())W('');}})}/>
- <Action mode="outline" label="Vérifier l’adresse du deuxième compte" disabled={busy||!password} onPress={()=>act(async valid=>{try{const r=await api.current.verifyPairEmail(password);if(valid()){if(r==='sent'){reset();X('E-mail envoyé. Vérifiez également les indésirables, puis recommencez les deux connexions.');}else X('Adresse déjà confirmée. Vous pouvez continuer.');}}finally{if(valid())W('');}})}/>
+ <Action label="Confirmer l’accès privé" disabled={busy||!password||!pairEmail} onPress={()=>act(async valid=>{try{const c=await api.current.finishPair(password,pairEmail);if(valid()){K(c);P('inbox');}}finally{if(valid())W('');}})}/>
+ {!pairNeedsEmail&&<Action mode="outline" label="Vérifier l’adresse du deuxième compte" disabled={busy||!password} onPress={()=>act(async valid=>{try{const r=await api.current.verifyPairEmail(password);if(valid()){if(r==='sent'){reset();X('E-mail envoyé. Vérifiez également les indésirables, puis recommencez les deux connexions.');}else X('Adresse déjà confirmée. Vous pouvez continuer.');}}finally{if(valid())W('');}})}/>}
+ <Action mode="outline" label="Recommencer la connexion" onPress={()=>reset()}/>
  </>}
  {phase==='factor'&&<>
  {factors.map(f=><Tile key={f.id} title={f.label} detail={f.id===factor?'Sélectionné':''} onPress={()=>I(f.id)}/>)}

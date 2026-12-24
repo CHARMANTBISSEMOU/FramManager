@@ -48,3 +48,18 @@ refus avant confirmation, compte tiers refusé, réponses, clôture auditée,
 révocation, refus d'accès aux sauvegardes et fonctions IA. Test JS simulé
 de l'écran, non-régression de la connexion persistante et restauration
 privée sur les règles minimales Spark. Aucune donnée de production dans les tests.
+
+## Si la console refuse la création du document d'habilitation
+Le propriétaire peut utiliser `support-pair-spark-pinned.template.rules` en
+le laissant fermé par défaut. Remplacer les quatre marqueurs d'UID et
+d'e-mail par les identités exactes, contrôlées et vérifiées, uniquement dans
+la console privée, puis remplacer `return false && uid` par
+`return true && uid`. Ne jamais enregistrer cette version personnalisée
+dans le dépôt public. La date de fin est déclarée côté serveur. Un document
+d'habilitation existant (y compris désactivé) a toujours priorité sur ce
+choix de secours. Pour le révoquer, désactiver l'épinglage dans les règles
+ou créer un document d'habilitation inactif. L'écran de connexion demande
+alors explicitement les deux adresses ; le serveur contrôle les deux UID
+et adresses confirmées indépendamment du client. Aucun compte n'obtient
+de droits avant la deuxième connexion vérifiée. Aucun changement dans
+les règles backupVaults ou les droits des autres modules.

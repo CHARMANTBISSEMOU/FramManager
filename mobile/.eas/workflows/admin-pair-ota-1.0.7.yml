@@ -13,7 +13,7 @@ jobs:
     params:
       platform: android
       channel: preview
-      message: "Administration Spark : deux comptes, signalements privés et clôture auditée"
+      message: "Administration Spark : confirmation des deux comptes autorisés"
     hooks:
       before_update:
         - run: |

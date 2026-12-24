@@ -142,3 +142,24 @@ test('Créer une identité de confirmation n’accorde aucun privilège et ne to
  assert(calls.every(c=>c.url.includes('identitytoolkit.googleapis.com')));
  await assert.rejects(api.list(),/Reconnectez/);
 });
+
+test('Le compte épinglé accepte uniquement un 404 Firestore autorisé et demande le second e-mail',async()=>{
+ const now=Date.now(),at=Math.floor(now/1000),tk=uid=>'x.'+Buffer.from(JSON.stringify({auth_time:at,sub:uid})).toString('base64url')+'.x',p=tk('primary'),s=tk('second');
+ let d=null,denied=true,requests=0;
+ const sf=stringValue=>({stringValue});
+ const api=createNativeAdmin({projectId:'demo-frammanager',apiKey:'fake-only',now:()=>now,fetchImpl:async(url,r)=>{
+  let body=r.body&&JSON.parse(r.body),out={},status=200;
+  if(url.includes('signInWithPassword'))out={idToken:body.email==='p@example.invalid'?p:s};
+  else if(url.includes('accounts:lookup'))out={users:[{localId:body.idToken===p?'primary':'second',email:body.idToken===p?'p@example.invalid':'s@example.invalid',emailVerified:true}]};
+  else if(url.includes('frammanagerAdminPairs'))status=denied?403:404;
+  else if(url.includes(':commit')){requests++;if(body.writes[0].update.fields.stage.stringValue==='pending')d={fields:body.writes[0].update.fields,updateTime:'fixture'};else d.fields={...d.fields,...body.writes[0].update.fields};}
+  else if(url.includes('frammanagerAdminPairSessions'))out=d;
+  else if(url.includes(':runQuery'))out=[];
+  return {ok:status===200,status,json:async()=>out};
+ }});
+ await assert.rejects(api.beginPair('p@example.invalid','test'));assert.equal(requests,0);
+ denied=false;assert.deepEqual(await api.beginPair('p@example.invalid','test'),{email:null,pinned:true});
+ await assert.rejects(api.finishPair('test','p@example.invalid'));
+ assert.equal((await api.finishPair('test','s@example.invalid')).paired,true);
+ assert.equal(requests,2);assert.deepEqual(await api.list(),[]);
+});

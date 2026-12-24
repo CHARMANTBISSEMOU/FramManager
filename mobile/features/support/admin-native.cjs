@@ -96,19 +96,24 @@ function createNativeAdmin({projectId,apiKey,aiOrigin,relayPublicKey,relayRandom
   close();const e=epoch;
   const a=await verifiedPassword(email,password);
   if(e!==epoch)throw Error('Connexion annulée.');
-  const g=(await req(root+'/frammanagerAdminPairs/'+a.uid,null,a.token)).fields;
-  const second=value(g,'approverUid'),secondEmail=value(g,'approverEmail'),grantEpoch=value(g,'epoch');
-  if(e!==epoch||value(g,'primaryUid')!==a.uid||value(g,'primaryEmail')!==a.email||
+  // A missing document is accepted only if the Firestore rules authorize its GET.
+  // A permission-denied response never opens this path. The rules also bind the
+  // second verified identity, both sessions and every support operation.
+  const record=await req(root+'/frammanagerAdminPairs/'+a.uid,null,a.token,true);
+  const g=record?.fields,pinned=record===null;
+  const second=pinned?null:value(g,'approverUid'),secondEmail=pinned?null:value(g,'approverEmail'),
+    grantEpoch=pinned?'0'.repeat(32):value(g,'epoch');
+  if(e!==epoch||(!pinned&&(value(g,'primaryUid')!==a.uid||value(g,'primaryEmail')!==a.email||
     g?.active?.booleanValue!==true||second===a.uid||secondEmail===a.email||
-    !/^[-_a-zA-Z0-9]{1,128}$/.test(second??'')||!secondEmail||!ID.test(grantEpoch??''))
+    !/^[-_a-zA-Z0-9]{1,128}$/.test(second??'')||!secondEmail||!ID.test(grantEpoch??''))))
    throw Error('Ce compte n’est pas habilité.');
   const nonce=require('./support.cjs').newId(),started=now();
   const fields={nonce:sf(nonce),epoch:sf(grantEpoch),authTime:{integerValue:String(a.authTime)},stage:sf('pending')};
   await req(root+':commit',{writes:[{update:{name:doc+pairId(a.uid),fields},
    updateTransforms:[{fieldPath:'openedAt',setToServerValue:'REQUEST_TIME'}]}]},a.token);
   if(e!==epoch)throw Error('Connexion annulée.');
-  pair={primary:a,second,secondEmail,nonce,grantEpoch,expires:started+120000};
-  return {email:secondEmail};
+  pair={primary:a,second,secondEmail,pinned,nonce,grantEpoch,expires:started+120000};
+  return pinned?{email:null,pinned:true}:{email:secondEmail};
  }
  async function verifyPairEmail(password){
   const c=pair,e=epoch;
@@ -120,11 +125,13 @@ function createNativeAdmin({projectId,apiKey,aiOrigin,relayPublicKey,relayRandom
   if(e!==epoch||pair!==c)throw Error('Session fermée.');
   close();return 'sent';
  }
- async function finishPair(password){
+ async function finishPair(password,providedEmail){
   const c=pair,e=epoch;
   if(!c||c.expires<=now())throw Error('Demande expirée. Recommencez la connexion.');
-  const b=await verifiedPassword(c.secondEmail,password);
-  if(e!==epoch||pair!==c||b.uid!==c.second||b.email!==c.secondEmail||b.uid===c.primary.uid)
+  const wanted=c.secondEmail??(typeof providedEmail==='string'?providedEmail.trim():'');
+  if(!wanted||wanted.toLowerCase()===c.primary.email.toLowerCase())throw Error('Utilisez votre deuxième adresse distincte.');
+  const b=await verifiedPassword(wanted,password);
+  if(e!==epoch||pair!==c||(!c.pinned&&(b.uid!==c.second||b.email!==c.secondEmail))||b.uid===c.primary.uid)
    throw Error('Le deuxième compte est incorrect.');
   const path=pairId(c.primary.uid);
   const before=await req(root+path,null,b.token);
