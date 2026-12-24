@@ -38,12 +38,27 @@ unités UTF-16 : au-delà on refuse sans rien envoyer. Ce n’est pas une
 synchronisation multi-utilisateur ; aucun compte de production restauré lors
 des essais.
 
-Le compte Firebase reste en mémoire dans cette version : pas de perte de
-session **locale** quand on ferme l’application, mais reconnexion en ligne
-nécessaire après fermeture complète. Une session Firebase persistante
-nécessitera une solution de stockage natif vérifiée sur Android. La connexion
-n’est visible que si les deux paramètres publics sont fournis au build.
-Les règles côté serveur obligent le vrai UID et une adresse confirmée.
+Dans l’APK 1.0.6 déjà publiée, la session Firebase reste en mémoire :
+une fermeture complète nécessite une reconnexion en ligne. Le correctif
+de la prochaine APK ajoute Expo SecureStore (Android Keystore / iOS Keychain).
+Seuls l’identifiant du projet, l’UID et le jeton de renouvellement sont
+conservés dans le stockage sécurisé de l’appareil, jamais le mot de passe
+ni le jeton ID, ni aucun de ces éléments dans SQLite ou dans un export.
+Au redémarrage, le jeton est renouvelé et le compte relu sur Firebase avant
+d’autoriser une sauvegarde. Hors ligne, les données locales restent utilisables
+et la restauration de session est réessayée au premier plan. Une session
+révoquée ou d’un autre projet/UID est refusée et effacée. La déconnexion
+efface le stockage sécurisé ; si cet effacement échoue, une erreur explicite
+invite à réessayer. La session administrateur séparée ne bénéficie pas de
+cette conservation et doit repasser sa vérification renforcée.
+La connexion n’est visible que si les deux paramètres publics sont fournis
+au build. Les règles côté serveur obligent le vrai UID et une adresse confirmée.
+La nouvelle dépendance native impose une APK groupée et non une OTA 1.0.6.
+La recette automatisée simule le redémarrage des processus, le renouvellement,
+la perte de réseau, la révocation et les changements de compte. Avant diffusion,
+valider la fermeture forcée et la réouverture sur Android réel, ainsi que
+la déconnexion puis réouverture, avec un compte de recette. La récupération
+sur un nouveau téléphone nécessite toujours une connexion à ce compte.
 
 ## Configuration et recette hors production
 - Paramètres publics au build : EXPO_PUBLIC_FRAMMANAGER_FIREBASE_PROJECT_ID et
@@ -65,8 +80,9 @@ Les règles côté serveur obligent le vrai UID et une adresse confirmée.
 - Le compte e-mail et la sauvegarde utilisent HTTPS, sans nouveau module
   natif. Envisager une OTA seulement après configuration et tests sur le
   runtime ciblé. Connexion native Google, notifications FCM et stockage
-  sécurisé d’une session sont des lots d’APK distincts si leurs modules
-  ne figurent pas dans l’APK installé.
+  sécurisé d’une session nécessitent une APK unique regroupant ces modules
+  lorsqu’ils ne figurent pas dans l’APK installé. Ne pas les publier par OTA
+  vers un environnement natif incompatible.
 
 ## Base de test et déploiement limité
 La base par défaut du projet FramManager est en région `africa-south1`.

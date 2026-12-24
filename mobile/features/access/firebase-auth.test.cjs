@@ -222,3 +222,120 @@ test('lookup après TOTP doit confirmer le même compte; la réponse seule ne su
   assert.equal(await a.getIdToken(),null);
  }
 });
+
+function memorySecureStore(initial=null){
+ let value=initial;
+ return {read:async()=>value,write:async data=>{value=data;},clear:async()=>{value=null;},snapshot:()=>value};
+}
+function sessionBackend({uid='u',project='demo-frammanager',offline=false,revoked=false}={}){
+ let count=0;
+ const handler=async(url,opt)=>{
+  if(url.includes('signInWithPassword'))return response({localId:uid,idToken:'id-login',refreshToken:'first',expiresIn:3600});
+  if(url.includes('securetoken')){
+   if(offline)throw Error('offline');
+   if(revoked)return response({error:{message:'INVALID_REFRESH_TOKEN'}},400);
+   count++;return response({user_id:uid,project_id:project,id_token:'new-'+count,refresh_token:'rotated-'+count,expires_in:3600});
+  }
+  assert.match(url,/accounts:lookup/);
+  return response({users:[{localId:uid,email:'qa@example.invalid',emailVerified:true}]});
+ };
+ return {handler,count:()=>count};
+}
+test('fermeture du processus : restauration par jeton de renouvellement, sans mot de passe ni jeton ID en stockage',async()=>{
+ const store=memorySecureStore(),backend=sessionBackend();
+ const config={...cfg(backend.handler),sessionStore:store};
+ const original=createFirebaseAuth(config);
+ await original.signIn('qa@example.invalid','secret-password');
+ const packed=JSON.parse(store.snapshot());
+ assert.deepEqual(packed,{version:1,projectId:'demo-frammanager',uid:'u',refreshToken:'first'});
+ const next=createFirebaseAuth(config);
+ assert.equal(next.getCurrentUser(),null);
+ assert.deepEqual(await next.restoreSession(),{uid:'u',email:'qa@example.invalid',emailVerified:true});
+ assert.equal(await next.getIdToken(),'new-1');
+ assert.equal(JSON.parse(store.snapshot()).refreshToken,'rotated-1');
+ await next.signOut();
+ assert.equal(store.snapshot(),null);
+ assert.equal(await createFirebaseAuth(config).restoreSession(),null);
+});
+test('hors ligne au redémarrage : pas de faux utilisateur vérifié, pas de perte de jeton, reprise réseau',async()=>{
+ const store=memorySecureStore(JSON.stringify({version:1,projectId:'demo-frammanager',uid:'u',refreshToken:'first'}));
+ let offline=true;
+ const backend=sessionBackend();
+ const auth=createFirebaseAuth({...cfg((url,opt)=>offline?Promise.reject(Error('offline')):backend.handler(url,opt)),sessionStore:store});
+ assert.equal(await auth.restoreSession(),null);
+ assert.equal(auth.sessionRecoveryState(),'offline');
+ assert.equal(auth.getCurrentUser(),null);
+ assert.equal(JSON.parse(store.snapshot()).refreshToken,'first');
+ offline=false;
+ assert.equal((await auth.restoreSession()).uid,'u');
+ assert.equal(auth.sessionRecoveryState(),'saved');
+});
+test('jeton révoqué, réponse de mauvais projet ou UID : effacement et aucune session',async()=>{
+ for(const options of [{revoked:true},{project:'wrong-project'},{uid:'other'}]){
+  const store=memorySecureStore(JSON.stringify({version:1,projectId:'demo-frammanager',uid:'u',refreshToken:'first'}));
+  const auth=createFirebaseAuth({...cfg(sessionBackend(options).handler),sessionStore:store});
+  assert.equal(await auth.restoreSession(),null);
+  assert.equal(store.snapshot(),null);
+  assert.equal(auth.getCurrentUser(),null);
+ }
+});
+test('déconnexion pendant une restauration réseau : résultat tardif ignoré et aucun jeton ressuscité',async()=>{
+ const store=memorySecureStore(JSON.stringify({version:1,projectId:'demo-frammanager',uid:'u',refreshToken:'first'}));
+ let release,entered;
+ const hold=new Promise(r=>release=r),started=new Promise(r=>entered=r);
+ const backend=sessionBackend();
+ const auth=createFirebaseAuth({...cfg(async(url,opt)=>{if(url.includes('securetoken')){entered();await hold;}return backend.handler(url,opt);}),sessionStore:store});
+ const restoration=auth.restoreSession();await started;
+ await auth.signOut();release();
+ assert.equal(await restoration,null);
+ assert.equal(auth.getCurrentUser(),null);
+ assert.equal(store.snapshot(),null);
+});
+test('erreur SecureStore : connexion en mémoire seulement, déconnexion sans faux succès',async()=>{
+ const backend=sessionBackend(),store={read:async()=>null,clear:async()=>{},write:async()=>{throw Error('secure store error');}};
+ const auth=createFirebaseAuth({...cfg(backend.handler),sessionStore:store});
+ assert.equal((await auth.signIn('qa@example.invalid','pw')).uid,'u');
+ assert.equal(auth.sessionRecoveryState(),'storage-error');
+ store.clear=async()=>{throw Error('cannot clear');};
+ await assert.rejects(auth.signOut(),/n’a pas pu être effacé/);
+ assert.equal(auth.getCurrentUser(),null);
+ assert.equal(auth.sessionRecoveryState(),'storage-error');
+});
+test('deux connexions proches : aucune réponse du premier compte ne peut écraser la seconde',async()=>{
+ const store=memorySecureStore();
+ let resolveFirst,entered;
+ const hold=new Promise(r=>resolveFirst=r),started=new Promise(r=>entered=r);
+ const auth=createFirebaseAuth({...cfg(async(url,opt)=>{
+  if(url.includes('signInWithPassword')){
+   let email=JSON.parse(opt.body).email;const uid=email.startsWith('first')?'first':'second';
+   if(uid==='first'){entered();await hold;}
+   return response({localId:uid,idToken:uid,refreshToken:uid+'-refresh',expiresIn:3600});
+  }
+  const uid=JSON.parse(opt.body).idToken;return response({users:[{localId:uid,email:uid+'@example.invalid',emailVerified:true}]});
+ }),sessionStore:store});
+ const first=auth.signIn('first@example.invalid','password');
+ const rejected=assert.rejects(first,/annulée/);await started;
+ assert.equal((await auth.signIn('second@example.invalid','password')).uid,'second');
+ resolveFirst();await rejected;
+ assert.equal(auth.getCurrentUser().uid,'second');
+ assert.equal(JSON.parse(store.snapshot()).uid,'second');
+});
+test('rotation confirmée avant lookup interrompu : la reprise utilise bien le nouveau jeton',async()=>{
+ const store=memorySecureStore(JSON.stringify({version:1,projectId:'demo-frammanager',uid:'u',refreshToken:'first'}));
+ let calls=0,lookupOffline=true;
+ const auth=createFirebaseAuth({...cfg(async(url,opt)=>{
+  if(url.includes('securetoken')){
+   assert.match(opt.body,calls===0?/refresh_token=first/:/refresh_token=rotation-1/);
+   calls++;
+   return response({user_id:'u',project_id:'demo-frammanager',id_token:'id',refresh_token:'rotation-'+calls,expires_in:3600});
+  }
+  if(lookupOffline)throw Error('network interrupted');
+  return response({users:[{localId:'u',email:'test@example.invalid',emailVerified:true}]});
+ }),sessionStore:store});
+ assert.equal(await auth.restoreSession(),null);
+ assert.equal(auth.sessionRecoveryState(),'offline');
+ assert.equal(JSON.parse(store.snapshot()).refreshToken,'rotation-1');
+ lookupOffline=false;
+ assert.equal((await auth.restoreSession()).uid,'u');
+ assert.equal(JSON.parse(store.snapshot()).refreshToken,'rotation-2');
+});

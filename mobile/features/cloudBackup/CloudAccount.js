@@ -11,11 +11,12 @@ export default function CloudAccount({state,commit}){
  const [mode,setMode]=useState('login'),[busy,setBusy]=useState(false);
  const [notice,setNotice]=useState(''),[error,setError]=useState('');
  const [user,setUser]=useState(()=>services?.auth.getCurrentUser());
+ const [recovery,setRecovery]=useState(()=>services?.auth.sessionRecoveryState?.());
  const [challenge,setChallenge]=useState(()=>services?.auth.mfaChallenge?.()),[factor,setFactor]=useState(null),[otp,setOtp]=useState('');
  useEffect(()=>{
   const auth=services?.auth;
   if(!auth)return;
-  const update=()=>{setUser(auth.getCurrentUser());const next=auth.mfaChallenge?.();setChallenge(next);if(!next){setOtp('');setFactor(null);}};
+  const update=()=>{setUser(auth.getCurrentUser());setRecovery(auth.sessionRecoveryState?.());const next=auth.mfaChallenge?.();setChallenge(next);if(!next){setOtp('');setFactor(null);}};
   const unsubscribe=auth.subscribe(update);
   update();
   return ()=>{unsubscribe();auth.cancelMfa?.();};
@@ -53,6 +54,9 @@ export default function CloudAccount({state,commit}){
  return <>
   <Intro title={user?'Compte et sauvegarde':challenge?'Seconde vérification':reset?'Mot de passe oublié':signup?'Créer un compte en ligne':'Connexion en ligne'}
    caption="Le compte Firebase protège la sauvegarde. Il ne remplace pas votre espace local."/>
+  {!user&&!challenge&&recovery==='pending'&&<Text style={ui.muted}>Récupération sécurisée de votre connexion en cours…</Text>}
+  {!user&&!challenge&&recovery==='offline'&&<><Text style={ui.muted}>Connexion sauvegardée. Internet est nécessaire pour la vérifier ; vos données locales restent accessibles.</Text><Action mode="outline" disabled={busy} label="Réessayer la connexion sauvegardée" onPress={()=>run(()=>auth.restoreSession())}/></>}
+  {recovery==='storage-error'&&<><Text style={ui.error}>Le stockage sécurisé est indisponible. La conservation de la connexion après fermeture n'est pas confirmée.</Text>{!user&&<Action mode="outline" disabled={busy} label="Effacer la connexion sauvegardée" onPress={()=>run(()=>auth.signOut())}/>}</>}
   {user?<><CloudBackupPanel key={user.uid} auth={auth} backup={backup} sync={sync} state={state} commit={commit} onSignOut={out}/>
    {!user.emailVerified&&<>
     <Text style={ui.muted}>Cherchez le lien dans votre boîte de réception et dans les indésirables. Si vous avez déjà cliqué sur le lien, vérifiez votre adresse sans envoyer un autre message.</Text>

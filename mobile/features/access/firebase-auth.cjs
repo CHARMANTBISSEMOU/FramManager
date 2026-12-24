@@ -16,7 +16,7 @@ function emailAddress(raw){
  if(email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw Error('Entrez une adresse e-mail valide.');
  return email;
 }
-function createFirebaseAuth({projectId,apiKey,fetchImpl=globalThis.fetch,emulatorOrigin,now=Date.now}={}){
+function createFirebaseAuth({projectId,apiKey,fetchImpl=globalThis.fetch,emulatorOrigin,now=Date.now,sessionStore}={}){
  if(!/^[a-z][a-z0-9-]{4,29}$/.test(projectId??'')||!/^[a-z0-9_-]+$/i.test(apiKey??'')||typeof fetchImpl!=='function')throw Error('Connexion en ligne non configurée.');
  if(emulatorOrigin&&!/^http:\/\/(?:127\.0\.0\.1|localhost|10\.0\.2\.2):[1-9][0-9]{1,4}$/.test(emulatorOrigin))throw Error('Adresse de l’émulateur Firebase invalide.');
  const origin=service=>emulatorOrigin?emulatorOrigin+'/'+service:'https://'+service;
@@ -24,12 +24,88 @@ function createFirebaseAuth({projectId,apiKey,fetchImpl=globalThis.fetch,emulato
  function emit(){for(const f of watchers)try{f();}catch{}}
  function subscribe(fn){watchers.add(fn);return ()=>watchers.delete(fn);}
  function clearMfa(){if(mfaTimer!==null)clearTimeout(mfaTimer);mfaTimer=null;mfa=null;}
- function signOut(){epoch++;session=null;refresh=null;clearMfa();emit();}
+ let storeTail=Promise.resolve(),restoring=null,restoreDone=!sessionStore,restoreState=sessionStore?'pending':'unavailable';
+ function enqueueStore(task){
+  if(!sessionStore)return Promise.resolve();
+  const next=storeTail.then(task);
+  storeTail=next.catch(()=>{});
+  return next;
+ }
+ async function saveSession(value,e){
+  if(!sessionStore)return;
+  try{
+   await enqueueStore(async()=>{if(e===epoch&&session===value)await sessionStore.write(JSON.stringify({version:1,projectId,uid:value.uid,refreshToken:value.refreshToken}));});
+   if(e===epoch)restoreState='saved';
+  }catch{
+   // Failure must not expose the token or pretend it will survive a restart.
+   if(e===epoch){restoreState='storage-error';emit();}
+  }
+ }
+ function signOut(){
+  const e=++epoch;session=null;refresh=null;clearMfa();restoreDone=true;restoreState=sessionStore?'signed-out':'unavailable';emit();
+  return enqueueStore(async()=>{await sessionStore.clear();}).catch(()=>{
+   if(e===epoch){restoreState='storage-error';emit();}throw Error('La déconnexion locale est effectuée mais le stockage sécurisé n’a pas pu être effacé. Réessayez avant de quitter.');
+  });
+ }
+ const sessionRecoveryState=()=>restoreState;
+ async function restoreSession(){
+  if(restoreDone||session||!sessionStore)return getCurrentUser();
+  if(restoring)return restoring;
+  const e=epoch;
+  restoreState='pending';emit();
+  const task=(async()=>{
+   try{
+    const raw=await enqueueStore(()=>sessionStore.read());
+    if(e!==epoch||session)return null;
+    if(!raw){restoreDone=true;restoreState='signed-out';return null;}
+    let saved;try{saved=JSON.parse(raw);}catch{}
+    if(saved?.version!==1||saved.projectId!==projectId||typeof saved.uid!=='string'||!saved.uid||
+       typeof saved.refreshToken!=='string'||!saved.refreshToken||saved.refreshToken.length>16384){
+     await signOut();return null;
+    }
+    let refreshed;
+    try{refreshed=await post('securetoken.googleapis.com','/v1/token',{grant_type:'refresh_token',refresh_token:saved.refreshToken},true);}
+    catch(error){
+     if(e!==epoch)return null;
+     if(['TOKEN_EXPIRED','USER_DISABLED','USER_NOT_FOUND','INVALID_REFRESH_TOKEN','INVALID_GRANT'].includes(error.firebaseCode)){await signOut();return null;}
+     restoreState='offline';return null;
+    }
+    if(e!==epoch)return null;
+    if(refreshed.user_id!==saved.uid||(!emulatorOrigin&&refreshed.project_id!==projectId)){await signOut();return null;}
+    const pending=tokens(refreshed.user_id,refreshed.id_token,refreshed.refresh_token,refreshed.expires_in);
+    // Save a rotated credential before the lookup, which can fail offline.
+    // The returned UID and project have already been checked; no session is
+    // exposed until the account lookup succeeds.
+    await enqueueStore(async()=>{
+     if(e===epoch)await sessionStore.write(JSON.stringify({version:1,projectId,uid:pending.uid,refreshToken:pending.refreshToken}));
+    });
+    if(e!==epoch)return null;
+    let account;
+    try{account=await kit('lookup',{idToken:pending.idToken});}
+    catch(error){
+     if(e!==epoch)return null;
+     if(['INVALID_ID_TOKEN','TOKEN_EXPIRED','USER_DISABLED','USER_NOT_FOUND'].includes(error.firebaseCode)){await signOut();return null;}
+     restoreState='offline';return null;
+    }
+    if(e!==epoch)return null;
+    const verified=account.users?.find(x=>x.localId===pending.uid);
+    if(!verified||typeof verified.email!=='string'){await signOut();return null;}
+    session={...pending,email:verified.email,emailVerified:verified.emailVerified===true};
+    restoreDone=true;restoreState='saved';
+    return e===epoch?getCurrentUser():null;
+   }catch(error){
+    if(e===epoch){restoreState=error.message===NETWORK?'offline':'storage-error';}
+    return null;
+   }finally{emit();}
+  })();
+  restoring=task;
+  try{return await task;}finally{if(restoring===task)restoring=null;}
+ }
  function mfaChallenge(){
   if(mfa&&now()>=mfa.expiresAt){clearMfa();return null;}
   return mfa?{required:true,expiresAt:mfa.expiresAt,factors:mfa.factors.map((_,index)=>({index,label:'Authentificateur '+(index+1)}))}:null;
  }
- function cancelMfa(){if(mfa||!session){clearMfa();epoch++;emit();}}
+ function cancelMfa(){if(mfa||(!session&&!restoring)){clearMfa();epoch++;emit();}}
  function assertMfa(challenge){if(challenge!==mfa||epoch!==challenge.epoch||now()>=challenge.expiresAt){if(challenge===mfa)cancelMfa();throw Error(MFA_EXPIRED);}}
  function startMfa(a,email,e){
   if(e!==epoch)throw Error('Cette connexion a été annulée.');
@@ -69,7 +145,8 @@ function createFirebaseAuth({projectId,apiKey,fetchImpl=globalThis.fetch,emulato
   const email=emailAddress(rawEmail);
   if(typeof password!=='string'||!password.length||password.length>4096)throw Error('Entrez votre mot de passe.');
   if(signup&&password.length<8)throw Error('Choisissez au moins 8 caractères.');
-  signOut();const e=epoch;
+  const clearing=signOut(),e=epoch;await clearing;
+  if(e!==epoch)throw Error('Cette connexion a été annulée.');
   try{
    const a=await kit(signup?'signUp':'signInWithPassword',{email,password,returnSecureToken:true});
    if(a.mfaPendingCredential){if(signup)throw Error(MFA_UNSUPPORTED);return startMfa(a,email,e);}
@@ -79,6 +156,8 @@ function createFirebaseAuth({projectId,apiKey,fetchImpl=globalThis.fetch,emulato
    const verified=lookup.users?.find(x=>x.localId===pending.uid);
    if(!verified)throw Error(NETWORK);
    session={...pending,email:verified.email??a.email??email,emailVerified:verified.emailVerified===true};
+   await saveSession(session,e);
+   if(e!==epoch)throw Error('Cette connexion a été annulée.');
    emit();return getCurrentUser();
   }catch(error){
    if(signup&&['EMAIL_EXISTS','WEAK_PASSWORD','OPERATION_NOT_ALLOWED'].includes(error.firebaseCode))throw Error(CREATE);
@@ -117,7 +196,9 @@ function createFirebaseAuth({projectId,apiKey,fetchImpl=globalThis.fetch,emulato
    // The finalize response omits expiresIn. Use a conservative local TTL,
    // then the normal secure-token refresh verifies UID/project and expiry.
    session={...tokens(verified.localId,result.idToken,result.refreshToken,300),email:verified.email,emailVerified:true};
-   clearMfa();emit();return getCurrentUser();
+   clearMfa();await saveSession(session,challenge.epoch);
+   if(epoch!==challenge.epoch)throw Error(MFA_EXPIRED);
+   emit();return getCurrentUser();
   }finally{challenge.busy=false;}
  }
  const signIn=(email,password)=>login(email,password,false);
@@ -140,13 +221,14 @@ function createFirebaseAuth({projectId,apiKey,fetchImpl=globalThis.fetch,emulato
    try{a=await post('securetoken.googleapis.com','/v1/token',{grant_type:'refresh_token',refresh_token:previous.refreshToken},true);}
    catch(e){
     if(requestEpoch!==epoch)return null;
-    if(['TOKEN_EXPIRED','USER_DISABLED','USER_NOT_FOUND','INVALID_REFRESH_TOKEN','INVALID_GRANT'].includes(e.firebaseCode)){signOut();return null;}
+    if(['TOKEN_EXPIRED','USER_DISABLED','USER_NOT_FOUND','INVALID_REFRESH_TOKEN','INVALID_GRANT'].includes(e.firebaseCode)){await signOut();return null;}
     throw Error(e.message);
    }
    if(requestEpoch!==epoch)return null;
-   if(a.user_id!==previous.uid||(!emulatorOrigin&&a.project_id!==projectId)){signOut();return null;}
+   if(a.user_id!==previous.uid||(!emulatorOrigin&&a.project_id!==projectId)){await signOut();return null;}
    session={...tokens(a.user_id,a.id_token,a.refresh_token,a.expires_in),email:previous.email,emailVerified:previous.emailVerified};
-   return session.idToken;
+   await saveSession(session,requestEpoch);
+   return requestEpoch===epoch?session?.idToken??null:null;
   })();
   refresh={epoch:requestEpoch,promise};
   try{return await promise;}finally{if(refresh?.promise===promise)refresh=null;}
@@ -205,6 +287,6 @@ function createFirebaseAuth({projectId,apiKey,fetchImpl=globalThis.fetch,emulato
   session={...session,email:account.email??session.email,emailVerified:true};
   emit();return true;
  }
- return {signIn,signUp,mfaChallenge,finalizeMfa,cancelMfa,requestPasswordReset,getCurrentUser,getSessionVersion:()=>epoch,getIdToken,sendVerification,verificationState,recheckVerification,signOut,subscribe};
+ return {signIn,signUp,mfaChallenge,finalizeMfa,cancelMfa,requestPasswordReset,getCurrentUser,getSessionVersion:()=>epoch,getIdToken,sendVerification,verificationState,recheckVerification,signOut,subscribe,restoreSession,sessionRecoveryState};
 }
 module.exports={createFirebaseAuth,RESET,INVALID,VERIFY_SENT,VERIFY_WAIT,VERIFY_THROTTLED,VERIFY_COOLDOWN_MS,VERIFY_THROTTLE_MS};

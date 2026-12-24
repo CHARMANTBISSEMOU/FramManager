@@ -1,3 +1,5 @@
+import {Platform} from 'react-native';
+import * as SecureStore from 'expo-secure-store';
 const {createFirebaseAuth}=require('../access/firebase-auth.cjs');
 const {createFirestoreBackup}=require('./firestore.cjs');
 const {createBackupSync}=require('./sync.cjs');
@@ -8,7 +10,13 @@ const apiKey=process.env.EXPO_PUBLIC_FRAMMANAGER_FIREBASE_API_KEY;
 function configure(){
  if(!projectId||!apiKey)return null;
  try{
-  const auth=createFirebaseAuth({projectId,apiKey});
+  const sessionKey='frammanager.firebase.session.'+projectId;
+  const sessionStore=['android','ios'].includes(Platform.OS)?{
+   read:()=>SecureStore.getItemAsync(sessionKey),
+   write:value=>SecureStore.setItemAsync(sessionKey,value),
+   clear:()=>SecureStore.deleteItemAsync(sessionKey)
+  }:undefined;
+  const auth=createFirebaseAuth({projectId,apiKey,sessionStore});
   const backup=createFirestoreBackup({projectId,auth});
   const syncDiagnostics=createLocalSyncDiagnostics({getIdentity:()=>{const u=auth.getCurrentUser();return u?u.uid+':'+auth.getSessionVersion():null;}});
   const diagnosticDelivery=process.env.EXPO_PUBLIC_FRAMMANAGER_SYNC_DIAGNOSTICS==='true'?createDiagnosticDelivery({auth,transport:createDiagnosticsTransport({projectId,auth})}):null;

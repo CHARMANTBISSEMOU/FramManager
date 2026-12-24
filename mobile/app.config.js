@@ -19,7 +19,7 @@ module.exports = {
   expo: {
     name: 'FramManager', slug: 'frammanager-v2', owner: 'charmantbissemou', version: '1.0.6', icon: './assets/faremmanager-approved.png',
     orientation: 'portrait',
-    plugins: ['expo-sqlite', ['expo-image-picker', { microphonePermission: false }], 'expo-sharing', ['expo-audio', {microphonePermission:false,recordAudioAndroid:false,enableBackgroundPlayback:false,enableBackgroundRecording:false}],...(nativePush?[['expo-notifications',{defaultChannel:'organisation-alerts'}]]:[])],
+    plugins: ['expo-sqlite','expo-secure-store', ['expo-image-picker', { microphonePermission: false }], 'expo-sharing', ['expo-audio', {microphonePermission:false,recordAudioAndroid:false,enableBackgroundPlayback:false,enableBackgroundRecording:false}],...(nativePush?[['expo-notifications',{defaultChannel:'organisation-alerts'}]]:[])],
     android: { icon: './assets/faremmanager-approved.png', package: packageName, versionCode: 7, ...(nativePush?{googleServicesFile}:{}), blockedPermissions:['android.permission.RECORD_AUDIO'] },
     ios: { bundleIdentifier: 'com.charmantbissemou.frammanagerv2' },
     ...(projectId && {

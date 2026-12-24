@@ -46,7 +46,7 @@ export async function signOutWithNotifications(){
  if(!original)return;
  try{
   await driver.disable({logout:true});
-  if(signOutIdentityIsCurrent(original))auth.signOut();
+  if(signOutIdentityIsCurrent(original))await auth.signOut();
  }finally{driver.releaseLogout();}
 }
 export function usePushBridge({state,go,ready}){
