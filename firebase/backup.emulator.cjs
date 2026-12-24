@@ -104,3 +104,26 @@ test('réinitialisation autorisée par les règles existantes ; anciens fragment
  assert.deepEqual((await cloud(secondPhone).read()).state.organisations,[]);
  await assert.rejects(cloud(secondPhone).save(state,first.revision,uid),e=>e.code==='conflict');
 });
+
+test('connexion persistante : authentification Firebase locale, fermeture simulée, restauration privée et déconnexion',async()=>{
+ const email='persisted-recette@example.invalid',password='Fictif-persistence-431!';
+ await verify(email,password);
+ let record=null;
+ const secureStore={read:async()=>record,write:async value=>{record=value;},clear:async()=>{record=null;}};
+ const create=()=>createFirebaseAuth({projectId,apiKey:'fake-only-emulator',emulatorOrigin:A,sessionStore:secureStore});
+ const first=create();const user=await first.signIn(email,password);
+ assert.equal(user.emailVerified,true);assert.equal(JSON.parse(record).uid,user.uid);
+ assert.equal(Object.keys(JSON.parse(record)).sort().join(','),'projectId,refreshToken,uid,version');
+ const state=createLocalProfile(access.initialState(),'local-restart-owner','Recette redémarrage');
+ await cloud(first).save(state,null,user.uid);
+ const restarted=create();
+ assert.equal(restarted.getCurrentUser(),null);
+ assert.equal((await restarted.restoreSession()).uid,user.uid);
+ assert.equal((await cloud(restarted).status()).revision,1);
+ assert.equal((await cloud(restarted).read()).state.localProfile.id,'local-restart-owner');
+ await restarted.signOut();
+ assert.equal(record,null);
+ const afterLogout=create();
+ assert.equal(await afterLogout.restoreSession(),null);
+ await assert.rejects(cloud(afterLogout).status(),err=>err.code==='auth');
+});

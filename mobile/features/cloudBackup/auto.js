@@ -13,7 +13,7 @@ export default function useCloudBackupAuto(state,commit,ready){
   const restore=()=>{void cloudServices.auth.restoreSession().catch(()=>{});};
   restore();
   const focus=AppState?.addEventListener?.('change',v=>{if(v==='active'){restore();signal(n=>n+1);cloudServices.diagnosticDelivery?.flush();}});
-  const restoreTimer=setInterval(()=>{if(AppState.currentState==='active'&&cloudServices.auth.sessionRecoveryState()==='offline')restore();},60000);
+  const restoreTimer=setInterval(()=>{if(AppState?.currentState==='active'&&cloudServices.auth.sessionRecoveryState()==='offline')restore();},60000);
   const diagnosticTimer=cloudServices.diagnosticDelivery?setInterval(()=>{if(AppState.currentState==='active')cloudServices.diagnosticDelivery.flush();},60000):null;
   return ()=>{unsubscribe();focus?.remove();clearInterval(restoreTimer);if(diagnosticTimer!==null)clearInterval(diagnosticTimer);};
  },[]);

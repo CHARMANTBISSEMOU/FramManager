@@ -22,6 +22,12 @@
         "buildType": "apk",
         "image": "latest"
       }
+    },
+    "preview-groupee": {
+      "extends": "test-complet",
+      "env": {
+        "FRAMMANAGER_ENABLE_ANDROID_PUSH_NATIVE": "1"
+      }
     }
   }
 }

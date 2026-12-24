@@ -12,7 +12,8 @@ const rn={
  Alert:{alert:title=>{lastAlert=title;}},UIManager:{},findNodeHandle:()=>null,Dimensions:{get:()=>({width:360,height:720})}
 };
 rn.TextInput.State={currentlyFocusedInput:()=>null};
-const mocks={'react-native':rn,'react-native-safe-area-context':rn,'expo-status-bar':rn,'expo-sqlite/kv-store':{getItem:async()=>raw,setItem:async(_,x)=>raw=x},'expo-updates':{isEnabled:false},
+const secureRows=new Map();
+const mocks={'expo-secure-store':{getItemAsync:async key=>secureRows.get(key)??null,setItemAsync:async(key,value)=>{secureRows.set(key,value);},deleteItemAsync:async key=>{secureRows.delete(key);}},'react-native':rn,'react-native-safe-area-context':rn,'expo-status-bar':rn,'expo-sqlite/kv-store':{getItem:async()=>raw,setItem:async(_,x)=>raw=x},'expo-updates':{isEnabled:false},
  'expo-audio':{useAudioPlayer:()=>({play(){},pause(){},seekTo:async()=>{}}),useAudioPlayerStatus:()=>({playing:false,duration:9,currentTime:0})},
  'expo-print':{printToFileAsync:async({html})=>{assert.match(html,/Produit essai/);return {uri:'file:///devis.pdf'};}},
  'expo-sharing':{isAvailableAsync:async()=>true,shareAsync:async uri=>{shared=uri;}}};
@@ -98,7 +99,7 @@ global.fetch=async(url,opt)=>{
  await tap('Activer les notifications Android');has('serveur des notifications est indisponible');assert.equal(permissions,0);
  preflightFail=false;
  await tap('Activer les notifications Android');has('Appareil inscrit');assert.equal(permissions,1);assert.equal(registered,true);
- assert.equal(rows.get('frammanager.push.install.v1').includes(token),false);
+ assert.equal(rows.get('frammanager.push.install.v1').includes(token),false);assert.equal(secureRows.size,1);
  assert.equal(typeof responseListener,'function');
  const payload={notification:{request:{content:{data:{type:'organisation-alert',alertId:'opaque'}}}}};
  await act(async()=>{responseListener(payload);await timeout();await timeout();});
@@ -106,7 +107,7 @@ global.fetch=async(url,opt)=>{
  await back();await tap('Se déconnecter');has('Le retrait de cet appareil n’est pas confirmé');
  assert(choose('Se déconnecter'));assert.equal(registered,true);
  removeFail=false;await tap('Se déconnecter');assert(!choose('Se déconnecter'));assert.equal(registered,false);
- assert.equal(JSON.parse(rows.get('frammanager.push.install.v1')).ownerUid,null);
+ assert.equal(JSON.parse(rows.get('frammanager.push.install.v1')).ownerUid,null);assert.equal(secureRows.size,0);
  assert.equal(JSON.parse(rows.get('frammanager-v2-local-state-v1')).organisations.length,0);
  await act(async()=>{responseListener(payload);await timeout();});
  assert.equal(tappedCalls,1);

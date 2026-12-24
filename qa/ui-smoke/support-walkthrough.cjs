@@ -12,7 +12,8 @@ const rn={
  Alert:{alert:title=>{lastAlert=title;}},UIManager:{},findNodeHandle:()=>null,Dimensions:{get:()=>({width:360,height:720})}
 };
 rn.TextInput.State={currentlyFocusedInput:()=>null};
-const mocks={'react-native':rn,'react-native-safe-area-context':rn,'expo-status-bar':rn,'expo-sqlite/kv-store':{getItem:async()=>raw,setItem:async(_,x)=>raw=x},'expo-updates':{isEnabled:false},
+const secureRows=new Map();
+const mocks={'expo-secure-store':{getItemAsync:async key=>secureRows.get(key)??null,setItemAsync:async(key,value)=>{secureRows.set(key,value);},deleteItemAsync:async key=>{secureRows.delete(key);}},'react-native':rn,'react-native-safe-area-context':rn,'expo-status-bar':rn,'expo-sqlite/kv-store':{getItem:async key=>key==='frammanager-v2-local-state-v1'?raw:null,setItem:async(key,x)=>{if(key==='frammanager-v2-local-state-v1')raw=x;}},'expo-updates':{isEnabled:false},
  'expo-audio':{useAudioPlayer:()=>({play(){},pause(){},seekTo:async()=>{}}),useAudioPlayerStatus:()=>({playing:false,duration:9,currentTime:0})},
  'expo-print':{printToFileAsync:async({html})=>{assert.match(html,/Produit essai/);return {uri:'file:///devis.pdf'};}},
  'expo-sharing':{isAvailableAsync:async()=>true,shareAsync:async uri=>{shared=uri;}}};
@@ -52,9 +53,10 @@ const timestamp=()=>new Date(Date.UTC(2026,11,21,8,20,sequence++)).toISOString()
 const sf=value=>({stringValue:value});
 const str=value=>value?.stringValue;
 global.fetch=async(url,options)=>{
- const parsed=new URL(url), path=parsed.pathname, b=options.body?JSON.parse(options.body):null;
+ const parsed=new URL(url), path=parsed.pathname, b=options.body&&options.headers['Content-Type']==='application/json'?JSON.parse(options.body):null;
  const reply=(body,status=200)=>({status,ok:status<400,json:async()=>body});
  if(path.endsWith('accounts:signInWithPassword'))return reply({localId:'accountA',idToken:'fake-owner',refreshToken:'fakeRefresh',expiresIn:3600});
+ if(parsed.hostname==='securetoken.googleapis.com')return reply({user_id:'accountA',project_id:'demo-frammanager',id_token:'fake-owner',refresh_token:'fakeRotated',expires_in:3600});
  if(path.endsWith('accounts:lookup'))return reply({users:[{localId:'accountA',email:'user@example.invalid',emailVerified:true}]});
  if(parsed.hostname!=='firestore.googleapis.com')throw Error('unexpected host in smoke');
  assert.equal(options.headers.Authorization,'Bearer fake-owner');
@@ -109,6 +111,15 @@ global.fetch=async(url,options)=>{
  await tap('Mes signalements');has('Un écran de test');
  assert.equal(JSON.parse(raw).organisations.length,0);
  assert.equal(JSON.stringify(JSON.parse(raw)).includes('Impossible à ouvrir'),false);
+ assert.equal(secureRows.size,1);assert(!raw.includes('fakeRefresh'));
  await act(async()=>root.unmount());
- console.log('Parcours JSX Support : Guide → connexion Firebase simulée → contexte facultatif désactivé par défaut → ticket → réponse support → conversation résolue → historique propriétaire, sans écrire les messages dans SQLite.');
-})().catch(e=>{console.error(e);process.exitCode=1;});
+ // A fresh bundle reproduces a process restart, sharing only simulated native storage.
+ await loadApp();await render();
+ if(choose('Plus tard'))await tap('Plus tard');
+ await tap('Paramètres');has('Compte en ligne connecté');
+ await tap('Ouvrir la synchronisation');has('user@example.invalid');
+ assert.equal(JSON.parse(secureRows.get('frammanager.firebase.session.demo-frammanager')).refreshToken,'fakeRotated');
+ await back();await tap('Se déconnecter');assert.equal(secureRows.size,0);
+ await act(async()=>root.unmount());
+ console.log('Parcours JSX Support : Guide → connexion Firebase simulée → contexte facultatif désactivé par défaut → ticket → réponse support → conversation résolue → historique propriétaire, sans écrire les messages dans SQLite ; redémarrage simulé de la session et déconnexion sécurisée.');
+})().catch(async e=>{console.error(e);if(root)await act(async()=>root.unmount());process.exitCode=1;});

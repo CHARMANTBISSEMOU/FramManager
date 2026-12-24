@@ -1,7 +1,8 @@
 'use strict';
 const {test,after}=require('node:test'),assert=require('node:assert/strict');
-const {initializeApp,deleteApp}=require('firebase-admin/app');
-const {getFirestore}=require('firebase-admin/firestore');
+const adminRequire=require('node:module').createRequire(require('node:path').resolve(__dirname,'../admin-console/package.json'));
+const {initializeApp,deleteApp}=adminRequire('firebase-admin/app');
+const {getFirestore}=adminRequire('firebase-admin/firestore');
 const {readReceivedHour}=require('../admin-console/received-sync-source.cjs');
 const {HOUR,createIntervalReview,firestoreReviewStore}=require('../admin-console/interval-review.cjs');
 const {runReceivedReview}=require('../admin-console/received-sync-source.cjs');

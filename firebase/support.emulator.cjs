@@ -1,12 +1,13 @@
 'use strict';
 const assert=require('node:assert/strict');
 const {test,after}=require('node:test');
-const {initializeApp,deleteApp}=require('firebase-admin/app');
-const {getAuth}=require('firebase-admin/auth');
+const adminRequire=require('node:module').createRequire(require('node:path').resolve(__dirname,'../admin-console/package.json'));
+const {initializeApp,deleteApp}=adminRequire('firebase-admin/app');
+const {getAuth}=adminRequire('firebase-admin/auth');
 const {once}=require('node:events');
 const {createFirebaseAdapter,cookieName}=require('../admin-console/firebase-adapter.cjs');
 const {startServer}=require('../admin-console/local.cjs');
-const {getFirestore,FieldPath}=require('firebase-admin/firestore');
+const {getFirestore,FieldPath}=adminRequire('firebase-admin/firestore');
 const {createFirebaseAuth}=require('../mobile/features/access/firebase-auth.cjs');
 const {createSupportApi,technicalContext}=require('../mobile/features/support/support.cjs');
 const {queueSupportAlert,createSupportPushWorker}=require('../admin-console/support-push.cjs');
