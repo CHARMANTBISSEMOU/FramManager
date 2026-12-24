@@ -1,15 +1,17 @@
-import SharedCompanyChat,{sharedChatReady} from './SharedCompanyChat';
+import SharedCompanyChat,{sharedChatReady,sharedChatApi,sharedPdfReady} from './SharedCompanyChat';
 import React,{useRef,useState} from 'react';
 import {View} from 'react-native';
 import {Text} from '../layout/AppText';
 import {Action,Field,Intro,Tile,ui} from '../access/chrome';
-import {copyPdf,dropPdf,hasPdf,sharePdfCopy} from './attachments';
+import {copyPdf,dropPdf,hasPdf,sharePdfCopy,loadRemotePdf} from './attachments';
+import {cloudServices} from '../cloudBackup/services';
+const {newId}=require('../support/support.cjs');
 const m=require('./model.cjs');
 const makeId=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);
 export default function CompanyChat({state,route,go,back,commit}){
  const [text,setText]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
- const sending=useRef(false);
- const [shared,setShared]=useState(false);
+ const sending=useRef(false),remoteAttempt=useRef(null),latestState=useRef(state);latestState.current=state;
+ const [shared,setShared]=useState(route.openShared===true);
  const isPdf=route.name==='company-chat-pdf', orgId=route.orgId,canSend=m.canRead(state,orgId)&&(!isPdf||m.canSendReport(state,route));
  const list=m.rooms(state);
  const send=async()=>{
@@ -25,7 +27,26 @@ export default function CompanyChat({state,route,go,back,commit}){
   finally{sending.current=false;setBusy(false);}
   if(done&&isPdf)go({name:'company-chat',orgId},{replace:true});
  };
- if(isPdf)return <><Intro title="Envoyer le PDF au chat" caption="Confirmez l’envoi dans l’entreprise d’origine. Le fichier reste sur cet appareil."/>
+ const sendOnline=async()=>{
+  if(!sharedPdfReady||sending.current||!canSend)return;
+  const auth=cloudServices?.auth,uid=auth?.getCurrentUser()?.uid,version=auth?.getSessionVersion();
+  if(!uid||!auth.getCurrentUser()?.emailVerified){setError('Connectez-vous à Firebase avec une adresse confirmée.');return;}
+  const still=()=>auth.getCurrentUser()?.uid===uid&&auth.getSessionVersion()===version;
+  sending.current=true;setBusy(true);setError('');
+  try{
+   if(!remoteAttempt.current||remoteAttempt.current.uid!==uid||remoteAttempt.current.version!==version)remoteAttempt.current={uid,version,id:newId()};
+   const api=sharedChatApi,rooms=await api.rooms();
+   if(!still()||!rooms.some(r=>r.id===orgId&&r.pdfEnabled))throw Error('Cette entreprise n’autorise pas le partage PDF en ligne.');
+   const data=await loadRemotePdf(route.pdfUri,route.pdfName);
+   if(!still()||!m.canSendReport(latestState.current,route))throw Error('Le compte ou le droit d’exportation a changé.');
+   await api.sendPdf(orgId,remoteAttempt.current.id,data);
+   if(!still())throw Error('Le compte a changé. Consultez le chat du compte d’origine pour vérifier l’envoi.');
+   remoteAttempt.current=null;
+   go({name:'company-chat',openShared:true,sharedOrgId:orgId},{replace:true});
+  }catch(e){setError(e.message||'L’envoi en ligne n’a pas été confirmé.');}
+  finally{sending.current=false;setBusy(false);}
+ };
+ if(isPdf)return <><Intro title="Envoyer le PDF au chat" caption="Confirmez l’envoi dans l’entreprise d’origine. Choisissez le chat local ou, s’il est autorisé, le chat partagé."/>
  <Text>{m.safePdfName(route.pdfName)}</Text>
  {m.canRead(state,orgId)&&<Text>Tous les membres actifs de {list.find(o=>o.id===orgId)?.name} verront ce document dans le chat local de cet appareil.</Text>}
  {['part','all'].includes(route.sourceKind)&&<Text accessibilityRole="alert">Ce PDF contient des données financières privées sur les participants. Ne confirmez que si tous les membres actifs peuvent les consulter.</Text>}
@@ -33,15 +54,17 @@ export default function CompanyChat({state,route,go,back,commit}){
  {!list.length&&<Text>Aucune entreprise accessible.</Text>}
  {error?<Text accessibilityRole="alert">{error}</Text>:null}
  <Action label="Envoyer le PDF" disabled={busy||!canSend} onPress={send}/>
+ {sharedPdfReady&&<><Text style={ui.muted}>En ligne : document privé pour les membres autorisés de cette entreprise. Limite 480 Kio, cinq PDF par jour et par membre.</Text><Action mode="outline" label="Envoyer le PDF en ligne" disabled={busy||!canSend} onPress={sendOnline}/></>}
  <Action mode="outline" label="Annuler" disabled={busy} onPress={back}/></>;
- if(!orgId&&shared&&sharedChatReady)return <SharedCompanyChat onClose={()=>setShared(false)} go={go}/>;
+ if(shared&&sharedChatReady)return <SharedCompanyChat initialRoom={route.sharedOrgId??orgId} onClose={()=>setShared(false)} go={go}/>;
  if(!orgId)return <><Intro title="Chats d’entreprise" caption="Conversations locales enregistrées sur cet appareil uniquement."/>
- {sharedChatReady&&<Action mode="outline" label="Chats partagés (texte uniquement)" onPress={()=>setShared(true)}/>}
+ {sharedChatReady&&<Action mode="outline" label={sharedPdfReady?'Chats partagés':'Chats partagés (texte uniquement)'} onPress={()=>setShared(true)}/>}
  {list.map(o=><Tile key={o.id} title={o.name} onPress={()=>go({name:'company-chat',orgId:o.id})}/>)}
  {!list.length&&<Text>Aucune entreprise accessible.</Text>}</>;
  if(!m.canRead(state,orgId))return <Intro title="Conversation non autorisée"/>;
  const messages=m.history(state,orgId);
  return <><Intro title={list.find(o=>o.id===orgId)?.name??'Chat d’entreprise'} caption="Historique local. Les messages ne sont pas synchronisés entre appareils."/>
+ {sharedChatReady&&<Action mode="outline" label="Ouvrir le chat en ligne" onPress={()=>setShared(true)}/>}
  {!messages.length&&<Text>Aucun message.</Text>}
  {messages.map(x=><View key={x.id} style={{padding:12,borderBottomWidth:1,borderColor:'#D9E1E8'}}>
  <Text style={{fontWeight:'700'}}>{x.authorName}</Text>

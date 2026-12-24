@@ -4,6 +4,7 @@ import Constants from 'expo-constants';
 import Storage from 'expo-sqlite/kv-store';
 import {cloudServices} from '../cloudBackup/services';
 import {supportApi} from '../support/services';
+import {remoteLinks} from '../moduleLinks/remote-services';
 import {loadExpoNotifications} from './ExpoNotifications';
 const {newId}=require('../support/support.cjs');
 const access=require('../access/model.cjs');
@@ -29,7 +30,10 @@ let status={enabled:false}, owner=null, navigation=null;
 const notify=()=>{for(const fn of listeners)fn();};
 const driver=configure({native,api,store,currentUser,platform:Platform.OS,supported,projectId,
  go:route=>navigation?.go(route),
- canOpenOrganisation:(_uid,orgId)=>{
+ canOpenOrganisation:(uid,orgId)=>{
+  // The notification API already revalidated the recipient. For remote links,
+  // the destination screen independently rechecks the live Firebase identity.
+  if(remoteLinks?.identity()?.uid===uid)return true;
   const state=navigation?.state;
   const org=state&&access.orgOf(state,orgId);
   return !!state?.session&&org?.owner===state.session&&!!access.memberOf(org,state.session);

@@ -47,6 +47,11 @@
           "queryScope": "COLLECTION_GROUP"
         }
       ]
+    },
+    {
+      "collectionGroup": "nativeChatFiles",
+      "fieldPath": "data",
+      "indexes": []
     }
   ]
 }

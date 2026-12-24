@@ -53,3 +53,17 @@ pas rendre le relais opérationnel sans son identité autorisée.
 - Aucun changement apporté à la base de production ou à sa facturation.
 
 - Raccordement logiciel Magasin / Pharmacie : client en ligne, annuaire, demandes reçues et envoyées, décision et refus des tiers vérifiés sur émulateur et parcours JSX. L'accès au vrai serveur de partage et les projections métier restent à activer. Bilan actualisé : 307 tests unitaires, 12 scénarios Firebase émulés (liaisons rejouées après extension), 8 parcours d'écran simulés.
+
+- Partage PDF privé du chat d’entreprise, sans stockage payant : fichiers
+  jusqu’à 480 Kio, cinq PDF par membre et par salle et par jour UTC.
+  La pièce jointe et son message sont écrits atomiquement ; la lecture est
+  réservée aux membres actifs. L'export local reste disponible.
+  Les règles et l'activation explicite par salle doivent être déployées
+  en recette avant tout usage réel.
+- Recette finale du code : 308 tests unitaires, 14 scénarios Auth/Firestore
+  émulés (11 support et droits, 3 sauvegarde et session réalisés avant
+  l’extension PDF), 9 parcours d’écran simulés. Lecture et écriture réelles
+  du PDF via le client REST sur émulateur, refus d'un tiers et révocation :
+  réussis. Aucun document professionnel transmis à Firebase de production.
+- Le runner GitHub privé gratuit a exécuté le test sans secrets avec succès
+  (run 51562616764). Cela ne prouve pas l'exécution du relais avec Firebase.

@@ -1,4 +1,4 @@
-    // Native company text chat pilot: membership + room mapping are trusted-server only.
+    // Native company chat pilot: membership + room mapping are trusted-server only.
     function nativeChatIdentity() {
       return request.auth != null && request.auth.token.email_verified == true;
     }
@@ -26,6 +26,23 @@
     }
     match /organisations/{org}/conversations/company {
       allow get: if nativeChatAllowed(org);
+      function pdfEnabled() {
+        return get(/databases/$(database)/documents/organisations/$(org)/conversations/company).data.nativeChatPdfEnabled == true;
+      }
+      function filePath(mid) {
+        return /databases/$(database)/documents/organisations/$(org)/conversations/company/nativeChatFiles/$(mid);
+      }
+      function messagePath(mid) {
+        return /databases/$(database)/documents/organisations/$(org)/conversations/company/messages/$(mid);
+      }
+      function fileRatePath(uid) {
+        return /databases/$(database)/documents/organisations/$(org)/conversations/company/nativeChatFileRate/$(uid);
+      }
+      function validPdfMeta(d) {
+        return d.fileName is string && d.fileName.size() >= 5 && d.fileName.size() <= 120
+          && d.fileName.matches('^.*[.]pdf$')
+          && d.fileBytes is int && d.fileBytes >= 5 && d.fileBytes <= 491520;
+      }
       match /messages/{mid} {
         function ratePath() {
           return /databases/$(database)/documents/organisations/$(org)/conversations/company/nativeChatRate/$(request.auth.uid);
@@ -35,15 +52,60 @@
           && request.query.limit != null && request.query.limit <= 40;
         allow create: if nativeChatAllowed(org)
           && mid.matches('^[a-f0-9]{32}$')
-          && request.resource.data.keys().hasOnly(['senderUid','senderLabel','text','createdAt'])
-          && request.resource.data.keys().hasAll(['senderUid','senderLabel','text','createdAt'])
           && request.resource.data.senderUid == request.auth.uid
           && request.resource.data.senderLabel == nativeChatMember(org).chatLabel
-          && request.resource.data.text is string
-          && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 2000
           && request.resource.data.createdAt == request.time
           && getAfter(ratePath()).data.messageId == mid
-          && getAfter(ratePath()).data.sentAt == request.time;
+          && getAfter(ratePath()).data.sentAt == request.time
+          && ((request.resource.data.keys().hasOnly(['senderUid','senderLabel','text','createdAt'])
+            && request.resource.data.keys().hasAll(['senderUid','senderLabel','text','createdAt'])
+            && request.resource.data.text is string
+            && request.resource.data.text.size() >= 1 && request.resource.data.text.size() <= 2000)
+          || (pdfEnabled()
+            && request.resource.data.keys().hasOnly(['senderUid','senderLabel','kind','fileName','fileBytes','createdAt'])
+            && request.resource.data.keys().hasAll(['senderUid','senderLabel','kind','fileName','fileBytes','createdAt'])
+            && request.resource.data.kind == 'pdf' && validPdfMeta(request.resource.data)
+            && getAfter(filePath(mid)).data.senderUid == request.auth.uid
+            && getAfter(filePath(mid)).data.fileName == request.resource.data.fileName
+            && getAfter(filePath(mid)).data.fileBytes == request.resource.data.fileBytes
+            && getAfter(filePath(mid)).data.createdAt == request.time));
+      }
+      match /nativeChatFiles/{mid} {
+        allow get: if nativeChatAllowed(org) && pdfEnabled();
+        allow create: if nativeChatAllowed(org) && pdfEnabled()
+          && mid.matches('^[a-f0-9]{32}$')
+          && request.resource.data.keys().hasOnly(['senderUid','fileName','fileBytes','data','createdAt'])
+          && request.resource.data.keys().hasAll(['senderUid','fileName','fileBytes','data','createdAt'])
+          && request.resource.data.senderUid == request.auth.uid
+          && validPdfMeta(request.resource.data)
+          && request.resource.data.data is bytes
+          && request.resource.data.data.size() == request.resource.data.fileBytes
+          && request.resource.data.createdAt == request.time
+          && getAfter(messagePath(mid)).data.kind == 'pdf'
+          && getAfter(messagePath(mid)).data.senderUid == request.auth.uid
+          && getAfter(messagePath(mid)).data.createdAt == request.time
+          && getAfter(fileRatePath(request.auth.uid)).data.messageId == mid
+          && getAfter(fileRatePath(request.auth.uid)).data.sentAt == request.time;
+      }
+      match /nativeChatFileRate/{uid} {
+        function validFileRate() {
+          let d = request.resource.data;
+          return nativeChatAllowed(org) && pdfEnabled() && request.auth.uid == uid
+            && d.keys().hasOnly(['messageId','sentAt','day','count'])
+            && d.keys().hasAll(['messageId','sentAt','day','count'])
+            && d.messageId is string && d.messageId.matches('^[a-f0-9]{32}$')
+            && d.sentAt == request.time && d.day == request.time.date()
+            && d.count is int && d.count >= 1 && d.count <= 5
+            && !exists(filePath(d.messageId))
+            && getAfter(filePath(d.messageId)).data.senderUid == uid
+            && getAfter(filePath(d.messageId)).data.createdAt == request.time;
+        }
+        allow get: if nativeChatAllowed(org) && pdfEnabled() && request.auth.uid == uid;
+        allow create: if validFileRate() && request.resource.data.count == 1;
+        allow update: if validFileRate()
+          && ((resource.data.day == request.resource.data.day
+               && request.resource.data.count == resource.data.count + 1)
+              || (resource.data.day < request.resource.data.day && request.resource.data.count == 1));
       }
       match /nativeChatRate/{uid} {
         function validChatRate() {

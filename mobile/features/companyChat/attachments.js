@@ -33,3 +33,27 @@ export async function sharePdfCopy(id,name){
  source.copy(copy);
  await Sharing.shareAsync(copy.uri,{mimeType:'application/pdf',UTI:'com.adobe.pdf',dialogTitle:'Ouvrir ou partager une copie du PDF'});
 }
+
+// The remote route shares only the report that the user explicitly selected.
+const {pdfData,PDF_MAX}=require('./native-chat.cjs');
+export async function loadRemotePdf(uri,name){
+ if(!validPdfUri(uri,Paths.cache.uri))throw Error('Sélectionnez un PDF généré dans FramManager.');
+ const file=new File(uri);
+ if(!file.exists||file.size<5||file.size>PDF_MAX)throw Error('PDF indisponible ou supérieur à 480 Kio pour le chat en ligne. Le partage local reste disponible.');
+ return pdfData(safePdfName(name),await file.base64(),file.size);
+}
+export async function shareRemotePdf(input,id,stillAuthorized){
+ const data=pdfData(input.name,input.base64,input.size);
+ if(!okId(id)||!stillAuthorized())throw Error('La session ou le fichier a changé.');
+ if(!await Sharing.isAvailableAsync())throw Error('Le partage est indisponible sur cet appareil.');
+ if(!stillAuthorized())throw Error('La session a changé.');
+ const directory=new Directory(Paths.cache,'chat-remote-'+id);
+ directory.create({idempotent:true,intermediates:true});
+ const file=new File(directory,safePdfName(data.name));
+ if(file.exists)file.delete();
+ try{
+  await file.write(data.base64,{encoding:'base64'});
+  if(file.size!==data.size||!stillAuthorized())throw Error('Le document ou le compte a changé.');
+  await Sharing.shareAsync(file.uri,{mimeType:'application/pdf',UTI:'com.adobe.pdf',dialogTitle:'Ouvrir ou partager ce PDF privé'});
+ }finally{if(file.exists)file.delete();}
+}

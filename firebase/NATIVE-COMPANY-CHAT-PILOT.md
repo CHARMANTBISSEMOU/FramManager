@@ -1,4 +1,4 @@
-# Chat d’entreprise partagé — pilote texte uniquement
+# Chat d’entreprise partagé — texte et PDF privé borné
 Pas d'hébergement web ni SDK natif supplémentaire. L'accès HTTPS va directement
 à Firestore. L'interface est désactivée par défaut
 (`EXPO_PUBLIC_FRAMMANAGER_SHARED_CHAT=true` exclusivement dans une recette isolée).
@@ -21,7 +21,7 @@ créer de données à partir d'identités locales, de noms similaires ou de simp
 codes d'entreprise. Les règles réévaluent, à chaque accès, l'adresse vérifiée,
 la société active, l'adhésion active, la projection de liaison active et le fil
 explicitement activé. Le client ne peut pas usurper le libellé d'auteur,
-le UID, le timestamp ou ajouter des fichiers. Messages immuables de 1 à 2000
+le UID ou le timestamp. Messages texte immuables de 1 à 2000
 caractères : la transaction associe une preuve de débit par auteur et room,
 un nouveau message toutes les cinq secondes au maximum.
 
@@ -37,4 +37,33 @@ le fallback final. Ne jamais déployer sur le projet de sauvegarde réel sans
 validation distincte. Les tests `node --test mobile/features/companyChat/native-chat.test.cjs`
 simulent le transport et l'idempotence. `firebase/native-company-chat.emulator.cjs`
 exécute les ACL sur l'émulateur Firestore avec données/identités fictives.
-L'ajout des PDF, du push et la recette entre deux vrais Android restent à faire.
+Le push réel et la recette entre deux vrais Android restent à faire.
+
+## Partage de PDF sans Cloud Storage payant (24 décembre)
+Le pilote ajoute uniquement les PDF générés par FramManager, après validation
+explicite de l'utilisateur, dans la conversation de l'entreprise d'origine.
+L'activation séparée exige `EXPO_PUBLIC_FRAMMANAGER_SHARED_PDF=true`
+et le champ **serveur** `nativeChatPdfEnabled:true` sur le fil autorisé.
+Aucun ajout de Firebase Cloud Storage ni de facturation : le PDF est écrit en
+octets Firestore privés, en transaction avec son message et ses deux gardes de
+débit. Taille maximale volontaire : 480 Kio, cinq fichiers par jour UTC et par
+membre de chaque entreprise, en plus du garde général de cinq secondes.
+Les pièces jointes ne sont jamais chargées dans la liste des messages, ni
+copiées dans l’export JSON ou dans SQLite ; elles sont relues uniquement sur
+une action explicite avec une identité encore habilitée. Pas de lien public,
+pas de transfert automatique des anciens rapports. Le cache de partage est
+effacé après le partage. Les fichiers ne sont pas modifiables ni énumérables
+par les clients, et une révocation bloque les prochaines lectures. Elle ne
+retire pas les copies que les membres ont déjà exportées.
+
+Le plan Spark limite le stockage global ; ne pas activer de facturation lorsque
+le quota est épuisé. Le document ou l'envoi échoue explicitement, le partage
+local reste disponible. Le stockage des octets est exempt d'indexation via
+`support-pilot.indexes.json` (à déployer avec les règles). Il n'existe pas
+encore de politique de rétention de production ni de suppression automatique :
+ne pas activer largement le pilote sans les avoir validées.
+
+Sources officielles : [quotas Firestore](https://firebase.google.com/docs/firestore/quotas),
+[exigence Blaze pour Cloud Storage](https://firebase.google.com/docs/storage/faqs-storage-changes-announced-sept-2024).
+Les règles, l'échange binaire et le parcours JSX sont testés avec des données
+fictives ; aucune donnée réelle n'est transférée.

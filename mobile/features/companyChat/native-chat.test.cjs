@@ -36,3 +36,36 @@ test('non verified account, path injection and session-generation race are rejec
  const f=fixture();await assert.rejects(f.api.messages('../other'));f.lose();await assert.rejects(f.api.messages('enterprise'),/Session fermée/);
  f.unverify();await assert.rejects(f.api.rooms(),/adresse confirmée/);
 });
+
+test('PDF privé : dépôt atomique, reçu idempotent, octets et métadonnées relus',async()=>{
+ const {pdfData,PDF_MAX}=require('./native-chat.cjs'),uid='alice',id='e'.repeat(32),data=Buffer.from('%PDF-1.7\nDocument fictif\n%%EOF'),base64=data.toString('base64'),name='Bilan Janvier.pdf';
+ const auth={getCurrentUser:()=>({uid,emailVerified:true}),getSessionVersion:()=>0,getIdToken:async()=> 'fake'};
+ const make=(id,fields)=>({name:'root/'+id,fields}),docs=new Map();let writes=0;
+ const fetchImpl=async(url,opt)=>{
+  let x,status=200;
+  if(url.endsWith('/conversations/company'))x=make('company',{nativeChatTitle:sf('Entreprise'),nativeChatPdfEnabled:{booleanValue:true}});
+  else if(url.endsWith('/members/alice'))x=make('alice',{chatLabel:sf('Alice')});
+  else if(url.endsWith(':commit')){
+   const batch=JSON.parse(opt.body).writes;assert.equal(batch.length,4);writes++;
+   const msg=batch[0].update.fields,attachment=batch[1].update.fields;
+   assert.equal(msg.data,undefined);assert.equal(attachment.data.bytesValue,base64);
+   for(const w of batch)docs.set(w.update.name,make(w.update.name.split('/').at(-1),{...w.update.fields,createdAt:{timestampValue:'2026-12-24T12:00:00Z'}}));
+   x={};
+  }else{
+   const key=[...docs.keys()].find(k=>url.endsWith(k));x=key?docs.get(key):{};
+   if(!key)status=404;
+  }
+  return {ok:status===200,status,json:async()=>x};
+ };
+ const api=createNativeChat({projectId:'demo-frammanager',auth,fetchImpl});
+ assert.throws(()=>pdfData('a/unsafe.pdf',base64,data.length),/PDF invalide/);
+ assert.throws(()=>pdfData(name,'TFRUWg==',4),/PDF invalide/);
+ assert.throws(()=>pdfData(name,base64,PDF_MAX+1),/PDF invalide/);
+ assert.equal(await api.sendPdf('enterprise',id,{name,base64,size:data.length}),id);
+ assert.equal(await api.sendPdf('enterprise',id,{name,base64,size:data.length}),id);
+ assert.equal(writes,1);
+ assert.deepEqual(await api.readPdf('enterprise',id),{name,base64,size:data.length,uid});
+ const attachment=[...docs.entries()].find(([k])=>k.includes('/nativeChatFiles/'));
+ attachment[1].fields.fileBytes.integerValue=String(data.length+1);
+ await assert.rejects(api.readPdf('enterprise',id),/incomplet/);
+});
