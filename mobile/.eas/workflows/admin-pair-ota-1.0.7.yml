@@ -11,11 +11,12 @@ jobs:
       EXPO_PUBLIC_FRAMMANAGER_SUPPORT_ENABLED: 'true'
       EXPO_PUBLIC_FRAMMANAGER_SYNC_DIAGNOSTICS: 'true'
       EXPO_PUBLIC_FRAMMANAGER_SPARK_RELAY: 'true'
+      EXPO_PUBLIC_FRAMMANAGER_SPARK_AUTO_PUBLIC_KEY: '-----BEGIN PUBLIC KEY-----\nMIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAylF/edSB9VE0zLfq9S1n\nGW16+sdJs8ZM3kofbSM7p/x9CI7l6cbVVokgJrqLUsr9Tdsy1kHFBajTsddRFaM3\n0Zu+w+rZa/FuH/iJziDiIU3m0HhYtb3DGuLosL+uUfiLjWrEY3dNQG1apnwjJymV\noa41cdy6//yCqN8VGh/yURbk/SqzB4RCXvJs5rr0FDdjDLO60PLbz7pF1g4xhZa0\nw9LvuPuX45Lx8tamFzb5kTzL1V+Y8yw0eDipJIEwVO7rHvP6cF6Dl2qnBTs+Vns0\nYfkwM/p3Fzls+fpbfvTi9zmShGkXZMhk7q6+podo64od+DId25soYxZuSLY012pC\n48Sx+t4CupFNk+2EjQdQg8vDUa/iUXHi6koyDJC7qd8I7hT6BNMXv+1RCk2sSpo+\nLOaJC00ffrQ24t9FVjmACvXbcA2r6jIY1SGhUp/0vtFzzXTfuuzbKf207NJTUqpl\nri1UsY77fO2hhyXs5CysDn/lvdg89JX8fsmEBiBqsy9fAgMBAAE=\n-----END PUBLIC KEY-----'
       EXPO_PUBLIC_FRAMMANAGER_NATIVE_ADMIN: 'false'
     params:
       platform: android
       channel: preview
-      message: "Administration Spark : revue technique planifiée et connexion persistante"
+      message: "Administration Spark : revue IA automatique facultative et connexion persistante"
     hooks:
       before_update:
         - run: |
