@@ -7,7 +7,8 @@ import * as Sharing from 'expo-sharing';
 const {html}=require('./spark-review.cjs');
 export default function NativeSparkReview({api,localAi}){
  const [hours,H]=useState('168'),[report,R]=useState(null),[error,E]=useState(''),[busy,B]=useState(false),[saved,S]=useState(false),[expanded,D]=useState(false);
- const [question,Q]=useState(''),[answer,A]=useState('');
+ const [question,Q]=useState(''),[answer,A]=useState(''),[scheduled,SR]=useState(null);
+ const scheduledEnabled=process.env.EXPO_PUBLIC_FRAMMANAGER_SPARK_RELAY==='true';
  const active=useRef(true),pending=useRef(false);
  async function run(fn){if(pending.current)return;pending.current=true;B(true);E('');try{await fn();}catch(e){if(active.current)E(e.message||'Vérification non confirmée.');}finally{pending.current=false;if(active.current)B(false);}}
  useEffect(()=>{active.current=true;run(async()=>{const n=await api.sparkSettings();if(active.current)H(String(n));});return()=>{active.current=false;};},[]);
@@ -18,15 +19,15 @@ export default function NativeSparkReview({api,localAi}){
  <Field label="Période de revue (heures, 1 à 168)" value={hours} onChangeText={v=>{H(v);S(false);}} keyboardType="number-pad" maxLength={3}/>
  <Action mode="outline" label="Enregistrer la fréquence" disabled={busy||!valid} onPress={()=>run(async()=>{const n=await api.sparkInterval(Number(hours));if(active.current){H(String(n));S(true);}})}/>
  {saved&&<Text style={ui.note}>Fréquence enregistrée dans Firebase.</Text>}
- <Text style={ui.muted}>La revue manuelle fonctionne ici. L’exécution planifiée lorsque le téléphone est fermé n’est pas encore raccordée.</Text>
+ {scheduledEnabled?<><Action mode="outline" label="Consulter le dernier bilan planifié" disabled={busy} onPress={()=>run(async()=>{const r=await api.sparkScheduledReview();if(active.current){SR(r);if(r){R(r);A('');D(false);}}})}/>{scheduled?<Text style={ui.note}>Bilan distant : {new Date(scheduled.end).toLocaleString('fr-FR')}. {scheduled.events} signaux reçus.</Text>:<Text style={ui.muted}>Aucun bilan distant confirmé pour l’instant.</Text>}</>:<Text style={ui.muted}>La revue manuelle fonctionne ici. L’exécution planifiée lorsque le téléphone est fermé n’est pas encore raccordée.</Text>}
  <Action label="Lancer la vérification" disabled={busy||!valid} onPress={()=>run(async()=>{const r=await api.sparkReview(Number(hours));if(active.current){R(r);D(false);A('');}})}/>
  {report&&<>
  <Text style={ui.tileTitle}>{report.status}</Text>
  <Text>{report.scanned}/{report.enabled} comptes consentants examinés · {report.events} signaux reçus</Text>
  <Text style={ui.muted}>{report.complete?'Flux sélectionnés examinés.':'Lecture partielle : seuil de sécurité atteint.'} L’absence de signal reçu ne garantit pas l’absence de panne.</Text>
  {report.groups.map(g=><Tile key={g.code} title={g.label} detail={String(g.count)}/>)}
- <Action mode="outline" label={expanded?'Masquer les comptes':'Voir les comptes examinés'} onPress={()=>D(!expanded)}/>
- {expanded&&report.owners.map((r,i)=><Tile key={i} title={r.label} detail={r.count+' signal(s)'}/>)}
+ {report.owners&&<Action mode="outline" label={expanded?'Masquer les comptes':'Voir les comptes examinés'} onPress={()=>D(!expanded)}/>}
+ {expanded&&(report.owners??[]).map((r,i)=><Tile key={i} title={r.label} detail={r.count+' signal(s)'}/>)}
  {localAi&&report.events>0&&<>
  <Text style={ui.tileTitle}>Assistant IA privé</Text>
  <Text style={ui.muted}>Seuls les totaux de codes techniques seront envoyés à votre fournisseur. Aucun identifiant utilisateur ni donnée d’élevage.</Text>

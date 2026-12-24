@@ -1,0 +1,55 @@
+    // Recipe only. Explicitly provisioned Firebase Auth *client*, pinned UID,
+    // no administrator SDK/claims and no permission to read private backups.
+    function sparkRelay() {
+      return false && request.auth != null
+        && request.auth.uid == '__RELAY_UID__'
+        && request.auth.token.email == '__RELAY_EMAIL__';
+    }
+    function sparkReportAdmin(uid) {
+      return uid == '__ADMIN_UID__' && nativeAdmin('diagnostics') && request.auth.uid == uid;
+    }
+    function sparkRecipient(uid) { return uid == '__ADMIN_UID__'; }
+    function sparkCounts(d) {
+      let a = d['sync-verification-failed'];
+      let b = d['sync-conflict'];
+      let c = d['storage-write-failed'];
+      return a is int && a >= 0 && b is int && b >= 0 && c is int && c >= 0
+        && d.events is int && d.events == a+b+c && d.events <= 3000;
+    }
+    function sparkReportValid(d) {
+      return d.keys().hasOnly(['start','end','enabled','scanned','events','complete','sync-verification-failed',
+        'sync-conflict','storage-write-failed','publishedAt'])
+        && d.start is int && d.end is int && d.start >= 0 && d.end > d.start
+        && d.start % 3600000 == 0 && d.end % 3600000 == 0
+        && d.end-d.start <= 604800000 && d.end <= request.time.toMillis()
+        && d.enabled is int && d.enabled >= 0 && d.enabled <= 100
+        && d.scanned is int && d.scanned >= 0 && d.scanned <= 50 && d.scanned <= d.enabled
+        && d.complete is bool && (!d.complete || d.scanned == d.enabled)
+        && sparkCounts(d) && d.publishedAt == request.time;
+    }
+    match /frammanagerSparkReviewSettings/{uid} {
+      allow get: if sparkRelay() && sparkRecipient(uid);
+    }
+    match /frammanagerSyncDiagnosticConsent/{uid} {
+      allow list: if sparkRelay() && request.query.limit != null && request.query.limit <= 100
+        && resource.data.enabled == true;
+    }
+    match /frammanagerSyncDiagnosticOwners/{uid}/syncDiagnosticEvents/{eventId} {
+      allow list: if sparkRelay() && request.query.limit != null && request.query.limit <= 100
+        && get(/databases/$(database)/documents/frammanagerSyncDiagnosticConsent/$(uid)).data.enabled == true;
+    }
+    match /frammanagerSparkScheduledReports/{uid} {
+      allow get: if (sparkRecipient(uid) && sparkRelay()) || sparkReportAdmin(uid);
+      allow create, update: if sparkRecipient(uid) && sparkRelay()
+        && sparkReportValid(request.resource.data)
+        && (!exists(/databases/$(database)/documents/frammanagerSparkScheduledReports/$(uid))
+          || request.resource.data.end > resource.data.end)
+        && getAfter(/databases/$(database)/documents/frammanagerSparkScheduledReports/$(uid)/windows/$(string(request.resource.data.end))).data == request.resource.data;
+      match /windows/{end} {
+        allow get: if sparkReportAdmin(uid);
+        allow list: if sparkReportAdmin(uid) && request.query.limit != null && request.query.limit <= 100;
+        allow create: if sparkRecipient(uid) && sparkRelay()
+          && sparkReportValid(request.resource.data) && end == string(request.resource.data.end)
+          && getAfter(/databases/$(database)/documents/frammanagerSparkScheduledReports/$(uid)).data == request.resource.data;
+      }
+    }

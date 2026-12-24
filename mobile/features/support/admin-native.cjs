@@ -285,6 +285,7 @@ function createNativeAdmin({projectId,apiKey,aiOrigin,relayPublicKey,relayRandom
   return sparkSettings();
  }
  async function sparkDashboard(from,to,step){if(!session?.persistent)throw Error('Accès non autorisé.');return require('./spark-usage.cjs').dashboard(call,from,to,step);}
+ async function sparkScheduledReview(){const s=session;if(!s?.persistent)throw Error('Accès non autorisé.');return require('./spark-review.cjs').decodeReport(await call('/frammanagerSparkScheduledReports/'+s.uid,null,true));}
  async function sparkReview(hours){if(!session?.persistent)throw Error('Accès non autorisé.');return require('./spark-review.cjs').collect(call,hours,now());}
  async function assertSpark(){if(!session?.persistent)throw Object.assign(Error('Accès non autorisé.'),{code:'auth'});await sparkSettings();return session.uid;}
  async function reviewState(){
@@ -346,6 +347,6 @@ function createNativeAdmin({projectId,apiKey,aiOrigin,relayPublicKey,relayRandom
  async function aiActivate(id,active){if(typeof active!=='boolean')throw Error('État invalide.');if(relay){aiId(id);return relay.submit({operation:'activation',params:{id,active}});}await aiCall(aiId(id)+'/activation','POST',{active});}
  async function aiPurpose(id,purpose){if(!['incidents','avicole'].includes(purpose))throw Error('Service invalide.');if(relay){aiId(id);return relay.submit({operation:'purpose',params:{id,purpose}});}await aiCall(aiId(id)+'/purpose','POST',{purpose});}
  async function aiRemove(id){if(relay){aiId(id);return relay.submit({operation:'delete',params:{id}});}await aiCall(aiId(id),'DELETE');}
- return {begin,finish,beginPair,finishPair,verifyPairEmail,setupConfirmationAccount,list,thread,reply,resolve,close,restore,signOut,sparkSettings,sparkInterval,sparkReview,sparkDashboard,assertSpark,reviewState,changeInterval,controlState,aiList,aiReceipts,aiAdd,aiTest,aiModel,aiActivate,aiPurpose,aiRemove};
+ return {begin,finish,beginPair,finishPair,verifyPairEmail,setupConfirmationAccount,list,thread,reply,resolve,close,restore,signOut,sparkSettings,sparkInterval,sparkReview,sparkScheduledReview,sparkDashboard,assertSpark,reviewState,changeInterval,controlState,aiList,aiReceipts,aiAdd,aiTest,aiModel,aiActivate,aiPurpose,aiRemove};
 }
 module.exports={createNativeAdmin};
