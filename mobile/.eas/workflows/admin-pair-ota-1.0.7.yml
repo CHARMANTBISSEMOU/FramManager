@@ -1,9 +1,6 @@
 name: FramManager - super-administration Spark Android 1.0.7
 on:
-  push:
-    branches: ['work/mobile-v2']
-    paths: ['mobile/.eas/workflows/admin-pair-ota-1.0.7.yml']
-  workflow_dispatch:
+  workflow_dispatch: {}
 jobs:
   ota_android:
     name: Support privé à deux comptes
