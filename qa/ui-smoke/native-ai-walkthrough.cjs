@@ -5,7 +5,7 @@ const fake=name=>React.forwardRef((props,ref)=>React.createElement(name,{...prop
 const flatten=v=>Array.isArray(v)?Object.assign({},...v.map(flatten)):v||{};
 let alert,appState,rows=[],calls=[];
 const rn={...Object.fromEntries(['View','Text','TextInput','Pressable','ScrollView','Image','Switch'].map(x=>[x,fake(x)])),StyleSheet:{create:v=>v,flatten,hairlineWidth:1},Platform:{OS:'android'},useWindowDimensions:()=>({width:360,height:720,fontScale:1}),AppState:{addEventListener:(_,fn)=>{appState=fn;return {remove(){}};}},Alert:{alert:(title,message,actions)=>{alert={title,message,actions};}}};
-const mocks={'react-native':rn,'expo-print':{},'expo-sharing':{}},secret='test-only-private-key-5839',id='a'.repeat(32),origin='https://admin.example.invalid';
+const mocks={'react-native':rn,'expo-print':{},'expo-sharing':{},'expo-secure-store':{}},secret='test-only-private-key-5839',id='a'.repeat(32),origin='https://admin.example.invalid';
 const str=stringValue=>({stringValue});
 const response=(out,status=200)=>({ok:status<300,status,json:async()=>out});
 globalThis.fetch=async(url,req)=>{

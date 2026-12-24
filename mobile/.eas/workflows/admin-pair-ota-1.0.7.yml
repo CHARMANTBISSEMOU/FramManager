@@ -9,11 +9,12 @@ jobs:
     env:
       EXPO_PUBLIC_FRAMMANAGER_NATIVE_ADMIN_PAIR: 'true'
       EXPO_PUBLIC_FRAMMANAGER_SUPPORT_ENABLED: 'true'
+      EXPO_PUBLIC_FRAMMANAGER_SYNC_DIAGNOSTICS: 'true'
       EXPO_PUBLIC_FRAMMANAGER_NATIVE_ADMIN: 'false'
     params:
       platform: android
       channel: preview
-      message: "Administration Spark : confirmation des deux comptes autorisés"
+      message: "Administration Spark : session persistante et suivi technique"
     hooks:
       before_update:
         - run: |

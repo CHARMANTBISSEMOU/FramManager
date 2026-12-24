@@ -34,6 +34,7 @@ function createDiagnosticsTransport({projectId,auth,fetchImpl=globalThis.fetch,e
  const event=(uid,id)=>'/frammanagerSyncDiagnosticOwners/'+uid+'/syncDiagnosticEvents/'+id;
  const write=(path,fields,time,create=false)=>({update:{name:root+path,fields},
    updateTransforms:[{fieldPath:time,setToServerValue:'REQUEST_TIME'}],...(create?{currentDocument:{exists:false}}:{})});
+ async function getConsent(uid,generation){const s=await session(uid,generation);return (await request(s,consent(uid),null,true))?.fields?.enabled?.booleanValue===true;}
  async function setConsent(uid,generation,enabled){
   const s=await session(uid,generation);
   await request(s,':commit',{writes:[write(consent(uid),{enabled:{booleanValue:enabled===true}},'updatedAt')]});
@@ -58,7 +59,7 @@ function createDiagnosticsTransport({projectId,auth,fetchImpl=globalThis.fetch,e
   if(!active(uid,generation)||!matches(await request(s,path,null,true)))throw error();
   return true;
  }
- return {setConsent,send};
+ return {getConsent,setConsent,send};
 }
 function createDiagnosticDelivery({auth,transport,makeId=newId,now=Date.now}){
  let current=null,queue=[],enabled=false,busy=null,lastAttempt=-Infinity,lastEvent=null,epoch=0;
@@ -67,7 +68,8 @@ function createDiagnosticDelivery({auth,transport,makeId=newId,now=Date.now}){
  function refresh(){
   const next=identity();
   if(next?.uid===current?.uid&&next?.generation===current?.generation)return;
-  current=next;epoch++;enabled=false;queue=[];lastEvent=null;lastAttempt=-Infinity;notify();
+  current=next;const e=++epoch;enabled=false;queue=[];lastEvent=null;lastAttempt=-Infinity;notify();
+  if(next&&transport.getConsent)void transport.getConsent(next.uid,next.generation).then(v=>{if(active(e)){enabled=v===true;notify();}}).catch(()=>{});
  }
  const active=e=>{refresh();return e===epoch&&!!current;};
  function snapshot(){refresh();return {enabled,pending:queue.length,busy:!!busy};}

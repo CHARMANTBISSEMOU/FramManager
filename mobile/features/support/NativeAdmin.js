@@ -1,10 +1,13 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {Alert,AppState,View,TextInput} from 'react-native';
+import {Alert,AppState,View,TextInput,Platform} from 'react-native';
 import {Text} from '../layout/AppText';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
+import * as SecureStore from 'expo-secure-store';
 import NativeControl from './NativeControl';
 import NativeAiKeys from './NativeAiKeys';
+import NativeSparkDashboard from './NativeSparkDashboard';
+import NativeSparkReview from './NativeSparkReview';
 const reviewModel=require('./native-review.cjs');
 import {Action,Field,Intro,Tile,ui} from '../access/chrome';
 const {createNativeAdmin}=require('./admin-native.cjs');
@@ -17,26 +20,45 @@ export const nativeAdminReady=(totpReady||pairReady)&&!!projectId&&!!apiKey;
 
 function Secret({label,value,onChangeText,keyboardType,maxLength}){return <View style={ui.field}><Text style={ui.fieldLabel}>{label}</Text><TextInput accessibilityLabel={label} value={value} onChangeText={onChangeText} secureTextEntry autoCorrect={false} autoCapitalize="none" keyboardType={keyboardType} maxLength={maxLength} style={ui.input}/></View>;}
 export default function NativeAdmin({onClose}){
- const api=useRef(null);
- if(!api.current&&nativeAdminReady)api.current=createNativeAdmin({projectId,apiKey,aiOrigin:process.env.EXPO_PUBLIC_FRAM_ADMIN_LEGACY_API==='true'?process.env.EXPO_PUBLIC_FRAMMANAGER_ADMIN_API_ORIGIN:undefined,relayPublicKey:process.env.EXPO_PUBLIC_FRAM_ADMIN_RELAY_PUBLIC_KEY?.replace(/\\n/g,'\n')});
- const [phase,P]=useState('login'),[email,E]=useState(''),[password,W]=useState(''),[factors,F]=useState([]),[factor,I]=useState(''),[code,C]=useState('');
+ const api=useRef(null),localAi=useRef(null);
+ const persistentStore=pairReady&&['android','ios'].includes(Platform.OS)&&typeof SecureStore.getItemAsync==='function'?{
+  read:()=>SecureStore.getItemAsync('frammanager.admin.pair.'+projectId),
+  write:value=>SecureStore.setItemAsync('frammanager.admin.pair.'+projectId,value),
+  clear:()=>SecureStore.deleteItemAsync('frammanager.admin.pair.'+projectId)
+ }:undefined;
+ if(!api.current&&nativeAdminReady)api.current=createNativeAdmin({projectId,apiKey,sessionStore:persistentStore,aiOrigin:process.env.EXPO_PUBLIC_FRAM_ADMIN_LEGACY_API==='true'?process.env.EXPO_PUBLIC_FRAMMANAGER_ADMIN_API_ORIGIN:undefined,relayPublicKey:process.env.EXPO_PUBLIC_FRAM_ADMIN_RELAY_PUBLIC_KEY?.replace(/\\n/g,'\n')});
+ if(!localAi.current&&persistentStore&&api.current)localAi.current=require('./spark-local-ai.cjs').createLocalAdminAi({
+  authorize:()=>api.current.assertSpark(),store:{read:k=>SecureStore.getItemAsync(k),write:(k,v)=>SecureStore.setItemAsync(k,v),clear:k=>SecureStore.deleteItemAsync(k)}
+ });
+ const [phase,P]=useState(persistentStore?'restoring':'login'),[email,E]=useState(''),[password,W]=useState(''),[factors,F]=useState([]),[factor,I]=useState(''),[code,C]=useState('');
  const [pairEmail,PE]=useState(''),[pairNeedsEmail,PN]=useState(false);
  const [rows,R]=useState([]),[id,T]=useState(''),[detail,D]=useState(null),[draft,V]=useState(''),[error,X]=useState(''),[busy,B]=useState(false);
  const [controlSection,CS]=useState(''),[controlData,CD]=useState(null),[controlPeriod,CP]=useState(null);
- const [aiOpen,AI]=useState(false);
+ const [aiOpen,AI]=useState(false),[sparkOpen,SO]=useState(false),[dashboardOpen,DO]=useState(false);
  const [caps,K]=useState({}),[reviewOpen,O]=useState(false),[review,RV]=useState(null),[hours,H]=useState('168');
  const locked=useRef(false),mounted=useRef(true),attempt=useRef(null),generation=useRef(0);
- const reset=()=>{AI(false);CS('');CD(null);CP(null);K({});O(false);RV(null);H('168');generation.current++;api.current?.close();P('login');R([]);T('');D(null);V('');W('');C('');F([]);I('');PE('');PN(false);attempt.current=null;};
+ const reset=(next='login')=>{AI(false);SO(false);DO(false);CS('');CD(null);CP(null);K({});O(false);RV(null);H('168');generation.current++;api.current?.close();P(next);R([]);T('');D(null);V('');W('');C('');F([]);I('');PE('');PN(false);attempt.current=null;};
+ async function restore(){
+  if(!persistentStore)return;
+  reset('restoring');X('');const g=generation.current;
+  try{
+   const c=await api.current.restore();
+   if(mounted.current&&g===generation.current){K(c??{});P(c?'inbox':'login');}
+  }catch(e){if(mounted.current&&g===generation.current){P('restore-error');X(e.message);}}
+ }
  useEffect(()=>{
-  mounted.current=true;
-  const s=AppState.addEventListener('change',st=>{if(st!=='active')reset();});
+  mounted.current=true;if(persistentStore)void restore();
+  const s=AppState.addEventListener('change',st=>{
+   if(st==='active'){if(persistentStore)void restore();}
+   else reset(persistentStore?'restoring':'login');
+  });
   return ()=>{mounted.current=false;api.current?.close();s.remove();};
  },[]);
  async function act(task,{quiet=false,deny=false}={}){
   if(!api.current||locked.current)return;
   const g=generation.current;locked.current=true;if(!quiet){B(true);X('');}
   try{await task(()=>mounted.current&&generation.current===g);}
-  catch(e){if(mounted.current&&generation.current===g){if(deny)reset();X(e.message||'Service indisponible.');}}
+  catch(e){if(mounted.current&&generation.current===g){if(deny){if(persistentStore){reset('restore-error');}else reset();}X(e.message||'Service indisponible.');}}
   finally{locked.current=false;if(mounted.current)B(false);}
  }
  function load(quiet=false){return act(async valid=>{
@@ -46,15 +68,17 @@ export default function NativeAdmin({onClose}){
   if(valid()){if(id)D(d);else R(d);}
  },{quiet,deny:true});}
  useEffect(()=>{
-  if(phase!=='inbox'||aiOpen)return;
+  if(phase!=='inbox'||aiOpen||sparkOpen||dashboardOpen)return;
   load();const timer=setInterval(()=>load(true),30000);
   return ()=>clearInterval(timer);
- },[phase,id,reviewOpen,controlSection,controlPeriod,aiOpen]);
- useEffect(()=>{if(phase!=='inbox')return;const timer=setTimeout(()=>{reset();X('Session expirée. Reconnectez-vous.');},240000);return ()=>clearTimeout(timer);},[phase]);
+ },[phase,id,reviewOpen,controlSection,controlPeriod,aiOpen,sparkOpen,dashboardOpen]);
+ useEffect(()=>{if(phase!=='inbox'||caps.persistent)return;const timer=setTimeout(()=>{reset();X('Session expirée. Reconnectez-vous.');},240000);return ()=>clearTimeout(timer);},[phase,caps.persistent]);
  if(!nativeAdminReady)return <Intro title="Administration indisponible"/>;
  return <View style={ui.box}>
- <Intro title="Super-administration" caption="Accès privé · deux vérifications indépendantes et session courte."/>
+ <Intro title="Super-administration" caption="Accès privé · vérification initiale des deux comptes, puis connexion conservée sur cet appareil."/>
  <Action mode="outline" label="Quitter l’administration" onPress={()=>{reset();onClose?.();}}/>
+ {phase==='restoring'&&<Text>Vérification de la session enregistrée…</Text>}
+ {phase==='restore-error'&&<><Action label="Réessayer la connexion" onPress={()=>restore()}/><Action mode="outline" label="Se déconnecter de l’administration" onPress={()=>act(async valid=>{await api.current.signOut();if(valid())reset();})}/></>}
  {phase==='login'&&<>
  <Field label="E-mail administrateur" value={email} onChangeText={E} autoCapitalize="none"/>
  <Secret label="Mot de passe" value={password} onChangeText={W}/>
@@ -87,12 +111,15 @@ export default function NativeAdmin({onClose}){
  <Action label="Vérifier" disabled={busy} onPress={()=>act(async valid=>{try{const c=await api.current.finish(factor,code);if(valid()){K(c);P('inbox');}}finally{if(valid())C('');}})}/>
  </>}
  {phase==='inbox'&&<>
- {caps.paired&&<Text style={ui.muted}>Accès à deux comptes : lecture et réponse aux signalements. Les autres droits restent verrouillés.</Text>}
- {!aiOpen&&<Action mode="outline" label="Actualiser" disabled={busy} onPress={()=>load()}/>}
- {caps.ai&&<Action mode="outline" label={aiOpen?'Revenir aux signalements':'Clés IA'} disabled={busy} onPress={()=>{if(!locked.current){AI(!aiOpen);CS('');CD(null);CP(null);O(false);RV(null);}}}/>}
+ {caps.persistent&&<Action mode="outline" label="Se déconnecter de l’administration" disabled={busy} onPress={()=>act(async valid=>{await api.current.signOut();if(valid())reset();})}/>}
+ {caps.paired&&<Text style={ui.muted}>{caps.persistent?'Connexion conservée sur cet appareil. ':'Session temporaire. '}Lecture et réponse aux signalements.</Text>}
+ {!aiOpen&&!sparkOpen&&!dashboardOpen&&<Action mode="outline" label="Actualiser" disabled={busy} onPress={()=>load()}/>}
+ {caps.diagnostics&&<Action mode="outline" label={dashboardOpen?'Revenir aux signalements':'Tableau de bord'} disabled={busy} onPress={()=>{if(!locked.current){DO(!dashboardOpen);SO(false);AI(false);}}}/>}
+ {caps.diagnostics&&<Action mode="outline" label={sparkOpen?'Revenir aux signalements':'Journaux et revue technique'} disabled={busy} onPress={()=>{if(!locked.current){SO(!sparkOpen);DO(false);AI(false);CS('');CD(null);CP(null);O(false);RV(null);}}}/>}
+ {(caps.ai||caps.persistent&&localAi.current)&&<Action mode="outline" label={aiOpen?'Revenir aux signalements':'Clés IA'} disabled={busy} onPress={()=>{if(!locked.current){AI(!aiOpen);SO(false);DO(false);CS('');CD(null);CP(null);O(false);RV(null);}}}/>}
  {Object.entries({directory:'Profils et entreprises',usage:'Rythme d’utilisation',bands:'Bandes'}).filter(([k])=>caps[k]).map(([k,label])=><Action key={k} mode="outline" label={controlSection===k?'Revenir aux signalements':label} disabled={busy} onPress={()=>{if(!locked.current){AI(false);CS(controlSection===k?'':k);CD(null);CP(null);O(false);RV(null);}}}/>)}
  {caps.reviews&&<Action mode="outline" label={reviewOpen?'Revenir aux signalements':'Paramètres et revue des incidents'} onPress={()=>{if(!locked.current){AI(false);O(!reviewOpen);CS('');CD(null);CP(null);RV(null);H('168');}}}/>}
- {aiOpen?<NativeAiKeys api={api.current} relay={caps.aiRelay} canWrite={caps.aiWrite} onLock={()=>{reset();X('Accès aux clés IA expiré ou retiré.');}}/>:controlSection?<NativeControl key={controlSection} section={controlSection} data={controlData} busy={busy} onLoad={p=>{CD(null);CP(p);}}/>:reviewOpen?<>{review&&<>
+ {dashboardOpen?<NativeSparkDashboard api={api.current}/>:sparkOpen?<NativeSparkReview api={api.current} localAi={localAi.current}/>:aiOpen?<NativeAiKeys api={caps.persistent?localAi.current:api.current} local={caps.persistent} relay={caps.aiRelay} canWrite={caps.persistent||caps.aiWrite} onLock={()=>{reset();X('Accès aux clés IA expiré ou retiré.');}}/>:controlSection?<NativeControl key={controlSection} section={controlSection} data={controlData} busy={busy} onLoad={p=>{CD(null);CP(p);}}/>:reviewOpen?<>{review&&<>
  <Text style={ui.tileTitle}>Fréquence : {review.intervalHours} heures{!review.configured?' (par défaut, non configurée)':''}</Text>
  {review.pending!=null&&<Text>Demande en attente du service de revue : {review.pending} h.</Text>}
  {caps.reviewWrite&&<><Field label="Nouvelle fréquence (1 à 168 heures)" value={hours} onChangeText={H} keyboardType="number-pad" maxLength={3}/>
@@ -122,7 +149,7 @@ export default function NativeAdmin({onClose}){
  </>}</>}
  </>:<>{rows.map(r=><Tile key={r.id} title={r.subject} detail={r.status==='open'?'À traiter':'Résolu'} onPress={()=>{if(!locked.current){T(r.id);D(null);}}}/>)}
  {!rows.length&&<Text>Aucun signalement affiché.</Text>}</>}
- {!aiOpen&&<Text style={ui.muted}>Actualisation silencieuse toutes les 30 secondes sur cet écran. Ce n’est pas une notification push.</Text>}
+ {!aiOpen&&!sparkOpen&&!dashboardOpen&&<Text style={ui.muted}>Actualisation silencieuse toutes les 30 secondes sur cet écran. Ce n’est pas une notification push.</Text>}
  </>}
  {!!error&&<Text style={ui.error} accessibilityRole="alert">{error}</Text>}
  </View>;

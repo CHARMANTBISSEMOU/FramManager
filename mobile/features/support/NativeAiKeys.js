@@ -4,7 +4,7 @@ import {Text} from '../layout/AppText';
 import {Action,Field,Section,Tile,ui} from '../access/chrome';
 const {PROVIDERS}=require('./native-ai.cjs');
 const names={gemini:'Gemini',grok:'Grok',cerebras:'Cerebras'};
-export default function NativeAiKeys({api,canWrite,onLock,relay=false}){
+export default function NativeAiKeys({api,canWrite,onLock,relay=false,local=false}){
  const [selected,Q]=useState(''),[filter,F]=useState(''),[receipts,H]=useState([]),[notice,N]=useState('');
  const [rows,R]=useState([]),[catalog,C]=useState({}),[provider,P]=useState('gemini'),[label,L]=useState(''),[secret,S]=useState(''),[adding,A]=useState(false),[busy,B]=useState(false),[error,E]=useState('');
  const active=useRef(true),pending=useRef(false);
@@ -25,7 +25,7 @@ export default function NativeAiKeys({api,canWrite,onLock,relay=false}){
  }
  return <>
   <Section>Clés IA</Section>
-  <Text style={ui.muted}>{relay?'Mode sans serveur web : les demandes sont chiffrées avant leur dépôt. Actualisez pour connaître leur résultat après passage de l’exécuteur. Aucun envoi ne signifie un traitement terminé.':'Les clés sont stockées dans le coffre du serveur. Elles ne sont jamais affichées à nouveau.'} Tester une clé récupère le catalogue du fournisseur, sans lancer d’analyse.</Text>
+  <Text style={ui.muted}>{local?'Clés saisies par vous, conservées dans le coffre sécurisé de cet appareil. Aucune publication dans Firebase. Utilisez uniquement des clés dont vous avez vérifié le quota gratuit.':relay?'Mode sans serveur web : les demandes sont chiffrées avant leur dépôt. Actualisez pour connaître leur résultat après passage de l’exécuteur. Aucun envoi ne signifie un traitement terminé.':'Les clés sont stockées dans le coffre du serveur. Elles ne sont jamais affichées à nouveau.'} Tester une clé récupère le catalogue du fournisseur, sans lancer d’analyse.</Text>
   {!!notice&&<Text accessibilityLiveRegion="polite" style={ui.note}>{notice}</Text>}
   {relay&&!!receipts.length&&<View style={ui.box}><Text style={ui.tileTitle}>Dernières demandes</Text>{receipts.map(h=><Text key={h.id} style={ui.muted}>{({pending:'En attente de traitement',termine:'Terminée',echec:'Non confirmée',refuse:'Refusée','en-cours':'Traitement non confirmé'})[h.status]} · {h.id.slice(0,8)}</Text>)}</View>}
   <Action mode="outline" label="Actualiser les clés" disabled={busy} onPress={()=>run(refresh)}/>
@@ -48,7 +48,7 @@ export default function NativeAiKeys({api,canWrite,onLock,relay=false}){
     <Action compact mode="outline" label="Tester la clé" disabled={busy} onPress={()=>run(async()=>{const m=await api.aiTest(row.id);if(active.current){if(relay)N('Test demandé ; attendez le catalogue.');else C(old=>({...old,[row.id]:m}));}await refresh();})}/>
     {catalog[row.id]?.length>0&&<View style={ui.box}><Section>Modèles disponibles</Section><Field label="Rechercher un modèle" value={filter} onChangeText={F}/>{catalog[row.id].filter(model=>model.toLowerCase().includes(filter.toLowerCase())).slice(0,25).map(model=><Tile key={model} title={model} detail={model===row.model?'Sélectionné':'Choisir ce modèle'} onPress={busy?undefined:()=>run(async()=>{await api.aiModel(row.id,model);if(relay)N('Sélection demandée ; en attente de confirmation.');C(old=>({...old,[row.id]:null}));await refresh();})}/>)}{catalog[row.id].filter(model=>model.toLowerCase().includes(filter.toLowerCase())).length>25&&<Text style={ui.muted}>Recherchez un nom pour afficher les autres modèles.</Text>}</View>}
     <Action compact mode="outline" label={row.active?'Désactiver':'Activer'} disabled={busy||(!row.active&&(!row.model||row.lastTestStatus!=='ok'))} onPress={()=>run(async()=>{await api.aiActivate(row.id,!row.active);if(relay)N('Changement demandé ; en attente de confirmation.');await refresh();})}/>
-    {row.active&&['incidents','avicole'].map(purpose=><Action key={purpose} compact mode="outline" label={purpose==='incidents'?'Utiliser pour les incidents':'Utiliser pour l’assistant avicole'} disabled={busy||row.purposes?.includes(purpose)} onPress={()=>run(async()=>{await api.aiPurpose(row.id,purpose);if(relay)N('Affectation demandée ; en attente de confirmation.');await refresh();})}/>)}
+    {row.active&&(local?['incidents']:['incidents','avicole']).map(purpose=><Action key={purpose} compact mode="outline" label={purpose==='incidents'?'Utiliser pour les incidents':'Utiliser pour l’assistant avicole'} disabled={busy||row.purposes?.includes(purpose)} onPress={()=>run(async()=>{await api.aiPurpose(row.id,purpose);if(relay)N('Affectation demandée ; en attente de confirmation.');await refresh();})}/>)}
     <Action compact mode="danger" label="Supprimer la clé" disabled={busy} onPress={()=>remove(row)}/>
    </> }
   </>}

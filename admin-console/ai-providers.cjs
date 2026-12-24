@@ -1,6 +1,6 @@
 'use strict';
 const GEMINI='https://generativelanguage.googleapis.com/v1beta';
-const GROK='https://api.grok.com/v1';
+const GROK='https://api.x.ai/v1';
 const CEREBRAS='https://api.cerebras.ai/v1';
 const PROVIDERS=Object.freeze(['gemini','grok','cerebras']);
 const MODEL=/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/;

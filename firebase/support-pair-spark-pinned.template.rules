@@ -64,10 +64,11 @@ service cloud.firestore {
         && g.primaryEmail != g.approverEmail && g.active == true
         && g.epoch is string && supportId(g.epoch) && g.expiresAt > request.time;
     }
-    function pairPrimary(uid) {
-      return freshAccount() && request.auth.uid == uid && validPair(uid)
+    function pairIdentity(uid) {
+      return supportIdentity() && request.auth.uid == uid && validPair(uid)
         && request.auth.token.email == pairGrant(uid).primaryEmail;
     }
+    function pairPrimary(uid) { return freshAccount() && pairIdentity(uid); }
     function pairApprover(uid) {
       return freshAccount() && request.auth.uid != uid && validPair(uid)
         && request.auth.uid == pairGrant(uid).approverUid
@@ -79,16 +80,17 @@ service cloud.firestore {
     function pairedAdmin(scope) {
       let uid = request.auth.uid;
       let s = pairSession(uid);
-      return scope in ['tickets','tickets.reply'] && pairPrimary(uid)
+      return scope in ['tickets','tickets.reply','diagnostics'] && pairIdentity(uid)
         && s.stage == 'approved' && s.epoch == pairGrant(uid).epoch
         && s.authTime == request.auth.token.auth_time
         && s.approverUid == pairGrant(uid).approverUid
         && s.openedAt <= s.approvedAt && s.approvedAt <= request.time
         && s.openedAt + duration.value(120,'s') >= s.approvedAt
-        && s.approvedAt + duration.value(240,'s') > request.time;
+        && (('persistent' in s && s.persistent == true)
+          || (freshAccount() && s.approvedAt + duration.value(240,'s') > request.time));
     }
     function nativeAdmin(scope) {
-      return supportIdentity() && scope in ['tickets','tickets.reply'] && pairedAdmin(scope);
+      return supportIdentity() && scope in ['tickets','tickets.reply','diagnostics'] && pairedAdmin(scope);
     }
     match /frammanagerAdminPairs/{uid} {
       allow get: if pairPrimary(uid);
@@ -99,7 +101,8 @@ service cloud.firestore {
         let d = request.resource.data;
         return pairPrimary(uid)
           && request.auth.token.auth_time >= request.time.toMillis() / 1000 - 30
-          && d.keys().hasOnly(['nonce','epoch','authTime','stage','openedAt'])
+          && d.keys().hasOnly(['nonce','epoch','authTime','stage','openedAt','persistent'])
+          && (!('persistent' in d) || d.persistent == true)
           && d.keys().hasAll(['nonce','epoch','authTime','stage','openedAt'])
           && supportId(d.nonce) && d.epoch == pairGrant(uid).epoch
           && d.authTime == request.auth.token.auth_time
@@ -117,12 +120,19 @@ service cloud.firestore {
           && d.approverUid == request.auth.uid
           && d.approvalAuthTime == request.auth.token.auth_time;
       }
-      allow get: if pairPrimary(uid) || pairApprover(uid);
+      allow get: if pairPrimary(uid) || pairApprover(uid) || (pairIdentity(uid)
+        && resource.data.stage == 'approved' && resource.data.authTime == request.auth.token.auth_time
+        && resource.data.epoch == pairGrant(uid).epoch && resource.data.approverUid == pairGrant(uid).approverUid
+        && 'persistent' in resource.data && resource.data.persistent == true);
       allow create: if newPairSession();
       // The primary can replace only when a NEW sign-in has occurred, preventing
       // session replay/renewal with the same authentication time.
       allow update: if (newPairSession() && request.resource.data.authTime > resource.data.authTime)
-        || approvePairSession();
+        || approvePairSession()
+        || (pairIdentity(uid) && resource.data.stage == 'approved'
+          && resource.data.authTime == request.auth.token.auth_time
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stage'])
+          && request.resource.data.stage == 'revoked');
       allow list, delete: if false;
     }
     match /frammanagerSupportAudit/{auditId} {
@@ -229,6 +239,89 @@ service cloud.firestore {
 
       }
     }
+    // Insert inside match /databases/{database}/documents, before the default deny.
+    function syncDiagnosticOwner(uid) {
+      return request.auth != null && request.auth.uid == uid
+        && request.auth.token.email_verified == true;
+    }
+    function syncDiagnosticId(id) {
+      return id is string && id.matches('^[a-f0-9]{32}$');
+    }
+    match /frammanagerSyncDiagnosticConsent/{uid} {
+      allow get: if syncDiagnosticOwner(uid);
+      allow list: if nativeAdmin('diagnostics') && request.query.limit != null && request.query.limit <= 100;
+      allow create, update: if syncDiagnosticOwner(uid)
+        && request.resource.data.keys().hasOnly(['enabled','updatedAt'])
+        && request.resource.data.enabled is bool
+        && request.resource.data.updatedAt == request.time;
+    }
+    match /frammanagerSyncDiagnosticRate/{uid} {
+      function validSyncRate() {
+        let d = request.resource.data;
+        let p = /databases/$(database)/documents/frammanagerSyncDiagnosticOwners/$(uid)/syncDiagnosticEvents/$(d.eventId);
+        return syncDiagnosticOwner(uid) && d.keys().hasOnly(['eventId','sentAt'])
+          && syncDiagnosticId(d.eventId) && d.sentAt == request.time
+          && !exists(p) && getAfter(p).data.createdAt == request.time;
+      }
+      allow create: if validSyncRate();
+      allow update: if validSyncRate() && resource.data.sentAt + duration.value(60,'s') <= request.time;
+    }
+    match /frammanagerSyncDiagnosticOwners/{uid}/syncDiagnosticEvents/{eventId} {
+      function validSyncEvent() {
+        let d = request.resource.data;
+        let c = /databases/$(database)/documents/frammanagerSyncDiagnosticConsent/$(uid);
+        let r = /databases/$(database)/documents/frammanagerSyncDiagnosticRate/$(uid);
+        return syncDiagnosticOwner(uid) && syncDiagnosticId(eventId)
+          && get(c).data.enabled == true && getAfter(c).data.enabled == true
+          && getAfter(r).data.sentAt == request.time && getAfter(r).data.eventId == eventId
+          && d.keys().hasOnly(['event','surface','release','createdAt'])
+          && d.event in ['sync-verification-failed','sync-conflict','storage-write-failed']
+          && d.surface == 'mobile' && d.release == 'unknown' && d.createdAt == request.time;
+      }
+      allow get: if syncDiagnosticOwner(uid);
+      allow create: if validSyncEvent();
+      // A paired administrator may read only opted-in technical event streams.
+      allow list: if nativeAdmin('diagnostics') && request.query.limit != null && request.query.limit <= 100
+        && get(/databases/$(database)/documents/frammanagerSyncDiagnosticConsent/$(uid)).data.enabled == true;
+    }
+
+    match /frammanagerSparkReviewSettings/{uid} {
+      allow get: if nativeAdmin('diagnostics') && request.auth.uid == uid;
+      allow create, update: if nativeAdmin('diagnostics') && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['intervalHours','updatedAt'])
+        && request.resource.data.intervalHours is int && request.resource.data.intervalHours >= 1
+        && request.resource.data.intervalHours <= 168 && request.resource.data.updatedAt == request.time;
+    }
+
+
+    // Explicit profile and usage consent, isolated from private backup data.
+    match /frammanagerActivityProfiles/{uid} {
+      function owner() { return supportIdentity() && request.auth.uid == uid; }
+      function count(n) { return n is int && n >= 0 && n <= 10000; }
+      function valid() {
+        let d = request.resource.data;
+        return owner() && d.keys().hasOnly(['enabled','name','email','companies','farms','bands','activeBands','observedAt'])
+          && d.enabled is bool && d.name is string && d.name.size() <= 70 && d.email is string
+          && count(d.companies) && count(d.farms) && count(d.bands) && count(d.activeBands)
+          && d.activeBands <= d.bands && d.observedAt == request.time
+          && ((d.enabled && d.email == request.auth.token.email)
+            || (!d.enabled && d.name == '' && d.email == '' && d.companies == 0
+                && d.farms == 0 && d.bands == 0 && d.activeBands == 0));
+      }
+      allow get: if owner();
+      allow list: if nativeAdmin('diagnostics') && request.query.limit != null && request.query.limit <= 100 && resource.data.enabled == true;
+      allow create, update: if valid();
+      match /days/{day} {
+        function profile() { return get(/databases/$(database)/documents/frammanagerActivityProfiles/$(uid)).data; }
+        function utcDay() { return string(request.time.year()) + '-' + string(request.time.month()) + '-' + string(request.time.day()); }
+        allow get: if owner();
+        allow list: if nativeAdmin('diagnostics') && profile().enabled == true && request.query.limit != null && request.query.limit <= 100;
+        allow create: if owner() && getAfter(/databases/$(database)/documents/frammanagerActivityProfiles/$(uid)).data.enabled == true
+          && day == utcDay() && request.resource.data.keys().hasOnly(['observedAt'])
+          && request.resource.data.observedAt == request.time;
+      }
+    }
+
     match /{document=**} { allow read, write: if false; }
   }
 }

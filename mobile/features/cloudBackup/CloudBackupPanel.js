@@ -10,6 +10,9 @@ export default function CloudBackupPanel({auth,backup,sync,state,commit,onSignOu
  const [remote,setRemote]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [notice,setNotice]=useState(''),[available,setAvailable]=useState(false);
  const delivery=cloudServices?.diagnosticDelivery;
+ const activity=cloudServices?.activityReporting;
+ const [usage,U]=useState(()=>activity?.snapshot());
+ useEffect(()=>activity?.subscribe(()=>U(activity.snapshot())),[activity]);
  const [diagnosticState,setDiagnosticState]=useState(()=>delivery?.snapshot());
  useEffect(()=>delivery?.subscribe(()=>setDiagnosticState(delivery.snapshot())),[delivery]);
  const lock=useRef(false),live=useRef(true),latest=useRef(state);
@@ -86,9 +89,14 @@ export default function CloudBackupPanel({auth,backup,sync,state,commit,onSignOu
    {delivery&&diagnosticState&&<>
     <Section>Assistance technique</Section>
     <Toggle title="Envoyer les échecs de sauvegarde au support"
-     detail="Facultatif, pour cette connexion uniquement. Un code technique, l’heure serveur et votre compte seul ; pas de contenu de sauvegarde. Les échecs d’envoi sont retentés tant que cette session est ouverte."
+     detail="Facultatif et révocable. Un code technique et son heure sont transmis au support autorisé, sans contenu de sauvegarde. Votre accord est conservé pour ce compte. Les échecs d’envoi sont retentés durant la session."
      value={diagnosticState.enabled} onChange={enabled=>run(()=>delivery.setEnabled(enabled))}/>
     {diagnosticState.pending>0&&<Text style={ui.muted}>{diagnosticState.pending} diagnostic(s) en attente. Vos données restent locales.</Text>}
+   </>}
+   {activity&&usage&&<>
+    <Toggle title="Partager mon profil et mes indicateurs d’utilisation"
+     detail="Facultatif. Le super-administrateur voit votre nom et adresse vérifiée, date d’activité et compteurs des entreprises que vous possédez, fermes et bandes. Aucun chiffre de vente, rapport ou contenu de sauvegarde."
+     value={usage.enabled} onChange={enabled=>run(()=>activity.setEnabled(enabled,latest.current))}/>
    </>}
    {backupMeta(state,user.uid)!==null&&state.cloudBackupMeta.localMutation!==mutationOf(state)&&
     <Text accessibilityLiveRegion="polite" style={ui.muted}>Des modifications locales ne sont pas encore sauvegardées. Utilisez Sauvegarder maintenant si le retard persiste.</Text>}

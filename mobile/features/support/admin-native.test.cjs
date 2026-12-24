@@ -163,3 +163,41 @@ test('Le compte épinglé accepte uniquement un 404 Firestore autorisé et deman
  assert.equal((await api.finishPair('test','s@example.invalid')).paired,true);
  assert.equal(requests,2);assert.deepEqual(await api.list(),[]);
 });
+
+test('Double vérification une fois : stockage séparé, reprise, renouvellement et révocation',async()=>{
+ const initial=Date.now();let clock=initial,stored=null,remote=null,revoked=false,refreshCount=0,signIns=0,offline=false;
+ const at=Math.floor(initial/1000),token=uid=>'x.'+Buffer.from(JSON.stringify({auth_time:at,sub:uid})).toString('base64url')+'.x';
+ const p=token('primary'),q=token('second'),sf=stringValue=>({stringValue});
+ const sessionStore={read:async()=>stored,write:async v=>{stored=v;},clear:async()=>{stored=null;}};
+ const fetchImpl=async(url,r)=>{
+  if(offline)throw Error('offline');
+  const ok=(data,status=200)=>({ok:status<300,status,json:async()=>data});
+  if(url.includes('securetoken.googleapis.com')){
+   assert.equal(new URLSearchParams(r.body).get('refresh_token'),'primary-refresh');refreshCount++;
+   return ok({id_token:p,user_id:'primary',project_id:'demo-frammanager',refresh_token:'primary-refresh',expires_in:3600});
+  }
+  const body=r.body&&JSON.parse(r.body);
+  if(url.includes('signInWithPassword')){signIns++;return ok({idToken:body.email==='p@example.invalid'?p:q,refreshToken:body.email==='p@example.invalid'?'primary-refresh':'secondary-ref',expiresIn:3600});}
+  if(url.includes('accounts:lookup'))return ok({users:[{localId:body.idToken===p?'primary':'second',email:body.idToken===p?'p@example.invalid':'s@example.invalid',emailVerified:true}]});
+  if(url.includes('frammanagerAdminPairs'))return ok({},404);
+  if(url.includes(':commit')){const f=body.writes[0].update.fields;
+   if(f.stage?.stringValue==='pending')remote={fields:f,updateTime:'fixture'};
+   else remote.fields={...remote.fields,...f};return ok({});
+  }
+  if(revoked)return ok({},403);
+  if(url.includes('frammanagerAdminPairSessions'))return ok(remote);
+  if(url.includes(':runQuery')){assert.equal(remote.fields.stage.stringValue,'approved');return ok([]);}
+  throw Error('Unexpected request');
+ };
+ const newApi=()=>createNativeAdmin({projectId:'demo-frammanager',apiKey:'fake-only',now:()=>clock,fetchImpl,sessionStore});
+ let api=newApi();await api.beginPair('p@example.invalid','primary-password');assert.equal((await api.finishPair('secondary-password','s@example.invalid')).persistent,true);
+ assert(stored);assert(!stored.includes('password'));assert(!stored.includes('secondary-ref'));assert(!stored.includes(p));
+ api.close();clock+=10*60000;api=newApi();
+ assert.equal((await api.restore()).persistent,true);assert.equal(signIns,2);assert.equal(refreshCount,1);assert.deepEqual(await api.list(),[]);
+ clock+=3600000;assert.deepEqual(await api.list(),[]);assert.equal(refreshCount,2);
+ api.close();offline=true;api=newApi();await assert.rejects(api.restore(),/session est conservée/);assert(stored);
+ offline=false;assert.equal((await api.restore()).persistent,true);await api.signOut();assert.equal(stored,null);assert.equal(remote.fields.stage.stringValue,'revoked');assert.equal(await newApi().restore(),null);
+ // A removed grant cannot be recovered from the local refresh credential.
+ remote.fields.stage=sf('approved');stored=JSON.stringify({version:1,projectId:'demo-frammanager',uid:'primary',authTime:at,nonce:remote.fields.nonce.stringValue,grantEpoch:'0'.repeat(32),refreshToken:'primary-refresh'});
+ revoked=true;assert.equal(await newApi().restore(),null);assert.equal(stored,null);
+});

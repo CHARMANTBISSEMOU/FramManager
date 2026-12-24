@@ -1,5 +1,5 @@
 'use strict';
-// Dedicated short-lived admin session; never reads or changes backup credentials.
+// Separate admin session; persistent only after server-confirmed two-account enrollment.
 const ID=/^[a-f0-9]{32}$/;
 const sf=stringValue=>({stringValue});
 const value=(f,k)=>f?.[k]?.stringValue;
@@ -8,11 +8,12 @@ const col='frammanagerSupportTickets';
 const review=require('./native-review.cjs');
 const control=require('./native-control.cjs');
 const ai=require('./native-ai.cjs');
-function createNativeAdmin({projectId,apiKey,aiOrigin,relayPublicKey,relayRandom,fetchImpl=globalThis.fetch,now=Date.now}){
+function createNativeAdmin({projectId,apiKey,aiOrigin,relayPublicKey,relayRandom,fetchImpl=globalThis.fetch,now=Date.now,sessionStore}){
  if(!/^[a-z][a-z0-9-]{4,29}$/.test(projectId??'')||!/^[a-z0-9_-]+$/i.test(apiKey??''))throw Error('Administration non configurée.');
  const doc='projects/'+projectId+'/databases/(default)/documents';
  const root='https://firestore.googleapis.com/v1/'+doc,aiRoot=relayPublicKey?null:ai.safeOrigin(aiOrigin);
- let challenge=null,pair=null,session=null,epoch=0;
+ let challenge=null,pair=null,session=null,epoch=0,storeTail=Promise.resolve();
+ const stored=task=>{const next=storeTail.then(task);storeTail=next.catch(()=>{});return next;};
  function close(){epoch++;challenge=null;pair=null;session=null;}
  let relay=null;
  if(relayPublicKey){try{relay=require('./relay-native.cjs').createRelayClient({pem:relayPublicKey,projectId,random:relayRandom,call,session:()=>session&&session.expires>now()&&session.scopes.includes('ai.keys.write')?session:null});}catch{/* No fallback to insecure key submission. */}}
@@ -21,7 +22,7 @@ function createNativeAdmin({projectId,apiKey,aiOrigin,relayPublicKey,relayRandom
   try{
    const r=await fetchImpl(url,{method:body?'POST':'GET',redirect:'error',signal:ac.signal,headers:{...(body?{'Content-Type':'application/json'}:{}),...(token?{Authorization:'Bearer '+token}:{})},...(body?{body:JSON.stringify(body)}:{})});
    if(missing&&r.status===404)return null;
-   if(!r.ok)throw Error('Accès refusé ou service indisponible.');
+   if(!r.ok)throw Object.assign(Error('Accès refusé ou service indisponible.'),{status:r.status});
    return await r.json();
   }finally{clearTimeout(timeout);}
  }
@@ -70,7 +71,7 @@ function createNativeAdmin({projectId,apiKey,aiOrigin,relayPublicKey,relayRandom
   const user=(await auth('v1/accounts:lookup',{idToken:a.idToken})).users?.[0];
   if((!allowUnverified&&user?.emailVerified!==true)||!/^[-_a-zA-Z0-9]{1,128}$/.test(user?.localId??'')||typeof user.email!=='string')
    throw Error('Compte non autorisé ou e-mail non confirmé.');
-  return {token:a.idToken,uid:user.localId,email:user.email,verified:user.emailVerified===true,authTime:authTime(a.idToken)};
+  return {token:a.idToken,uid:user.localId,email:user.email,verified:user.emailVerified===true,authTime:authTime(a.idToken),refreshToken:a.refreshToken,tokenExpires:now()+Math.min(Number(a.expiresIn)||3600,3600)*1000};
  }
  const pairId=uid=>'/frammanagerAdminPairSessions/'+uid;
  // Enrollment only creates or verifies an ordinary Firebase identity.
@@ -108,11 +109,12 @@ function createNativeAdmin({projectId,apiKey,aiOrigin,relayPublicKey,relayRandom
     !/^[-_a-zA-Z0-9]{1,128}$/.test(second??'')||!secondEmail||!ID.test(grantEpoch??''))))
    throw Error('Ce compte n’est pas habilité.');
   const nonce=require('./support.cjs').newId(),started=now();
-  const fields={nonce:sf(nonce),epoch:sf(grantEpoch),authTime:{integerValue:String(a.authTime)},stage:sf('pending')};
+  const persistent=!!sessionStore&&typeof a.refreshToken==='string'&&a.refreshToken.length>0;
+  const fields={nonce:sf(nonce),epoch:sf(grantEpoch),authTime:{integerValue:String(a.authTime)},stage:sf('pending'),...(persistent?{persistent:{booleanValue:true}}:{})};
   await req(root+':commit',{writes:[{update:{name:doc+pairId(a.uid),fields},
    updateTransforms:[{fieldPath:'openedAt',setToServerValue:'REQUEST_TIME'}]}]},a.token);
   if(e!==epoch)throw Error('Connexion annulée.');
-  pair={primary:a,second,secondEmail,pinned,nonce,grantEpoch,expires:started+120000};
+  pair={primary:a,second,secondEmail,pinned,nonce,grantEpoch,persistent,expires:started+120000};
   return pinned?{email:null,pinned:true}:{email:secondEmail};
  }
  async function verifyPairEmail(password){
@@ -147,17 +149,104 @@ function createNativeAdmin({projectId,apiKey,aiOrigin,relayPublicKey,relayRandom
     value(receipt,'approverUid')!==b.uid||Number(receipt?.authTime?.integerValue)!==c.primary.authTime)
    throw Error('Confirmation non reçue.');
   pair=null;
-  // The server enforces the exact primary auth_time, grant and receipt on each read.
-  session={token:c.primary.token,uid:c.primary.uid,expires:Math.min(now()+240000,c.primary.authTime*1000+295000),scopes:['tickets','tickets.reply']};
-  return {paired:true,ai:false,reviewWrite:false,reviews:false,directory:false,usage:false,bands:false};
+  // The server binds the approved receipt to the original Firebase auth_time.
+  // Only a refresh credential for that exact identity is saved, never a password.
+  const persistent=c.persistent&&receipt?.persistent?.booleanValue===true;
+  session={token:c.primary.token,uid:c.primary.uid,authTime:c.primary.authTime,nonce:c.nonce,grantEpoch:c.grantEpoch,
+   expires:persistent?c.primary.tokenExpires:Math.min(now()+240000,c.primary.authTime*1000+295000),
+   refreshToken:persistent?c.primary.refreshToken:null,persistent,scopes:['tickets','tickets.reply','diagnostics']};
+  if(persistent){
+   try{await persist(session,e);}catch{close();throw Error('Stockage sécurisé indisponible. La connexion ne peut pas être conservée.');}
+  }
+  return pairCapabilities(persistent);
+ }
+ const pairCapabilities=persistent=>({paired:true,persistent,diagnostics:persistent,ai:false,reviewWrite:false,reviews:false,directory:false,usage:false,bands:false});
+ function persist(s,e){
+  if(!sessionStore)return Promise.resolve();
+  return stored(async()=>{if(e!==epoch||session!==s)throw Error('Session fermée.');
+   await sessionStore.write(JSON.stringify({version:1,projectId,uid:s.uid,authTime:s.authTime,nonce:s.nonce,grantEpoch:s.grantEpoch,refreshToken:s.refreshToken}));});
+ }
+ function validSaved(v){
+  return v?.version===1&&v.projectId===projectId&&/^[-_a-zA-Z0-9]{1,128}$/.test(v.uid??'')&&
+   Number.isSafeInteger(v.authTime)&&v.authTime>0&&ID.test(v.nonce??'')&&ID.test(v.grantEpoch??'')&&
+   typeof v.refreshToken==='string'&&v.refreshToken.length>0&&v.refreshToken.length<=16384;
+ }
+ async function refreshPair(v,e){
+  const ac=new AbortController(),timer=setTimeout(()=>ac.abort(),15000);
+  let a;
+  try{
+   const r=await fetchImpl('https://securetoken.googleapis.com/v1/token?key='+encodeURIComponent(apiKey),{
+    method:'POST',redirect:'error',signal:ac.signal,headers:{'Content-Type':'application/x-www-form-urlencoded'},
+    body:'grant_type=refresh_token&refresh_token='+encodeURIComponent(v.refreshToken)});
+   if(!r.ok)throw Object.assign(Error('Session non confirmée.'),{status:r.status});
+   a=await r.json();
+  }finally{clearTimeout(timer);}
+  if(e!==epoch)throw Error('Session fermée.');
+  if(a.user_id!==v.uid||a.project_id!==projectId||authTime(a.id_token)!==v.authTime||
+    typeof a.refresh_token!=='string'||!a.refresh_token||!Number.isFinite(Number(a.expires_in))||Number(a.expires_in)<=0)
+   throw Object.assign(Error('Identité de session incohérente.'),{status:403});
+  const token=a.id_token;
+  // Revalidate live receipt and its grant through Firestore on every restoration.
+  // A revoked grant, changed email, newer login or revoked receipt is denied.
+  const receipt=(await req(root+pairId(v.uid),null,token)).fields;
+  if(e!==epoch||value(receipt,'stage')!=='approved'||value(receipt,'nonce')!==v.nonce||
+    value(receipt,'epoch')!==v.grantEpoch||Number(receipt?.authTime?.integerValue)!==v.authTime||
+    receipt?.persistent?.booleanValue!==true)throw Object.assign(Error('Habilitation retirée ou session remplacée.'),{status:403});
+  session={...v,token,expires:now()+Math.min(Number(a.expires_in),3600)*1000,refreshToken:a.refresh_token,persistent:true,scopes:['tickets','tickets.reply','diagnostics']};
+  await persist(session,e);
+  return session;
+ }
+ async function restore(){
+  if(!sessionStore)return null;
+  close();const e=epoch;
+  try{
+   const raw=await stored(()=>sessionStore.read());
+   if(e!==epoch)return null;
+   if(!raw)return null;
+   let v;try{v=JSON.parse(raw);}catch{}
+   if(!validSaved(v)){await stored(()=>sessionStore.clear());return null;}
+   await refreshPair(v,e);
+   return e===epoch?pairCapabilities(true):null;
+  }catch(error){
+   if(e!==epoch)return null;
+   close();
+   if([400,401,403,404].includes(error.status)){await stored(()=>sessionStore.clear());return null;}
+   throw Error('Connexion à Firebase indisponible. Votre session est conservée : réessayez.');
+  }
+ }
+ async function signOut(){
+  const s=session;
+  // Explicit sign-out revokes the corresponding server receipt when reachable.
+  try{
+   if(s?.persistent){
+    if(s.expires<=now()+30000)await refreshPair(s,epoch);
+    const active=session;
+    if(active)await req(root+':commit',{writes:[{update:{name:doc+pairId(active.uid),fields:{stage:sf('revoked')}},updateMask:{fieldPaths:['stage']}}]},active.token);
+   }
+  }catch{/* offline: the local encrypted credential is still deleted */}
+  finally{close();if(sessionStore)await stored(()=>sessionStore.clear());}
  }
  async function call(path,body,missing=false){
-  const s=session;
-  if(!s||s.expires<=now()){close();throw Error('Reconnectez-vous à l’administration.');}
-  try{const result=await req(root+path,body,s.token,missing);
+  let s=session;
+  if(!s){throw Error('Reconnectez-vous à l’administration.');}
+  try{
+   if(s.persistent&&s.expires<=now()+30000)s=await refreshPair(s,epoch);
+   if(s.expires<=now()){close();throw Error('Reconnectez-vous à l’administration.');}
+   const result=await req(root+path,body,s.token,missing);
    if(session!==s)throw Error('Session fermée.');
    return result;
-  }catch(e){close();throw e;}
+  }catch(e){
+   if([401,403].includes(e.status)){
+    if(s?.persistent){
+     // A per-resource denial (e.g. user withdrawing telemetry consent) does not
+     // revoke a still valid paired login. Only an invalid receipt clears it.
+     try{const r=(await req(root+pairId(s.uid),null,s.token)).fields;if(value(r,'stage')!=='approved'||value(r,'nonce')!==s.nonce||value(r,'epoch')!==s.grantEpoch)throw Object.assign(Error('Session révoquée.'),{status:403});}
+     catch(check){if([401,403,404].includes(check.status)){close();if(sessionStore)await stored(()=>sessionStore.clear());}}
+    }else close();
+   }
+   else if(!s?.persistent)close();
+   throw e;
+  }
  }
  const query=(path,collection,limit=40)=>call(path+':runQuery',{structuredQuery:{from:[{collectionId:collection}],orderBy:[{field:{fieldPath:'createdAt'},direction:'DESCENDING'}],limit}});
  const parse=rows=>rows.map(r=>r.document).filter(Boolean);
@@ -186,6 +275,18 @@ function createNativeAdmin({projectId,apiKey,aiOrigin,relayPublicKey,relayRandom
     {update:{name:doc+'/frammanagerSupportResolutionAudit/'+id,fields:{actorUid:sf(s.uid),action:sf('resolve')}},
     currentDocument:{exists:false},updateTransforms:[{fieldPath:'createdAt',setToServerValue:'REQUEST_TIME'}]}]});
  }
+ async function sparkSettings(){
+  const s=session;if(!s?.persistent)throw Error('Accès non autorisé.');
+  return require('./spark-review.cjs').settings(await call('/frammanagerSparkReviewSettings/'+s.uid,null,true));
+ }
+ async function sparkInterval(hours){
+  const s=session;if(!s?.persistent||!Number.isInteger(hours)||hours<1||hours>168)throw Error('Fréquence invalide.');
+  await call(':commit',{writes:[{update:{name:doc+'/frammanagerSparkReviewSettings/'+s.uid,fields:{intervalHours:{integerValue:String(hours)}}},updateTransforms:[{fieldPath:'updatedAt',setToServerValue:'REQUEST_TIME'}]}]});
+  return sparkSettings();
+ }
+ async function sparkDashboard(from,to,step){if(!session?.persistent)throw Error('Accès non autorisé.');return require('./spark-usage.cjs').dashboard(call,from,to,step);}
+ async function sparkReview(hours){if(!session?.persistent)throw Error('Accès non autorisé.');return require('./spark-review.cjs').collect(call,hours,now());}
+ async function assertSpark(){if(!session?.persistent)throw Object.assign(Error('Accès non autorisé.'),{code:'auth'});await sparkSettings();return session.uid;}
  async function reviewState(){
   const s=session;if(!s)throw Error('Reconnectez-vous.');
   const settings=await call('/frammanagerNativeReviewProjection/settings',null,true);
@@ -245,6 +346,6 @@ function createNativeAdmin({projectId,apiKey,aiOrigin,relayPublicKey,relayRandom
  async function aiActivate(id,active){if(typeof active!=='boolean')throw Error('État invalide.');if(relay){aiId(id);return relay.submit({operation:'activation',params:{id,active}});}await aiCall(aiId(id)+'/activation','POST',{active});}
  async function aiPurpose(id,purpose){if(!['incidents','avicole'].includes(purpose))throw Error('Service invalide.');if(relay){aiId(id);return relay.submit({operation:'purpose',params:{id,purpose}});}await aiCall(aiId(id)+'/purpose','POST',{purpose});}
  async function aiRemove(id){if(relay){aiId(id);return relay.submit({operation:'delete',params:{id}});}await aiCall(aiId(id),'DELETE');}
- return {begin,finish,beginPair,finishPair,verifyPairEmail,setupConfirmationAccount,list,thread,reply,resolve,close,reviewState,changeInterval,controlState,aiList,aiReceipts,aiAdd,aiTest,aiModel,aiActivate,aiPurpose,aiRemove};
+ return {begin,finish,beginPair,finishPair,verifyPairEmail,setupConfirmationAccount,list,thread,reply,resolve,close,restore,signOut,sparkSettings,sparkInterval,sparkReview,sparkDashboard,assertSpark,reviewState,changeInterval,controlState,aiList,aiReceipts,aiAdd,aiTest,aiModel,aiActivate,aiPurpose,aiRemove};
 }
 module.exports={createNativeAdmin};

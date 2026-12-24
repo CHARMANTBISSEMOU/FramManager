@@ -5,7 +5,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT=true;
 const pair=generateKeyPairSync('rsa',{modulusLength:2048,publicKeyEncoding:{type:'spki',format:'pem'},privateKeyEncoding:{type:'pkcs8',format:'pem'}}),decryptor=createRelayDecryptor({privatePem:pair.privateKey,projectId:'demo-frammanager'});
 const fake=n=>R.forwardRef((props,ref)=>R.createElement(n,{...props,ref}));
 const rn={...Object.fromEntries(['View','Text','TextInput','Pressable','ScrollView','Image','Switch'].map(x=>[x,fake(x)])),StyleSheet:{create:x=>x,flatten:x=>x,hairlineWidth:1},Platform:{OS:'android'},useWindowDimensions:()=>({width:360,height:720,fontScale:1}),AppState:{addEventListener:()=>({remove(){}})},Alert:{alert(){}}};
-const mocks={'react-native':rn,'expo-print':{},'expo-sharing':{},'expo-crypto':{getRandomBytesAsync:async n=>new Uint8Array(randomBytes(n))}};
+const mocks={'react-native':rn,'expo-print':{},'expo-sharing':{},'expo-secure-store':{},'expo-crypto':{getRandomBytesAsync:async n=>new Uint8Array(randomBytes(n))}};
 const str=stringValue=>({stringValue}),val=v=>typeof v==='string'?str(v):typeof v==='boolean'?{booleanValue:v}:typeof v==='number'?{integerValue:String(v)}:Array.isArray(v)?{arrayValue:{values:v.map(val)}}:{mapValue:{fields:Object.fromEntries(Object.entries(v).map(([k,v])=>[k,val(v)]))}};
 let requestId,phase='empty',submitted,root;
 const secret='synthetic-key-not-real-abc123';

@@ -36,7 +36,7 @@ test('catalogues avec formes officielles, clés seulement dans les en-têtes et 
    return json({nextPageToken:'p',models:[{name:'models/gemini-3.8-flash',supportedGenerationMethods:['generateContent']},{name:'models/gemini-tts',supportedGenerationMethods:['generateContent']},{name:'models/only-count',supportedGenerationMethods:['countTokens']}]});
   }
   assert.equal(init.headers.Authorization,'Bearer '+sample);
-  if(target.host==='api.grok.com')return json({models:[{id:'grok-4.7',output_modalities:['text']},{id:'grok-imagine-video',output_modalities:['video']}]});
+  if(target.host==='api.x.ai')return json({models:[{id:'grok-4.7',output_modalities:['text']},{id:'grok-imagine-video',output_modalities:['video']}]});
   if(target.host==='api.cerebras.ai')return json({data:[{id:'gpt-oss-120b'}]});
   throw new Error('unexpected host');
  });
@@ -51,7 +51,7 @@ test('plafond d’inférence et aucune relance ni fuite sur HTTP 429',async()=>{
  const t=providerTransport(async(url,opts)=>{
   ++calls;
   const body=JSON.parse(opts.body);
-  assert.equal(new URL(url).host,'api.grok.com');
+  assert.equal(new URL(url).host,'api.x.ai');
   assert.equal(body.max_completion_tokens,900);
   assert.equal(body.response_format.type,'json_object');
   assert.equal('tools' in body,false);
