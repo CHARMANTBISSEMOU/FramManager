@@ -1,0 +1,222 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Snapshots private to a verified Firebase account, never granted by an organisation role.
+    match /backupVaults/{uid} {
+      function owner() {
+        return request.auth != null && request.auth.uid == uid
+          && request.auth.token.email_verified == true;
+      }
+      function validHead() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['format', 'revision', 'count', 'localFiles', 'savedAt'])
+          && d.format == 1 && d.revision is int && d.revision >= 1
+          && d.count is int && d.count >= 1 && d.count <= 12
+          && d.localFiles is int && d.localFiles >= 0 && d.localFiles <= 1200000
+          && d.savedAt is string && d.savedAt.size() <= 40;
+      }
+      allow get: if owner();
+      allow create: if owner() && validHead() && request.resource.data.revision == 1;
+      allow update: if owner() && validHead() && request.resource.data.revision == resource.data.revision + 1;
+      match /pieces/{slot} {
+        function nextHead() {
+          return getAfter(/databases/$(database)/documents/backupVaults/$(uid)).data;
+        }
+        allow get: if owner();
+        allow create, update: if owner() && slot.matches('p(0[0-9]|1[01])')
+          && request.resource.data.keys().hasOnly(['revision', 'index', 'body'])
+          && request.resource.data.revision == nextHead().revision
+          && request.resource.data.index is int && request.resource.data.index >= 0
+          && request.resource.data.index < nextHead().count
+          && request.resource.data.body is string && request.resource.data.body.size() > 0
+          && request.resource.data.body.size() <= 100000;
+        allow delete: if owner() && resource.data.index >= nextHead().count;
+      }
+    }
+    // Alternative Spark : deux comptes Firebase vérifiés et indépendants.
+    // Les paires sont attribuées uniquement par le propriétaire via la console,
+    // et ne donnent jamais accès aux sauvegardes, clés IA ou actions globales.
+    function freshAccount() {
+      return supportIdentity() && request.auth.token.email is string
+        && request.auth.token.auth_time is int
+        && request.auth.token.auth_time <= request.time.toMillis() / 1000
+        && request.auth.token.auth_time >= request.time.toMillis() / 1000 - 300;
+    }
+    function pairGrant(uid) {
+      return get(/databases/$(database)/documents/frammanagerAdminPairs/$(uid)).data;
+    }
+    function validPair(uid) {
+      let g = pairGrant(uid);
+      return g.primaryUid == uid && g.approverUid is string && g.approverUid != uid
+        && g.primaryEmail is string && g.approverEmail is string
+        && g.primaryEmail != g.approverEmail && g.active == true
+        && g.epoch is string && supportId(g.epoch) && g.expiresAt > request.time;
+    }
+    function pairPrimary(uid) {
+      return freshAccount() && request.auth.uid == uid && validPair(uid)
+        && request.auth.token.email == pairGrant(uid).primaryEmail;
+    }
+    function pairApprover(uid) {
+      return freshAccount() && request.auth.uid != uid && validPair(uid)
+        && request.auth.uid == pairGrant(uid).approverUid
+        && request.auth.token.email == pairGrant(uid).approverEmail;
+    }
+    function pairSession(uid) {
+      return get(/databases/$(database)/documents/frammanagerAdminPairSessions/$(uid)).data;
+    }
+    function pairedAdmin(scope) {
+      let uid = request.auth.uid;
+      let s = pairSession(uid);
+      return scope in ['tickets','tickets.reply'] && pairPrimary(uid)
+        && s.stage == 'approved' && s.epoch == pairGrant(uid).epoch
+        && s.authTime == request.auth.token.auth_time
+        && s.approverUid == pairGrant(uid).approverUid
+        && s.openedAt <= s.approvedAt && s.approvedAt <= request.time
+        && s.openedAt + duration.value(120,'s') >= s.approvedAt
+        && s.approvedAt + duration.value(240,'s') > request.time;
+    }
+    function nativeAdmin(scope) {
+      return supportIdentity() && scope in ['tickets','tickets.reply'] && pairedAdmin(scope);
+    }
+    match /frammanagerAdminPairs/{uid} {
+      allow get: if pairPrimary(uid);
+      allow list, write: if false;
+    }
+    match /frammanagerAdminPairSessions/{uid} {
+      function newPairSession() {
+        let d = request.resource.data;
+        return pairPrimary(uid)
+          && request.auth.token.auth_time >= request.time.toMillis() / 1000 - 30
+          && d.keys().hasOnly(['nonce','epoch','authTime','stage','openedAt'])
+          && d.keys().hasAll(['nonce','epoch','authTime','stage','openedAt'])
+          && supportId(d.nonce) && d.epoch == pairGrant(uid).epoch
+          && d.authTime == request.auth.token.auth_time
+          && d.stage == 'pending' && d.openedAt == request.time;
+      }
+      function approvePairSession() {
+        let d = request.resource.data;
+        let old = resource.data;
+        return pairApprover(uid) && old.stage == 'pending'
+          && old.epoch == pairGrant(uid).epoch
+          && old.openedAt + duration.value(120,'s') >= request.time
+          && request.auth.token.auth_time >= old.openedAt.toMillis() / 1000 - 1
+          && d.diff(old).affectedKeys().hasOnly(['stage','approvedAt','approverUid','approvalAuthTime'])
+          && d.stage == 'approved' && d.approvedAt == request.time
+          && d.approverUid == request.auth.uid
+          && d.approvalAuthTime == request.auth.token.auth_time;
+      }
+      allow get: if pairPrimary(uid) || pairApprover(uid);
+      allow create: if newPairSession();
+      // The primary can replace only when a NEW sign-in has occurred, preventing
+      // session replay/renewal with the same authentication time.
+      allow update: if (newPairSession() && request.resource.data.authTime > resource.data.authTime)
+        || approvePairSession();
+      allow list, delete: if false;
+    }
+    match /frammanagerSupportAudit/{auditId} {
+      allow create: if nativeAdmin('tickets.reply')
+        && request.resource.data.keys().hasOnly(['actorUid','ticketId','messageId','action','createdAt'])
+        && request.resource.data.actorUid == request.auth.uid
+        && supportId(request.resource.data.ticketId) && supportId(request.resource.data.messageId)
+        && auditId == request.resource.data.ticketId + request.resource.data.messageId
+        && request.resource.data.action == 'reply'
+        && request.resource.data.createdAt == request.time
+        && !exists(/databases/$(database)/documents/frammanagerSupportTickets/$(request.resource.data.ticketId)/messages/$(request.resource.data.messageId))
+        && getAfter(/databases/$(database)/documents/frammanagerSupportTickets/$(request.resource.data.ticketId)/messages/$(request.resource.data.messageId)).data.author == 'support'
+        && getAfter(/databases/$(database)/documents/frammanagerSupportTickets/$(request.resource.data.ticketId)/messages/$(request.resource.data.messageId)).data.createdAt == request.time;
+    }
+    // Clôture immuable, avec audit atomique, sans effacer la conversation.
+    match /frammanagerSupportResolutionAudit/{ticketId} {
+      allow create: if nativeAdmin('tickets.reply') && supportId(ticketId)
+        && request.resource.data.keys().hasOnly(['actorUid','action','createdAt'])
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.action == 'resolve' && request.resource.data.createdAt == request.time
+        && get(/databases/$(database)/documents/frammanagerSupportTickets/$(ticketId)).data.status == 'open'
+        && getAfter(/databases/$(database)/documents/frammanagerSupportTickets/$(ticketId)).data.status == 'resolved'
+        && getAfter(/databases/$(database)/documents/frammanagerSupportTickets/$(ticketId)).data.resolvedAt == request.time;
+    }
+    function supportIdentity() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function supportId(id) {
+      return id is string && id.matches('^[a-f0-9]{32}$');
+    }
+    function supportContext(d) {
+      return !('context' in d) || (d.context is map
+        && d.context.keys().hasOnly(['route','version','operation','code'])
+        && d.context.keys().hasAll(['route','version','operation','code'])
+        && d.context.route in ['guide','parametres']
+        && d.context.version is string
+        && d.context.version.matches('^[0-9]{1,4}[.][0-9]{1,4}[.][0-9]{1,4}$')
+        && d.context.operation == 'signalement' && d.context.code == 'non_classe');
+    }
+    function supportRate(ticketId, messageId) {
+      let p = /databases/$(database)/documents/frammanagerSupportRate/$(request.auth.uid);
+      let d = getAfter(p).data;
+      return d.sentAt == request.time && d.ticketId == ticketId && d.messageId == messageId;
+    }
+    match /frammanagerSupportRate/{uid} {
+      function validRate() {
+        let d = request.resource.data;
+        let p = /databases/$(database)/documents/frammanagerSupportTickets/$(d.ticketId)/messages/$(d.messageId);
+        return supportIdentity() && request.auth.uid == uid
+          && d.keys().hasOnly(['ticketId','messageId','sentAt'])
+          && supportId(d.ticketId) && supportId(d.messageId)
+          && d.sentAt == request.time && !exists(p)
+          && getAfter(p).data.createdAt == request.time;
+      }
+      allow create: if validRate();
+      allow update: if validRate() && resource.data.sentAt + duration.value(5, 's') <= request.time;
+    }
+    match /frammanagerSupportTickets/{ticketId} {
+      function ticketPath() {
+        return /databases/$(database)/documents/frammanagerSupportTickets/$(ticketId);
+      }
+      function ownTicket(d) {
+        return supportIdentity() && d.ownerUid == request.auth.uid;
+      }
+      function validateTicket(d) {
+        return supportId(ticketId) && ownTicket(d)
+          && d.keys().hasOnly(['ownerUid','subject','status','createdAt','context'])
+          && d.subject is string && d.subject.size() >= 3 && d.subject.size() <= 120
+          && d.status == 'open' && d.createdAt == request.time
+          && supportContext(d) && supportRate(ticketId,ticketId)
+          && getAfter(/databases/$(database)/documents/frammanagerSupportTickets/$(ticketId)/messages/$(ticketId)).data.createdAt == request.time;
+      }
+      allow get: if ownTicket(resource.data) || nativeAdmin('tickets');
+      allow list: if request.query.limit != null && request.query.limit <= 100 && (nativeAdmin('tickets') || ownTicket(resource.data));
+      allow create: if validateTicket(request.resource.data);
+      allow update: if nativeAdmin('tickets.reply') && resource.data.status == 'open'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','resolvedAt'])
+        && request.resource.data.status == 'resolved' && request.resource.data.resolvedAt == request.time
+        && !exists(/databases/$(database)/documents/frammanagerSupportResolutionAudit/$(ticketId))
+        && getAfter(/databases/$(database)/documents/frammanagerSupportResolutionAudit/$(ticketId)).data.actorUid == request.auth.uid
+        && getAfter(/databases/$(database)/documents/frammanagerSupportResolutionAudit/$(ticketId)).data.createdAt == request.time;
+
+      match /messages/{messageId} {
+        function auditPath() { let id = ticketId + messageId; return /databases/$(database)/documents/frammanagerSupportAudit/$(id); }
+        allow get: if ownTicket(get(ticketPath()).data) || nativeAdmin('tickets');
+        allow list: if request.query.limit != null && request.query.limit <= 100 && (ownTicket(get(ticketPath()).data) || nativeAdmin('tickets'));
+        allow create: if supportId(messageId) && ownTicket(getAfter(ticketPath()).data)
+          && getAfter(ticketPath()).data.status == 'open'
+          && request.resource.data.keys().hasOnly(['author','text','createdAt'])
+          && request.resource.data.author == 'user'
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.text is string && request.resource.data.text.size() >= 1
+          && request.resource.data.text.size() <= 2000 && supportRate(ticketId,messageId);
+        allow create: if supportId(messageId) && nativeAdmin('tickets.reply')
+          && get(ticketPath()).data.status == 'open'
+          && request.resource.data.keys().hasOnly(['author','text','createdAt'])
+          && request.resource.data.author == 'support'
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.text is string && request.resource.data.text.size() >= 1
+          && request.resource.data.text.size() <= 2000
+          && !exists(auditPath())
+          && getAfter(auditPath()).data.actorUid == request.auth.uid
+          && getAfter(auditPath()).data.createdAt == request.time;
+
+      }
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}

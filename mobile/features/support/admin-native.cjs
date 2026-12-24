@@ -12,14 +12,14 @@ function createNativeAdmin({projectId,apiKey,aiOrigin,relayPublicKey,relayRandom
  if(!/^[a-z][a-z0-9-]{4,29}$/.test(projectId??'')||!/^[a-z0-9_-]+$/i.test(apiKey??''))throw Error('Administration non configurée.');
  const doc='projects/'+projectId+'/databases/(default)/documents';
  const root='https://firestore.googleapis.com/v1/'+doc,aiRoot=relayPublicKey?null:ai.safeOrigin(aiOrigin);
- let challenge=null,session=null,epoch=0;
- function close(){epoch++;challenge=null;session=null;}
+ let challenge=null,pair=null,session=null,epoch=0;
+ function close(){epoch++;challenge=null;pair=null;session=null;}
  let relay=null;
  if(relayPublicKey){try{relay=require('./relay-native.cjs').createRelayClient({pem:relayPublicKey,projectId,random:relayRandom,call,session:()=>session&&session.expires>now()&&session.scopes.includes('ai.keys.write')?session:null});}catch{/* No fallback to insecure key submission. */}}
  async function req(url,body,token,missing=false){
   const ac=new AbortController(), timeout=setTimeout(()=>ac.abort(),15000);
   try{
-   const r=await fetchImpl(url,{method:body?'POST':'GET',signal:ac.signal,headers:{...(body?{'Content-Type':'application/json'}:{}),...(token?{Authorization:'Bearer '+token}:{})},...(body?{body:JSON.stringify(body)}:{})});
+   const r=await fetchImpl(url,{method:body?'POST':'GET',redirect:'error',signal:ac.signal,headers:{...(body?{'Content-Type':'application/json'}:{}),...(token?{Authorization:'Bearer '+token}:{})},...(body?{body:JSON.stringify(body)}:{})});
    if(missing&&r.status===404)return null;
    if(!r.ok)throw Error('Accès refusé ou service indisponible.');
    return await r.json();
@@ -51,6 +51,99 @@ function createNativeAdmin({projectId,apiKey,aiOrigin,relayPublicKey,relayRandom
   session={token:t.idToken,uid:user.localId,expires:now()+240000,scopes};
   return {reviews:caps.some(x=>x.stringValue==='reviews'),reviewWrite:caps.some(x=>x.stringValue==='reviews.write'),directory:scopes.includes('control.directory'),usage:scopes.includes('control.usage'),bands:scopes.includes('control.bands'),ai:!!(relay||aiRoot)&&scopes.includes('ai.keys'),aiWrite:!!(relay||aiRoot)&&scopes.includes('ai.keys')&&scopes.includes('ai.keys.write'),aiRelay:!!relay};
  }
+
+ // Only a server-signed Firebase auth_time accepted by the Firestore rules
+ // authorizes a session. This local decoder merely copies the claim.
+ function authTime(token){
+  const chars='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  const b=String(token).split('.')[1]?.replace(/-/g,'+').replace(/_/g,'/');
+  if(!b||b.length>16000)throw Error('Jeton de connexion invalide.');
+  let bits=0,acc=0,out='';
+  for(const c of b){if(c==='=')break;const n=chars.indexOf(c);if(n<0)throw Error('Jeton invalide.');acc=(acc<<6)|n;bits+=6;if(bits>=8){bits-=8;out+=String.fromCharCode((acc>>bits)&255);}}
+  let t;try{t=JSON.parse(out).auth_time;}catch{throw Error('Jeton invalide.');}
+  if(!Number.isSafeInteger(t)||t<=0)throw Error('Connexion non confirmée.');
+  return t;
+ }
+ async function verifiedPassword(email,password,allowUnverified=false){
+  const a=await auth('v1/accounts:signInWithPassword',{email:email.trim(),password,returnSecureToken:true});
+  if(typeof a.idToken!=='string'||a.mfaPendingCredential)throw Error('Utilisez le parcours avec authentificateur pour ce compte.');
+  const user=(await auth('v1/accounts:lookup',{idToken:a.idToken})).users?.[0];
+  if((!allowUnverified&&user?.emailVerified!==true)||!/^[-_a-zA-Z0-9]{1,128}$/.test(user?.localId??'')||typeof user.email!=='string')
+   throw Error('Compte non autorisé ou e-mail non confirmé.');
+  return {token:a.idToken,uid:user.localId,email:user.email,verified:user.emailVerified===true,authTime:authTime(a.idToken)};
+ }
+ const pairId=uid=>'/frammanagerAdminPairSessions/'+uid;
+ // Enrollment only creates or verifies an ordinary Firebase identity.
+ // It never creates a pair grant, nor accesses the local workspace or backup.
+ async function setupConfirmationAccount(email,password,mode){
+  close();const e=epoch;
+  if(typeof email!=='string'||!email.trim()||typeof password!=='string'||password.length<8||
+    !['create','verify'].includes(mode))throw Error('Adresse et mot de passe (8 caractères minimum) requis.');
+  let b;
+  if(mode==='create'){
+   const created=await auth('v1/accounts:signUp',{email:email.trim(),password,returnSecureToken:true});
+   if(e!==epoch||typeof created.idToken!=='string')throw Error('Création non confirmée.');
+   const user=(await auth('v1/accounts:lookup',{idToken:created.idToken})).users?.[0];
+   if(!user||typeof user.email!=='string'||!/^[-_a-zA-Z0-9]{1,128}$/.test(user.localId??''))throw Error('Compte non confirmé.');
+   b={token:created.idToken,uid:user.localId,email:user.email,verified:user.emailVerified===true};
+  }else b=await verifiedPassword(email,password,true);
+  if(e!==epoch)throw Error('Session fermée.');
+  if(!b.verified)await auth('v1/accounts:sendOobCode',{requestType:'VERIFY_EMAIL',idToken:b.token});
+  if(e!==epoch)throw Error('Session fermée.');
+  return {email:b.email,verified:b.verified};
+ }
+ async function beginPair(email,password){
+  close();const e=epoch;
+  const a=await verifiedPassword(email,password);
+  if(e!==epoch)throw Error('Connexion annulée.');
+  const g=(await req(root+'/frammanagerAdminPairs/'+a.uid,null,a.token)).fields;
+  const second=value(g,'approverUid'),secondEmail=value(g,'approverEmail'),grantEpoch=value(g,'epoch');
+  if(e!==epoch||value(g,'primaryUid')!==a.uid||value(g,'primaryEmail')!==a.email||
+    g?.active?.booleanValue!==true||second===a.uid||secondEmail===a.email||
+    !/^[-_a-zA-Z0-9]{1,128}$/.test(second??'')||!secondEmail||!ID.test(grantEpoch??''))
+   throw Error('Ce compte n’est pas habilité.');
+  const nonce=require('./support.cjs').newId(),started=now();
+  const fields={nonce:sf(nonce),epoch:sf(grantEpoch),authTime:{integerValue:String(a.authTime)},stage:sf('pending')};
+  await req(root+':commit',{writes:[{update:{name:doc+pairId(a.uid),fields},
+   updateTransforms:[{fieldPath:'openedAt',setToServerValue:'REQUEST_TIME'}]}]},a.token);
+  if(e!==epoch)throw Error('Connexion annulée.');
+  pair={primary:a,second,secondEmail,nonce,grantEpoch,expires:started+120000};
+  return {email:secondEmail};
+ }
+ async function verifyPairEmail(password){
+  const c=pair,e=epoch;
+  if(!c||c.expires<=now())throw Error('Demande expirée. Recommencez la connexion.');
+  const b=await verifiedPassword(c.secondEmail,password,true);
+  if(e!==epoch||pair!==c||b.uid!==c.second||b.email!==c.secondEmail)throw Error('Compte incorrect.');
+  if(b.verified)return 'verified';
+  await auth('v1/accounts:sendOobCode',{requestType:'VERIFY_EMAIL',idToken:b.token});
+  if(e!==epoch||pair!==c)throw Error('Session fermée.');
+  close();return 'sent';
+ }
+ async function finishPair(password){
+  const c=pair,e=epoch;
+  if(!c||c.expires<=now())throw Error('Demande expirée. Recommencez la connexion.');
+  const b=await verifiedPassword(c.secondEmail,password);
+  if(e!==epoch||pair!==c||b.uid!==c.second||b.email!==c.secondEmail||b.uid===c.primary.uid)
+   throw Error('Le deuxième compte est incorrect.');
+  const path=pairId(c.primary.uid);
+  const before=await req(root+path,null,b.token);
+  if(e!==epoch||pair!==c||value(before.fields,'nonce')!==c.nonce||
+    value(before.fields,'epoch')!==c.grantEpoch||value(before.fields,'stage')!=='pending'||
+    Number(before.fields?.authTime?.integerValue)!==c.primary.authTime||!before.updateTime)
+   throw Error('Demande remplacée ou expirée.');
+  const fields={stage:sf('approved'),approverUid:sf(b.uid),approvalAuthTime:{integerValue:String(b.authTime)}};
+  await req(root+':commit',{writes:[{update:{name:doc+path,fields},updateMask:{fieldPaths:Object.keys(fields)},
+    currentDocument:{updateTime:before.updateTime},updateTransforms:[{fieldPath:'approvedAt',setToServerValue:'REQUEST_TIME'}]}]},b.token);
+  const receipt=(await req(root+path,null,c.primary.token)).fields;
+  if(e!==epoch||pair!==c||value(receipt,'nonce')!==c.nonce||value(receipt,'stage')!=='approved'||
+    value(receipt,'approverUid')!==b.uid||Number(receipt?.authTime?.integerValue)!==c.primary.authTime)
+   throw Error('Confirmation non reçue.');
+  pair=null;
+  // The server enforces the exact primary auth_time, grant and receipt on each read.
+  session={token:c.primary.token,uid:c.primary.uid,expires:Math.min(now()+240000,c.primary.authTime*1000+295000),scopes:['tickets','tickets.reply']};
+  return {paired:true,ai:false,reviewWrite:false,reviews:false,directory:false,usage:false,bands:false};
+ }
  async function call(path,body,missing=false){
   const s=session;
   if(!s||s.expires<=now()){close();throw Error('Reconnectez-vous à l’administration.');}
@@ -76,6 +169,15 @@ function createNativeAdmin({projectId,apiKey,aiOrigin,relayPublicKey,relayRandom
   const create=(path,fields)=>({update:{name:doc+path,fields},currentDocument:{exists:false},updateTransforms:[{fieldPath:'createdAt',setToServerValue:'REQUEST_TIME'}]});
   await call(':commit',{writes:[create(path+'/messages/'+mid,{author:sf('support'),text:sf(text.trim())}),
    create('/frammanagerSupportAudit/'+id+mid,{actorUid:sf(s.uid),ticketId:sf(id),messageId:sf(mid),action:sf('reply')})]});
+ }
+
+ async function resolve(id){
+  const path=tid(id),s=session;
+  if(!s||!s.scopes.includes('tickets.reply'))throw Error('Accès non autorisé.');
+  await call(':commit',{writes:[{update:{name:doc+path,fields:{status:sf('resolved')}},
+    updateMask:{fieldPaths:['status']},updateTransforms:[{fieldPath:'resolvedAt',setToServerValue:'REQUEST_TIME'}]},
+    {update:{name:doc+'/frammanagerSupportResolutionAudit/'+id,fields:{actorUid:sf(s.uid),action:sf('resolve')}},
+    currentDocument:{exists:false},updateTransforms:[{fieldPath:'createdAt',setToServerValue:'REQUEST_TIME'}]}]});
  }
  async function reviewState(){
   const s=session;if(!s)throw Error('Reconnectez-vous.');
@@ -136,6 +238,6 @@ function createNativeAdmin({projectId,apiKey,aiOrigin,relayPublicKey,relayRandom
  async function aiActivate(id,active){if(typeof active!=='boolean')throw Error('État invalide.');if(relay){aiId(id);return relay.submit({operation:'activation',params:{id,active}});}await aiCall(aiId(id)+'/activation','POST',{active});}
  async function aiPurpose(id,purpose){if(!['incidents','avicole'].includes(purpose))throw Error('Service invalide.');if(relay){aiId(id);return relay.submit({operation:'purpose',params:{id,purpose}});}await aiCall(aiId(id)+'/purpose','POST',{purpose});}
  async function aiRemove(id){if(relay){aiId(id);return relay.submit({operation:'delete',params:{id}});}await aiCall(aiId(id),'DELETE');}
- return {begin,finish,list,thread,reply,close,reviewState,changeInterval,controlState,aiList,aiReceipts,aiAdd,aiTest,aiModel,aiActivate,aiPurpose,aiRemove};
+ return {begin,finish,beginPair,finishPair,verifyPairEmail,setupConfirmationAccount,list,thread,reply,resolve,close,reviewState,changeInterval,controlState,aiList,aiReceipts,aiAdd,aiTest,aiModel,aiActivate,aiPurpose,aiRemove};
 }
 module.exports={createNativeAdmin};

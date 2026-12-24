@@ -96,3 +96,49 @@ test('mode Firebase chiffré : aucune requête API externe, commande et reçu pe
  assert(calls.every(x=>!x.url.includes('must-not-use')));
  api.close();await assert.rejects(api.aiAdd('gemini','Recette',secret));
 });
+
+test('Mode Spark à deux comptes : approbation atomique, aucun droit IA, aucun accès avant confirmation',async()=>{
+ const now=Date.now(),authTime=Math.floor(now/1000),calls=[],epoch='e'.repeat(32);
+ const token=uid=>'x.'+Buffer.from(JSON.stringify({auth_time:authTime,sub:uid})).toString('base64url')+'.x';
+ const primaryToken=token('primary'),secondToken=token('second');
+ let sessionDoc=null;
+ const sf=stringValue=>({stringValue});
+ const av=createNativeAdmin({projectId:'demo-frammanager',apiKey:'only-emulator',now:()=>now,fetchImpl:async(url,req)=>{
+  const data=req.body?JSON.parse(req.body):null,auth=req.headers.Authorization;calls.push({url,auth});
+  let out={},ok=true;
+  if(url.includes('signInWithPassword'))out={idToken:data.email==='primary@example.invalid'?primaryToken:secondToken};
+  else if(url.includes('accounts:lookup')){const primary=data.idToken===primaryToken;out={users:[{localId:primary?'primary':'second',email:primary?'primary@example.invalid':'second@example.invalid',emailVerified:true}]};}
+  else if(url.includes('frammanagerAdminPairs'))out={fields:{primaryUid:sf('primary'),primaryEmail:sf('primary@example.invalid'),approverUid:sf('second'),approverEmail:sf('second@example.invalid'),active:{booleanValue:true},epoch:sf(epoch)}};
+  else if(url.includes(':commit')){if(data.writes[0].update.fields.stage?.stringValue==='pending'){
+    assert.equal(auth,'Bearer '+primaryToken);sessionDoc={fields:data.writes[0].update.fields,updateTime:'2026-12-24T00:00:00Z'};
+   }else{assert.equal(auth,'Bearer '+secondToken);assert.equal(data.writes[0].currentDocument.updateTime,sessionDoc.updateTime);sessionDoc.fields={...sessionDoc.fields,...data.writes[0].update.fields};}}
+  else if(url.includes('frammanagerAdminPairSessions'))out=sessionDoc;
+  else if(url.includes(':runQuery'))out=[];
+  return {ok,json:async()=>out};
+ }});
+ assert.deepEqual(await av.beginPair('primary@example.invalid','fictive1'),{email:'second@example.invalid'});
+ await assert.rejects(av.list(),/Reconnectez/);
+ assert.equal(calls.filter(c=>c.url.includes(':runQuery')).length,0);
+ // Begin again, since an attempted privileged call deliberately closed the session.
+ await av.beginPair('primary@example.invalid','fictive1');
+ const caps=await av.finishPair('fictive2');
+ assert.equal(caps.paired,true);assert.equal(caps.ai,false);assert.equal(caps.directory,false);
+ assert.deepEqual(await av.list(),[]);
+ await assert.rejects(av.controlState('directory'),/non autorisé/);
+ av.close();await assert.rejects(av.list(),/Reconnectez/);
+});
+
+test('Créer une identité de confirmation n’accorde aucun privilège et ne touche pas la sauvegarde',async()=>{
+ const calls=[],token='fixture-created-by-firebase';
+ const api=createNativeAdmin({projectId:'demo-frammanager',apiKey:'fake-only',fetchImpl:async(url,req)=>{
+  const body=JSON.parse(req.body);calls.push({url,body});
+  if(url.includes('accounts:signUp'))return {ok:true,json:async()=>({idToken:token})};
+  if(url.includes('accounts:lookup'))return {ok:true,json:async()=>({users:[{localId:'confirmation',email:'second@example.invalid',emailVerified:false}]})};
+  if(url.includes('accounts:sendOobCode')){assert.equal(body.requestType,'VERIFY_EMAIL');assert.equal(body.idToken,token);return {ok:true,json:async()=>({})};}
+  throw Error('Transport non autorisé');
+ }});
+ assert.deepEqual(await api.setupConfirmationAccount('second@example.invalid','separate-test-password','create'),{email:'second@example.invalid',verified:false});
+ assert.equal(calls.length,3);
+ assert(calls.every(c=>c.url.includes('identitytoolkit.googleapis.com')));
+ await assert.rejects(api.list(),/Reconnectez/);
+});
