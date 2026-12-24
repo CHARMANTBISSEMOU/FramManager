@@ -1,5 +1,7 @@
 import React,{useRef,useState} from 'react';
 import {View} from 'react-native';
+import RemoteLinks from './RemoteLinks';
+import {remoteLinksEnabled} from './remote-services';
 import {Text} from '../layout/AppText';
 import {Action,Field,Intro,Section,Tile,ui} from '../access/chrome';
 const model=require('./model.cjs'),a=require('../access/model.cjs'),inv=require('../inventory/model.cjs'),feed=require('../feed/model.cjs');
@@ -8,7 +10,11 @@ const id=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
 const at=()=>new Date().toISOString();
 const status={pending:'En attente',accepted:'Approuvée',refused:'Refusée',cancelled:'Annulée'};
 
-export default function LinkScreens({state,route,go,back,commit}){
+export default function LinkScreens(props){
+ if(remoteLinksEnabled&&['module-links','module-link-create'].includes(props.route.name))return <RemoteLinks {...props}/>;
+ return <LocalLinkScreens {...props}/>;
+}
+function LocalLinkScreens({state,route,go,back,commit}){
  const [error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false),pending=useRef(false);
  const [selectedTariff,chooseTariff]=useState(null),[effectiveDate,setEffectiveDate]=useState('');
  if(!state.session)return <Intro title="Espace local requis"/>;

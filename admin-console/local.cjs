@@ -25,7 +25,7 @@ function startServer({adminApi,adminLogin,notificationApi=adminApi?.notification
     const bundle=await fs.readFile(publicBundle);
     res.writeHead(200,{...security,'Content-Type':'text/javascript; charset=utf-8'});res.end(bundle);return;
    }
-   if(url.pathname==='/v1/module-link-requests'||/^\/v1\/organisations\/[^/]+\/module-link-requests(?:\/|$)/.test(url.pathname)){
+   if(url.pathname==='/v1/module-link-requests'||url.pathname==='/v1/module-link-requests/destinations'||/^\/v1\/organisations\/[^/]+\/module-link-requests(?:\/|$)/.test(url.pathname)){
     if(typeof moduleLinkApi!=='function'){res.writeHead(503,{...security,Connection:'close'});res.end();return;}
     const hasBody=req.method==='POST';
     const request=new Request('http://localhost'+url.pathname+url.search,{

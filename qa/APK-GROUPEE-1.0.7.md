@@ -51,3 +51,5 @@ pas rendre le relais opérationnel sans son identité autorisée.
   Google Cloud IAM reste inaccessible (HTTP 403 dans le navigateur cloud).
   Le relais, la clé FCM et les notifications réelles ne sont donc pas validés.
 - Aucun changement apporté à la base de production ou à sa facturation.
+
+- Raccordement logiciel Magasin / Pharmacie : client en ligne, annuaire, demandes reçues et envoyées, décision et refus des tiers vérifiés sur émulateur et parcours JSX. L'accès au vrai serveur de partage et les projections métier restent à activer. Bilan actualisé : 307 tests unitaires, 12 scénarios Firebase émulés (liaisons rejouées après extension), 8 parcours d'écran simulés.
