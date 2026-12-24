@@ -50,7 +50,7 @@ async function cycle({client,adminUid,now=Date.now}){
   }
   return call(p,body,missing);
  };
- const r=await collect(scoped,hours,end,{exclusiveEnd:true});
+ const r=await collect(scoped,hours,end,{exclusiveEnd:true,maxEvents:Math.min(3000,hours*300)});
  const fields={start:iv(start),end:iv(end),enabled:iv(r.enabled),scanned:iv(r.scanned),events:iv(r.events),complete:bv(r.complete)};
  for(const code of Object.keys(codes))fields[code]=iv(r.groups.find(g=>g.code===code)?.count??0);
  const write=(p,condition)=>({update:{name:client.doc+p,fields},currentDocument:condition,updateTransforms:[{fieldPath:'publishedAt',setToServerValue:'REQUEST_TIME'}]});
@@ -63,11 +63,16 @@ async function cycle({client,adminUid,now=Date.now}){
 }
 module.exports={createClient,cycle,decodeReport};
 if(require.main===module)(async()=>{
- // Production is deliberately not permitted in this pilot.
  const e=process.env;
- if(e.FRAM_SPARK_RELAY_ENABLED!=='yes'||e.FRAM_FREE_COST_GUARD_CONFIRMED!=='yes')throw Error('Relais recette non activé.');
- const c=JSON.parse(e.FRAM_SPARK_RECIPE_CREDENTIALS??'{}');
- if(c.projectId!=='frammanager-admin-recette'||c.adminUid!=='recette-supervision-technique')throw Error('Mauvais projet de recette.');
+ if(e.FRAM_SPARK_RELAY_ENABLED!=='yes'||e.FRAM_FREE_COST_GUARD_CONFIRMED!=='yes')throw Error('Relais non activé.');
+ const target=e.FRAM_SPARK_TARGET??'recipe';
+ if(!['recipe','production'].includes(target))throw Error('Cible inconnue.');
+ const production=target==='production';
+ if(production&&e.FRAM_SPARK_CONFIRM_PRODUCTION!=='yes')throw Error('Production non approuvée.');
+ const c=JSON.parse((production?e.FRAM_SPARK_PRODUCTION_CREDENTIALS:e.FRAM_SPARK_RECIPE_CREDENTIALS)??'{}');
+ if(c.projectId!==(production?'frammanager-565e6':'frammanager-admin-recette')||
+    !uidOK(c.adminUid)||(!production&&c.adminUid!=='recette-supervision-technique')||
+    (production&&(c.adminUid===c.relayUid||c.adminUid==='recette-supervision-technique')))throw Error('Mauvais projet ou destinataire.');
  const client=createClient(c);
  const r=await cycle({client,adminUid:c.adminUid});
  console.log(JSON.stringify(r)); // strictly aggregate receipt

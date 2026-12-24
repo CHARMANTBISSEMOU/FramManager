@@ -10,11 +10,12 @@ jobs:
       EXPO_PUBLIC_FRAMMANAGER_NATIVE_ADMIN_PAIR: 'true'
       EXPO_PUBLIC_FRAMMANAGER_SUPPORT_ENABLED: 'true'
       EXPO_PUBLIC_FRAMMANAGER_SYNC_DIAGNOSTICS: 'true'
+      EXPO_PUBLIC_FRAMMANAGER_SPARK_RELAY: 'true'
       EXPO_PUBLIC_FRAMMANAGER_NATIVE_ADMIN: 'false'
     params:
       platform: android
       channel: preview
-      message: "Administration Spark : session persistante et suivi technique"
+      message: "Administration Spark : revue technique planifiée et connexion persistante"
     hooks:
       before_update:
         - run: |

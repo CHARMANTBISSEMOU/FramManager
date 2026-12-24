@@ -13,16 +13,16 @@ techniques. Le flux des utilisateurs non consentants est interdit.
 Le worker lit l'intervalle de revue configuré (1 à 168 heures, 168 heures
 par défaut), traite la prochaine fenêtre UTC clôturée sans chevauchement,
 pagine les flux techniques consentis, limite la charge à 50 comptes et
-3 000 événements par passage, signale les limites atteintes. Il ne transmet
+3 000 événements par passage (au plus 300 par heure de fenêtre pour protéger le quota Spark), signale les limites atteintes. Il ne transmet
 aucun UID/nom, ni message, ni donnée métier dans le rapport : uniquement trois
 compteurs techniques. Il écrit le rapport et son historique atomiquement
 avec précondition de version ; une reprise du job ne double pas le rapport.
 Le mot de passe technique est exclusivement dans le secret du dépôt privé
 `FRAM_SPARK_RECIPE_CREDENTIALS`. Le programme n'affiche que son reçu de
 résultat agrégé, jamais les identifiants, réponses d'authentification ni
-contenu brut. L'exécution de recette refuse le projet de production.
+contenu brut. Le mode recette refuse le projet de production. Le mode production exige un drapeau d'approbation séparé, une identité dédiée et un secret distinct; le secret de recette ne peut pas être réutilisé.
 
-La recette est préparée pour un déclenchement GitHub Actions manuel, et ensuite
+Le déclenchement GitHub Actions de recette est manuel, et le mode production prévoit ensuite
 une cadence horaire bornée si et seulement si le budget bloquant à 0 $ est
 confirmé. Les heures choisies dans FramManager déterminent la fenêtre de revue,
 pas une garantie de lancement à la minute près. Les pannes non transmises,

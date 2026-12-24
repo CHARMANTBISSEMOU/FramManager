@@ -11,7 +11,7 @@ export default function NativeSparkReview({api,localAi}){
  const scheduledEnabled=process.env.EXPO_PUBLIC_FRAMMANAGER_SPARK_RELAY==='true';
  const active=useRef(true),pending=useRef(false);
  async function run(fn){if(pending.current)return;pending.current=true;B(true);E('');try{await fn();}catch(e){if(active.current)E(e.message||'Vérification non confirmée.');}finally{pending.current=false;if(active.current)B(false);}}
- useEffect(()=>{active.current=true;run(async()=>{const n=await api.sparkSettings();if(active.current)H(String(n));});return()=>{active.current=false;};},[]);
+ useEffect(()=>{active.current=true;run(async()=>{const n=await api.sparkSettings();if(active.current)H(String(n));if(scheduledEnabled){const r=await api.sparkScheduledReview();if(active.current&&r){SR(r);R(r);}}});return()=>{active.current=false;};},[]);
  const valid=/^\d{1,3}$/.test(hours)&&Number(hours)>=1&&Number(hours)<=168;
  return <View style={ui.box}>
  <Text style={ui.tileTitle}>Journaux de synchronisation</Text>
@@ -30,7 +30,7 @@ export default function NativeSparkReview({api,localAi}){
  {expanded&&(report.owners??[]).map((r,i)=><Tile key={i} title={r.label} detail={r.count+' signal(s)'}/>)}
  {localAi&&report.events>0&&<>
  <Text style={ui.tileTitle}>Assistant IA privé</Text>
- <Text style={ui.muted}>Seuls les totaux de codes techniques seront envoyés à votre fournisseur. Aucun identifiant utilisateur ni donnée d’élevage.</Text>
+ <Text style={ui.muted}>Seuls les totaux de codes techniques seront envoyés à votre fournisseur. Aucun identifiant utilisateur ni donnée d’élevage. N’en ajoutez pas dans votre question.</Text>
  <Field label="Votre question pour l’analyse" value={question} onChangeText={Q} multiline maxLength={1000}/>
  <Action label="Demander une analyse" disabled={busy||!question.trim()} onPress={()=>Alert.alert('Utiliser votre clé IA ?','Vérifiez que la clé et le modèle choisis disposent d’un quota gratuit. Seuls les comptes de signaux et votre question seront envoyés.',[{text:'Annuler',style:'cancel'},{text:'Analyser',onPress:()=>run(async()=>{const r=await localAi.ask(report,question);if(active.current)A(r);})}])}/>
  {!!answer&&<View style={ui.box}><Text style={ui.tileTitle}>Hypothèses de l’IA</Text><Text>{answer}</Text></View>}

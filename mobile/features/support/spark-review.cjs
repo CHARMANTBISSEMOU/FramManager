@@ -11,8 +11,9 @@ function settings(d){
  if(!Number.isInteger(v)||v<1||v>168)throw Error('Fréquence non valide.');
  return v;
 }
-async function collect(call,hours,now=Date.now(),{exclusiveEnd=false}={}){
+async function collect(call,hours,now=Date.now(),{exclusiveEnd=false,maxEvents=3000}={}){
  if(!Number.isInteger(hours)||hours<1||hours>168)throw Error('Fréquence non valide.');
+ if(!Number.isInteger(maxEvents)||maxEvents<1||maxEvents>3000)throw Error('Plafond de revue invalide.');
  const start=now-hours*3600000,end=now,counts={},owners=[];
  let complete=true, scanned=0, events=0, enabled=0;
  const parse=rows=>rows.map(r=>r.document).filter(Boolean);
@@ -22,26 +23,28 @@ async function collect(call,hours,now=Date.now(),{exclusiveEnd=false}={}){
  enabled=consenting.length;
  for(const d of consenting){
   const uid=d.name.split('/').at(-1);if(!uidOk(uid)){complete=false;continue;}
-  if(scanned>=50||events>=3000){complete=false;break;}
+  if(scanned>=50||events>=maxEvents){complete=false;break;}
   scanned++;
   let n=0,cursor=null;
   for(let page=0;page<30;page++){
+   const pageLimit=Math.min(100,maxEvents-events);
+   if(pageLimit<=0){complete=false;break;}
    const rows=parse(await call('/frammanagerSyncDiagnosticOwners/'+uid+':runQuery',{structuredQuery:{
     from:[{collectionId:'syncDiagnosticEvents'}],
     where:{compositeFilter:{op:'AND',filters:[
      {fieldFilter:{field:{fieldPath:'createdAt'},op:'GREATER_THAN_OR_EQUAL',value:{timestampValue:new Date(start).toISOString()}}},
      {fieldFilter:{field:{fieldPath:'createdAt'},op:exclusiveEnd?'LESS_THAN':'LESS_THAN_OR_EQUAL',value:{timestampValue:new Date(end).toISOString()}}}
     ]}},orderBy:[{field:{fieldPath:'createdAt'},direction:'DESCENDING'},{field:{fieldPath:'__name__'},direction:'DESCENDING'}],
-    ...(cursor?{startAt:{values:cursor,before:false}}:{}),limit:100
+    ...(cursor?{startAt:{values:cursor,before:false}}:{}),limit:pageLimit
    }}));
    for(const r of rows){
     const code=r.fields?.event?.stringValue,when=Date.parse(r.fields?.createdAt?.timestampValue);
     if(!Object.hasOwn(codes,code)||!Number.isFinite(when)||when<start||when>end||(exclusiveEnd&&when===end)){complete=false;continue;}
-    if(events>=3000){complete=false;break;}
+    if(events>=maxEvents){complete=false;break;}
     counts[code]=(counts[code]??0)+1;n++;events++;
    }
-   if(rows.length<100)break;
-   if(events>=3000||page===29){complete=false;break;}
+   if(rows.length<pageLimit)break;
+   if(events>=maxEvents||page===29){complete=false;break;}
    const last=rows.at(-1);cursor=[last.fields.createdAt,{referenceValue:last.name}];
   }
   owners.push({label:'Compte '+uid.slice(-6),count:n});

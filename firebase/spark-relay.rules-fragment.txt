@@ -1,4 +1,4 @@
-    // Recipe only. Explicitly provisioned Firebase Auth *client*, pinned UID,
+    // Explicitly provisioned Firebase Auth *client*, pinned UID,
     // no administrator SDK/claims and no permission to read private backups.
     function sparkRelay() {
       return false && request.auth != null

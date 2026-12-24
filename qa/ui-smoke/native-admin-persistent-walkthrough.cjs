@@ -27,6 +27,8 @@ global.fetch=async(url,req)=>{
  if(url.includes('frammanagerAdminPairSessions'))return response(session);
  assert.equal(auth,'Bearer '+first);
  assert.equal(session?.fields?.stage?.stringValue,'approved');
+ if(url.includes('frammanagerSparkReviewSettings'))return response({fields:{intervalHours:{integerValue:'168'}}});
+ if(url.includes('frammanagerSparkScheduledReports')){const end=Math.floor(Date.now()/3600000)*3600000,iv=n=>({integerValue:String(n)});return response({fields:{start:iv(end-3600000),end:iv(end),enabled:iv(1),scanned:iv(1),events:iv(1),complete:{booleanValue:true},'sync-conflict':iv(1),'storage-write-failed':iv(0),'sync-verification-failed':iv(0)}});}
  if(url.endsWith(':runQuery'))return response(data.structuredQuery.from[0].collectionId==='messages'?messages:[{document:{name:'frammanagerSupportTickets/'+id,fields:{subject:sf('Signalement de test'),status:sf(status)}}}]);
  if(url.endsWith(id))return response({fields:{subject:sf('Signalement de test'),status:sf(status)}});
  throw Error('Transport inattendu');
@@ -38,7 +40,7 @@ const button=label=>root.root.findAllByType('Pressable').find(n=>n.props.accessi
 async function tap(label){const b=button(label);assert(b,'Bouton absent : '+label);assert(!b.props.disabled);await act(async()=>{b.props.onPress();await wait();});}
 async function input(label,value,secret=false){const n=root.root.findAllByType('TextInput').find(x=>x.props.accessibilityLabel===label);assert(n,'Champ absent : '+label);if(secret)assert.equal(n.props.secureTextEntry,true);await act(async()=>n.props.onChangeText(value));}
 async function run(){
- const program=await build({entryPoints:[path.resolve(__dirname,'../../mobile/features/support/NativeAdmin.js')],bundle:true,write:false,platform:'node',format:'cjs',loader:{'.js':'jsx'},external:['react','react-native','expo-*'],define:{'process.env.EXPO_PUBLIC_FRAMMANAGER_NATIVE_ADMIN_PAIR':'"true"','process.env.EXPO_PUBLIC_FRAMMANAGER_NATIVE_ADMIN':'"false"','process.env.EXPO_PUBLIC_FRAMMANAGER_FIREBASE_PROJECT_ID':'"demo-frammanager"','process.env.EXPO_PUBLIC_FRAMMANAGER_FIREBASE_API_KEY':'"fake-only"'}});
+ const program=await build({entryPoints:[path.resolve(__dirname,'../../mobile/features/support/NativeAdmin.js')],bundle:true,write:false,platform:'node',format:'cjs',loader:{'.js':'jsx'},external:['react','react-native','expo-*'],define:{'process.env.EXPO_PUBLIC_FRAMMANAGER_SPARK_RELAY':'"true"','process.env.EXPO_PUBLIC_FRAMMANAGER_NATIVE_ADMIN_PAIR':'"true"','process.env.EXPO_PUBLIC_FRAMMANAGER_NATIVE_ADMIN':'"false"','process.env.EXPO_PUBLIC_FRAMMANAGER_FIREBASE_PROJECT_ID':'"demo-frammanager"','process.env.EXPO_PUBLIC_FRAMMANAGER_FIREBASE_API_KEY':'"fake-only"'}});
  const Module=require('node:module'),old=Module._load,compiled=new Module(__filename+'.bundle',module);compiled.filename=__filename+'.bundle';compiled.paths=module.paths;
  Module._load=function(m,...args){if(m in mocks)return mocks[m];return old.apply(this,[m,...args]);};
  try{compiled._compile(program.outputFiles[0].text,compiled.filename);}finally{Module._load=old;}
@@ -49,6 +51,7 @@ async function run(){
   assert(!button('Signalement de test'));assert(!JSON.stringify(root.toJSON()).includes('primary-test-secret'));
   await input('E-mail du deuxième compte','second@example.invalid');await input('Mot de passe du deuxième compte','second-test-secret',true);await tap('Confirmer l’accès privé');
   assert(button('Clés IA'));assert(!button('Profils et entreprises'));assert(!JSON.stringify(root.toJSON()).includes('second-test-secret'));
+  await tap('Journaux et revue technique');assert.match(JSON.stringify(root.toJSON()),/Bilan distant/);assert.match(JSON.stringify(root.toJSON()),/Signaux à examiner/);await tap('Revenir aux signalements');
   await tap('Signalement de test');await input('Votre réponse privée','Réponse fictive');await tap('Envoyer');
   assert.equal(messages.length,1);await tap('Marquer comme résolu');assert.equal(alert.title,'Clore le signalement ?');
   await act(async()=>{alert.actions.find(x=>x.text==='Clore').onPress();await wait();});assert.equal(status,'resolved');assert(!button('Envoyer'));
