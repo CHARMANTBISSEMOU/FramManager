@@ -5,7 +5,7 @@ const fake=name=>R.forwardRef((props,ref)=>R.createElement(name,{...props,ref}))
 const flatten=v=>Array.isArray(v)?Object.assign({},...v.map(flatten)):v||{};
 let appState,alert,session=null,status='open',messages=[];
 const rn={...Object.fromEntries(['View','Text','TextInput','Pressable','ScrollView','Image','Switch'].map(x=>[x,fake(x)])),StyleSheet:{create:v=>v,flatten,hairlineWidth:1},Platform:{OS:'android'},useWindowDimensions:()=>({width:360,height:720,fontScale:1}),AppState:{addEventListener:(_,fn)=>{appState=fn;return {remove(){}};}},Alert:{alert:(title,message,actions)=>{alert={title,message,actions};}}};
-const mocks={'react-native':rn,'expo-print':{},'expo-sharing':{},'expo-secure-store':{}};
+const mocks={'expo-crypto':{getRandomBytesAsync:async n=>new Uint8Array(require('node:crypto').randomBytes(n))},'react-native':rn,'expo-print':{},'expo-sharing':{},'expo-secure-store':{}};
 const sf=stringValue=>({stringValue}),now=Math.floor(Date.now()/1000),token=uid=>'x.'+Buffer.from(JSON.stringify({auth_time:now,sub:uid})).toString('base64url')+'.x';
 const first=token('primary'),second=token('second'),id='a'.repeat(32),epoch='e'.repeat(32);
 const response=(data,status=200)=>({ok:status<300,status,json:async()=>data});

@@ -286,6 +286,18 @@ function createNativeAdmin({projectId,apiKey,aiOrigin,relayPublicKey,relayRandom
  }
  async function sparkDashboard(from,to,step){if(!session?.persistent)throw Error('Accès non autorisé.');return require('./spark-usage.cjs').dashboard(call,from,to,step);}
  async function sparkScheduledReview(){const s=session;if(!s?.persistent)throw Error('Accès non autorisé.');return require('./spark-review.cjs').decodeReport(await call('/frammanagerSparkScheduledReports/'+s.uid,null,true));}
+ async function sparkAutoConfig(){const s=session;if(!s?.persistent)throw Error('Accès non autorisé.');const r=require('./spark-auto-ai.cjs').readConfig(await call('/frammanagerSparkAiConfig/'+s.uid,null,true));return r&&{enabled:r.enabled,updatedAt:r.updatedAt};}
+ async function sparkAutoSet(enabled,prepare,random){
+  const uid=await assertSpark();if(typeof enabled!=='boolean'||typeof random!=='function')throw Error('Configuration invalide.');
+  const bytes=await random(16);if(!(bytes instanceof Uint8Array)||bytes.length!==16)throw Error('Chiffrement indisponible.');
+  const configId=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+  const box=enabled?await prepare(uid,configId):undefined;if(session?.uid!==uid||!session?.persistent)throw Error('Accès non autorisé.');
+  const fields=require('./spark-auto-ai.cjs').fieldsOfConfig({enabled,configId,box});
+  await call(':commit',{writes:[{update:{name:doc+'/frammanagerSparkAiConfig/'+uid,fields},updateTransforms:[{fieldPath:'updatedAt',setToServerValue:'REQUEST_TIME'}]}]});
+  const result=await sparkAutoConfig();if(result?.enabled!==enabled)throw Error('Configuration non confirmée.');
+  return result;
+ }
+ async function sparkAutoResult(end){const s=session;if(!s?.persistent||!Number.isSafeInteger(end)||end%3600000)throw Error('Accès non autorisé.');return require('./spark-auto-ai.cjs').readResult(await call('/frammanagerSparkScheduledAi/'+s.uid+'/windows/'+end,null,true),end);}
  async function sparkReview(hours){if(!session?.persistent)throw Error('Accès non autorisé.');return require('./spark-review.cjs').collect(call,hours,now());}
  async function assertSpark(){if(!session?.persistent)throw Object.assign(Error('Accès non autorisé.'),{code:'auth'});await sparkSettings();return session.uid;}
  async function reviewState(){
@@ -347,6 +359,6 @@ function createNativeAdmin({projectId,apiKey,aiOrigin,relayPublicKey,relayRandom
  async function aiActivate(id,active){if(typeof active!=='boolean')throw Error('État invalide.');if(relay){aiId(id);return relay.submit({operation:'activation',params:{id,active}});}await aiCall(aiId(id)+'/activation','POST',{active});}
  async function aiPurpose(id,purpose){if(!['incidents','avicole'].includes(purpose))throw Error('Service invalide.');if(relay){aiId(id);return relay.submit({operation:'purpose',params:{id,purpose}});}await aiCall(aiId(id)+'/purpose','POST',{purpose});}
  async function aiRemove(id){if(relay){aiId(id);return relay.submit({operation:'delete',params:{id}});}await aiCall(aiId(id),'DELETE');}
- return {begin,finish,beginPair,finishPair,verifyPairEmail,setupConfirmationAccount,list,thread,reply,resolve,close,restore,signOut,sparkSettings,sparkInterval,sparkReview,sparkScheduledReview,sparkDashboard,assertSpark,reviewState,changeInterval,controlState,aiList,aiReceipts,aiAdd,aiTest,aiModel,aiActivate,aiPurpose,aiRemove};
+ return {begin,finish,beginPair,finishPair,verifyPairEmail,setupConfirmationAccount,list,thread,reply,resolve,close,restore,signOut,sparkSettings,sparkInterval,sparkReview,sparkScheduledReview,sparkAutoConfig,sparkAutoSet,sparkAutoResult,sparkDashboard,assertSpark,reviewState,changeInterval,controlState,aiList,aiReceipts,aiAdd,aiTest,aiModel,aiActivate,aiPurpose,aiRemove};
 }
 module.exports={createNativeAdmin};

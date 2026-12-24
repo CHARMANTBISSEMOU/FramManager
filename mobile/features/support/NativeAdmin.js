@@ -4,6 +4,7 @@ import {Text} from '../layout/AppText';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import * as SecureStore from 'expo-secure-store';
+import * as Crypto from 'expo-crypto';
 import NativeControl from './NativeControl';
 import NativeAiKeys from './NativeAiKeys';
 import NativeSparkDashboard from './NativeSparkDashboard';
@@ -14,6 +15,7 @@ const {createNativeAdmin}=require('./admin-native.cjs');
 const {newId}=require('./support.cjs');
 const projectId=process.env.EXPO_PUBLIC_FRAMMANAGER_FIREBASE_PROJECT_ID;
 const apiKey=process.env.EXPO_PUBLIC_FRAMMANAGER_FIREBASE_API_KEY;
+const sparkAutoPem=process.env.EXPO_PUBLIC_FRAMMANAGER_SPARK_AUTO_PUBLIC_KEY?.replace(/\\n/g,'\n');
 const pairReady=process.env.EXPO_PUBLIC_FRAMMANAGER_NATIVE_ADMIN_PAIR==='true';
 const totpReady=process.env.EXPO_PUBLIC_FRAMMANAGER_NATIVE_ADMIN==='true';
 export const nativeAdminReady=(totpReady||pairReady)&&!!projectId&&!!apiKey;
@@ -119,7 +121,7 @@ export default function NativeAdmin({onClose}){
  {(caps.ai||caps.persistent&&localAi.current)&&<Action mode="outline" label={aiOpen?'Revenir aux signalements':'Clés IA'} disabled={busy} onPress={()=>{if(!locked.current){AI(!aiOpen);SO(false);DO(false);CS('');CD(null);CP(null);O(false);RV(null);}}}/>}
  {Object.entries({directory:'Profils et entreprises',usage:'Rythme d’utilisation',bands:'Bandes'}).filter(([k])=>caps[k]).map(([k,label])=><Action key={k} mode="outline" label={controlSection===k?'Revenir aux signalements':label} disabled={busy} onPress={()=>{if(!locked.current){AI(false);CS(controlSection===k?'':k);CD(null);CP(null);O(false);RV(null);}}}/>)}
  {caps.reviews&&<Action mode="outline" label={reviewOpen?'Revenir aux signalements':'Paramètres et revue des incidents'} onPress={()=>{if(!locked.current){AI(false);O(!reviewOpen);CS('');CD(null);CP(null);RV(null);H('168');}}}/>}
- {dashboardOpen?<NativeSparkDashboard api={api.current}/>:sparkOpen?<NativeSparkReview api={api.current} localAi={localAi.current}/>:aiOpen?<NativeAiKeys api={caps.persistent?localAi.current:api.current} local={caps.persistent} relay={caps.aiRelay} canWrite={caps.persistent||caps.aiWrite} onLock={()=>{reset();X('Accès aux clés IA expiré ou retiré.');}}/>:controlSection?<NativeControl key={controlSection} section={controlSection} data={controlData} busy={busy} onLoad={p=>{CD(null);CP(p);}}/>:reviewOpen?<>{review&&<>
+ {dashboardOpen?<NativeSparkDashboard api={api.current}/>:sparkOpen?<NativeSparkReview api={api.current} localAi={localAi.current} autoPem={sparkAutoPem} random={n=>Crypto.getRandomBytesAsync(n)} projectId={projectId}/>:aiOpen?<NativeAiKeys api={caps.persistent?localAi.current:api.current} local={caps.persistent} relay={caps.aiRelay} canWrite={caps.persistent||caps.aiWrite} onLock={()=>{reset();X('Accès aux clés IA expiré ou retiré.');}}/>:controlSection?<NativeControl key={controlSection} section={controlSection} data={controlData} busy={busy} onLoad={p=>{CD(null);CP(p);}}/>:reviewOpen?<>{review&&<>
  <Text style={ui.tileTitle}>Fréquence : {review.intervalHours} heures{!review.configured?' (par défaut, non configurée)':''}</Text>
  {review.pending!=null&&<Text>Demande en attente du service de revue : {review.pending} h.</Text>}
  {caps.reviewWrite&&<><Field label="Nouvelle fréquence (1 à 168 heures)" value={hours} onChangeText={H} keyboardType="number-pad" maxLength={3}/>

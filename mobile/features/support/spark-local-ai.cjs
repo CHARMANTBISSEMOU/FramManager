@@ -64,6 +64,15 @@ function createLocalAdminAi({store,authorize,fetchImpl=globalThis.fetch,makeId=n
  const aiActivate=(id,active)=>run(async()=>{const c=await context(),r=await c.get(id);if(typeof active!=='boolean'||active&&(!r.model||r.lastTestStatus!=='ok'))throw Error('Modèle non vérifié.');r.active=active;await c.save(r);});
  const aiPurpose=(id,purpose)=>run(async()=>{const c=await context(),r=await c.get(id);if(purpose!=='incidents'||!r.active)throw Error('Affectation non disponible.');for(const other of c.ids){const x=await c.get(other);if(other!==id&&x.purpose==='incidents'){x.purpose=null;await c.save(x);}}r.purpose=purpose;await c.save(r);});
  const aiRemove=id=>run(async()=>{const c=await context();await c.get(id);c.ids.splice(c.ids.indexOf(id),1);await c.index();await store.clear(c.base+id);});
+ const prepareAutomatic=(uid,pem,projectId,configId,random)=>run(async()=>{
+  const c=await context();if(c.uid!==uid)throw Error('Compte administrateur modifié.');
+  for(const id of c.ids){const r=await c.get(id);if(r.active&&r.purpose==='incidents'&&r.lastTestStatus==='ok'){
+   const payload={provider:r.provider,model:r.model,key:r.key,freeConfirmed:true};
+   if(!require('./spark-auto-ai.cjs').payloadValid(payload))throw Error('Modèle non vérifié.');
+   return require('./relay-envelope.cjs').seal({pem,projectId,uid,requestId:configId,payload,random});
+  }}
+  throw Error('Affectez d’abord une clé testée à la revue des incidents.');
+ });
  const ask=(report,question)=>run(async()=>{
   const c=await context();let r=null;for(const id of c.ids){const x=await c.get(id);if(x.active&&x.purpose==='incidents'){r=x;break;}}
   if(!r||!textModel(r.model))throw Error('Affectez une clé testée à la revue des incidents.');
@@ -85,6 +94,6 @@ function createLocalAdminAi({store,authorize,fetchImpl=globalThis.fetch,makeId=n
   if(typeof answer!=='string'||!answer.trim()||answer.length>10000||answer.includes(r.key))throw Error('Réponse IA non confirmée.');
   return answer.trim();
  });
- return {aiList,aiAdd,aiTest,aiModel,aiActivate,aiPurpose,aiRemove,ask};
+ return {aiList,aiAdd,aiTest,aiModel,aiActivate,aiPurpose,aiRemove,ask,prepareAutomatic};
 }
 module.exports={createLocalAdminAi};

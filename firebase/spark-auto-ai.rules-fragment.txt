@@ -1,0 +1,53 @@
+    // Separate from raw logs, backups and support tickets. The only secret
+    // stored here is a sealed envelope; the private key lives in the relay.
+    function sparkAiConfigValid(d) {
+      return d.enabled is bool && d.configId is string && d.configId.matches('^[a-f0-9]{32}$')
+        && d.updatedAt == request.time
+        && ((!d.enabled && d.keys().hasOnly(['enabled','configId','updatedAt']))
+          || (d.enabled && d.keys().hasOnly(['enabled','configId','updatedAt','envelope'])
+            && d.envelope.keys().hasOnly(['v','kid','wrapped','iv','tag','data'])
+            && d.envelope.v == 1 && d.envelope.kid.matches('^[a-f0-9]{64}$')
+            && d.envelope.wrapped is string && d.envelope.wrapped.size() >= 344 && d.envelope.wrapped.size() <= 684
+            && d.envelope.iv is string && d.envelope.iv.size() == 16
+            && d.envelope.tag is string && d.envelope.tag.size() == 24
+            && d.envelope.data is string && d.envelope.data.size() > 0 && d.envelope.data.size() <= 5464));
+    }
+    match /frammanagerSparkAiConfig/{uid} {
+      allow get: if sparkReportAdmin(uid) || (sparkRecipient(uid) && sparkRelay());
+      allow create, update: if sparkReportAdmin(uid) && sparkAiConfigValid(request.resource.data);
+    }
+    function sparkAiCurrent(uid,configId) {
+      let config = get(/databases/$(database)/documents/frammanagerSparkAiConfig/$(uid)).data;
+      return config.enabled == true && config.configId == configId;
+    }
+    function sparkAiDay(d) {
+      return d.day is int && d.day % 86400000 == 0 && d.day <= request.time.toMillis()
+        && request.time.toMillis()-d.day < 86400000;
+    }
+    match /frammanagerSparkScheduledAi/{uid}/windows/{end} {
+      allow get: if sparkReportAdmin(uid) || (sparkRecipient(uid) && sparkRelay());
+      allow create: if sparkRecipient(uid) && sparkRelay()
+        && request.resource.data.keys().hasOnly(['end','day','configId','stage','createdAt'])
+        && request.resource.data.end is int && end == string(request.resource.data.end)
+        && request.resource.data.createdAt == request.time && request.resource.data.stage == 'claimed'
+        && sparkAiDay(request.resource.data) && sparkAiCurrent(uid,request.resource.data.configId)
+        && get(/databases/$(database)/documents/frammanagerSparkScheduledReports/$(uid)).data.end == request.resource.data.end
+        && get(/databases/$(database)/documents/frammanagerSparkScheduledReports/$(uid)).data.events > 0
+        && get(/databases/$(database)/documents/frammanagerSparkScheduledReports/$(uid)).data.complete == true
+        && getAfter(/databases/$(database)/documents/frammanagerSparkScheduledAi/$(uid)/days/$(string(request.resource.data.day))).data.end == request.resource.data.end
+        && getAfter(/databases/$(database)/documents/frammanagerSparkScheduledAi/$(uid)/days/$(string(request.resource.data.day))).data.configId == request.resource.data.configId;
+      allow update: if sparkRecipient(uid) && sparkRelay() && resource.data.stage == 'claimed'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stage','answer','finishedAt'])
+        && request.resource.data.finishedAt == request.time && request.resource.data.answer is string
+        && ((request.resource.data.stage == 'analysed' && request.resource.data.answer.size() > 0 && request.resource.data.answer.size() <= 6000)
+          || (request.resource.data.stage == 'failed' && request.resource.data.answer == ''));
+    }
+    match /frammanagerSparkScheduledAi/{uid}/days/{day} {
+      allow get: if sparkRecipient(uid) && sparkRelay();
+      allow create: if sparkRecipient(uid) && sparkRelay()
+        && request.resource.data.keys().hasOnly(['end','configId','createdAt'])
+        && request.resource.data.end is int && request.resource.data.createdAt == request.time
+        && getAfter(/databases/$(database)/documents/frammanagerSparkScheduledAi/$(uid)/windows/$(string(request.resource.data.end))).data.day is int
+        && day == string(getAfter(/databases/$(database)/documents/frammanagerSparkScheduledAi/$(uid)/windows/$(string(request.resource.data.end))).data.day)
+        && getAfter(/databases/$(database)/documents/frammanagerSparkScheduledAi/$(uid)/windows/$(string(request.resource.data.end))).data.configId == request.resource.data.configId;
+    }

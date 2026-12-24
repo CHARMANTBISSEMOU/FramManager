@@ -5,6 +5,10 @@ const {doc,setDoc,Timestamp,writeBatch}=require('firebase/firestore');
 const {createFirebaseAuth}=require('../mobile/features/access/firebase-auth.cjs');
 const {createNativeAdmin}=require('../mobile/features/support/admin-native.cjs');
 const {createClient,cycle,decodeReport}=require('../admin-console/spark-scheduled-review.cjs');
+const {analyse}=require('../admin-console/spark-auto-ai.cjs');
+const {seal}=require('../mobile/features/support/relay-envelope.cjs');
+const {generateKeyPairSync,randomBytes}=require('node:crypto');
+const autoFragment=fs.readFileSync(__dirname+'/spark-auto-ai.rules-fragment.txt','utf8');
 const pid='demo-frammanager',A='http://127.0.0.1:9099',F='http://127.0.0.1:8080',key='fake-only-emulator',pwd='Distinct-fictitious-123!';
 test('Relais Auth limité : fenêtre fermée, pagination, consentement, rapport atomique, refus des données privées et révocation',async()=>{
  if(process.env.FIRESTORE_EMULATOR_HOST!=='127.0.0.1:8080'||process.env.FIREBASE_AUTH_EMULATOR_HOST!=='127.0.0.1:9099'||process.env.GCLOUD_PROJECT!==pid)throw Error('Émulateurs locaux requis');
@@ -26,7 +30,7 @@ test('Relais Auth limité : fenêtre fermée, pagination, consentement, rapport 
   .replace('return false && request.auth','return true && request.auth')
   .replaceAll('__RELAY_UID__',relay.uid).replaceAll('__RELAY_EMAIL__',relay.email).replaceAll('__ADMIN_UID__',admin.uid);
  const rules=template.replace('return false && uid','return true && uid').replaceAll('__OWNER_PRIMARY_UID__',admin.uid).replaceAll('__OWNER_PRIMARY_EMAIL__',admin.email).replaceAll('__OWNER_SECOND_UID__',second.uid).replaceAll('__OWNER_SECOND_EMAIL__',second.email)
-  .replace('    match /{document=**} { allow read, write: if false; }',()=>fragment+'    match /{document=**} { allow read, write: if false; }');
+  .replace('    match /{document=**} { allow read, write: if false; }',()=>fragment+autoFragment+'    match /{document=**} { allow read, write: if false; }');
  const env=await initializeTestEnvironment({projectId:pid,firestore:{rules,host:'127.0.0.1',port:8080}});
  const client=createClient({projectId:pid,apiKey:key,email:relay.email,password:pwd,relayUid:relay.uid,emulatorOrigin:A});
  const end=Math.floor(Date.now()/3600000)*3600000,start=end-3600000;
@@ -57,6 +61,25 @@ test('Relais Auth limité : fenêtre fermée, pagination, consentement, rapport 
   const transport=async(url,opts)=>{const u=new URL(url);if(u.hostname==='identitytoolkit.googleapis.com')return fetch(A+'/'+u.hostname+u.pathname+u.search,opts);if(u.hostname==='firestore.googleapis.com')return fetch(F+u.pathname+u.search,opts);throw Error('External denied');};
   let saved=null;const api=createNativeAdmin({projectId:pid,apiKey:key,fetchImpl:transport,sessionStore:{read:async()=>saved,write:async v=>{saved=v;},clear:async()=>{saved=null;}}});
   await api.beginPair(admin.email,pwd);await api.finishPair(pwd,second.email);assert.equal((await api.sparkScheduledReview()).events,103);
+  // Activation is paired-admin only, and the relay may see ciphertext only.
+  const {publicKey,privateKey}=generateKeyPairSync('rsa',{modulusLength:2048,publicKeyEncoding:{type:'spki',format:'pem'},privateKeyEncoding:{type:'pkcs8',format:'pem'}});
+  const random=n=>Uint8Array.from(randomBytes(n)),secret='fake-only-emulator-key-123';
+  const config=await api.sparkAutoSet(true,(uid,requestId)=>seal({pem:publicKey,projectId:pid,uid,requestId,random,payload:{provider:'gemini',model:'test-model',key:secret,freeConfirmed:true}}),random);
+  assert.equal(config.enabled,true);
+  const configPath='/frammanagerSparkAiConfig/'+admin.uid,cfg=await client.call(configPath);assert(!JSON.stringify(cfg).includes(secret));
+  await assert.rejects(forged.call(configPath));
+  await assert.rejects(client.call(':commit',{writes:[{update:{name:client.doc+configPath,fields:cfg.fields}}]}));
+  // Travel back for a synthetic configuration existing before this closed window.
+  await env.withSecurityRulesDisabled(async ctx=>{const {updateDoc}=require('firebase/firestore');await updateDoc(doc(ctx.firestore(),configPath.slice(1)),{updatedAt:Timestamp.fromMillis(end-1)});});
+  let calls=0;
+  const args={client,adminUid:admin.uid,projectId:pid,privatePem:privateKey,report:d,fetchImpl:async(url,opts)=>{calls++;assert(!opts.body.includes(user.uid));assert(!opts.body.includes(secret));return {ok:true,json:async()=>({candidates:[{content:{parts:[{text:'Hypothèse synthétique; vérifier la révision.'}]}}]})};}};
+  assert.equal((await analyse(args)).status,'analysed');
+  assert.equal((await analyse(args)).status,'already-reserved');
+  assert.equal(calls,1);
+  assert.equal((await api.sparkAutoResult(end)).stage,'analysed');
+  await assert.rejects(forged.call('/frammanagerSparkScheduledAi/'+admin.uid+'/windows/'+end));
+  assert.equal((await api.sparkAutoSet(false,null,random)).enabled,false);
+  assert(!('envelope' in (await client.call(configPath)).fields));
   // Paired admin read only; no relay role.
   const base=F+'/v1/projects/'+pid+'/databases/(default)/documents';
   const primaryToken=await admin.auth.getIdToken();
@@ -77,7 +100,7 @@ test('Règles de recette existantes inchangées + fragment technique, bilan vide
  const fragment=fs.readFileSync(__dirname+'/spark-relay.rules-fragment.txt','utf8')
   .replace('return false && request.auth','return true && request.auth').replaceAll('__RELAY_UID__',u.uid)
   .replaceAll('__RELAY_EMAIL__','existing-recipe-relay@example.invalid').replaceAll('__ADMIN_UID__',recip);
- const rules=base.replace('    match /{document=**} { allow read, write: if false; }',()=>fragment+'    match /{document=**} { allow read, write: if false; }');
+ const rules=base.replace('    match /{document=**} { allow read, write: if false; }',()=>fragment+autoFragment+'    match /{document=**} { allow read, write: if false; }');
  const env=await initializeTestEnvironment({projectId:pid,firestore:{rules,host:'127.0.0.1',port:8080}});
  try{
   await env.clearFirestore();

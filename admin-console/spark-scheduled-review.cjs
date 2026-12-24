@@ -30,7 +30,7 @@ function createClient({projectId,apiKey,email,password,relayUid,fetchImpl=global
  }
  return {login,call,doc};
 }
-async function cycle({client,adminUid,now=Date.now}){
+async function cycle({client,adminUid,now=Date.now,autoAi}){
  if(!uidOK(adminUid))throw Error('Destinataire non configuré.');
  await client.login();const call=client.call;
  const path='/frammanagerSparkScheduledReports/'+adminUid;
@@ -59,7 +59,9 @@ async function cycle({client,adminUid,now=Date.now}){
  await call(':commit',{writes:[write(history,{exists:false}),write(path,old?{updateTime:old.updateTime}:{exists:false})]});
  const confirmed=decodeReport(await call(path));
  if(confirmed.end!==end||confirmed.events!==r.events)throw Error('Publication non confirmée.');
- return {status:'published',intervalHours:hours,events:r.events,readComplete:r.complete,accounts:r.scanned,end};
+ let analysis;
+ if(autoAi)try{analysis=(await require('./spark-auto-ai.cjs').analyse({client,adminUid,report:confirmed,now,...autoAi})).status;}catch{analysis='not-confirmed';}
+ return {status:'published',intervalHours:hours,events:r.events,readComplete:r.complete,accounts:r.scanned,end,...(analysis?{analysis}:{} )};
 }
 module.exports={createClient,cycle,decodeReport};
 if(require.main===module)(async()=>{
@@ -74,6 +76,6 @@ if(require.main===module)(async()=>{
     !uidOK(c.adminUid)||(!production&&c.adminUid!=='recette-supervision-technique')||
     (production&&(c.adminUid===c.relayUid||c.adminUid==='recette-supervision-technique')))throw Error('Mauvais projet ou destinataire.');
  const client=createClient(c);
- const r=await cycle({client,adminUid:c.adminUid});
+ const r=await cycle({client,adminUid:c.adminUid,autoAi:e.FRAM_SPARK_AUTO_AI_ENABLED==='yes'?{projectId:c.projectId,privatePem:e.FRAM_SPARK_AI_PRIVATE_KEY}:undefined});
  console.log(JSON.stringify(r)); // strictly aggregate receipt
 })().catch(()=>{console.error('Revue non confirmée.');process.exitCode=1;});
