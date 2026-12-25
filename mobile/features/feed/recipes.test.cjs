@@ -183,3 +183,30 @@ test('un changement de tarif au milieu d’un âge crée une nouvelle période, 
  assert.deepEqual(p.map(x=>[x.age,x.code,x.quantity,x.amount]),[['Pré-démarrage',1,4,30000],['Pré-démarrage',2,4,32000],['Finition',2,2,15050]]);
  assert.equal(p.reduce((n,x)=>n+x.amount,0),reports.journal({...b,reports:records}).reduce((n,x)=>n+x.amount,0));
 });
+
+test('date de référence 25 décembre : application rétroactive au 24, autonome pour chaque bande',()=>{
+ const reports=require('../reports/model.cjs');
+ const mk=date=>({date,sacks:2,heating:null,products:[],feedRate:{price:1000}});
+ const dates=['2026-12-23','2026-12-24','2026-12-25','2026-12-26'];
+ let s=state();
+ for(const org of ['org1','org2','org3'])s=a.updateBand(s,org,'farm','band',b=>({...b,arrivalDate:'2026-12-22',sacks:8,reports:Object.fromEntries(dates.map(d=>[d,mk(d)]))}));
+ s=r.saveTariff(s,'mag',{...input,effectiveDate:'2026-12-25',targets:[select('org1')]});
+ const original=JSON.stringify(s.feedStores),org1=JSON.stringify(lookup(s,'org1'));
+ assert.equal(r.applicationDate(lookup(s,'org2'),'mag',s.feedStores[0].tariffs[0],'2026-12-24','2026-12-25'),'2026-12-24');
+ assert.throws(()=>r.applySavedTariff(s,'mag','test1','2026-02-30',[select('org2')]),/date valide/);
+ s=r.applySavedTariff(s,'mag','test1','2026-12-24',[select('org2')]);
+ assert.equal(JSON.stringify(lookup(s,'org1')),org1);
+ assert.equal(JSON.stringify(s.feedStores),original);
+ assert.deepEqual(reports.journal(lookup(s,'org2')).map(x=>x.amount),[15000,15000,15000,2000]);
+ assert.deepEqual(reports.journal(lookup(s,'org3')).map(x=>x.amount),[2000,2000,2000,2000]);
+ s=r.applySavedTariff(s,'mag','test1','2026-12-24',[select('org1')]);
+ assert.equal(lookup(s,'org1').reports['2026-12-24'].feedRate.price,7500);
+ assert.equal(lookup(s,'org1').reports['2026-12-23'].feedRate.price,1000);
+ assert.equal(r.applicationDate(lookup(s,'org1'),'mag',s.feedStores[0].tariffs[0],null,'2026-12-25'),'2026-12-24');
+ assert.equal(reports.feedPeriods(lookup(s,'org1')).filter(p=>p.code===1).length,1);
+ // Un tarif ultérieur explicite est prioritaire ; l'ancien ne modifie pas les autres dates.
+ s=r.saveTariff(s,'mag',{...input,id:'another',effectiveDate:'2026-12-26',prices:{mais:'200',son:'4500'},targets:[select('org2')]});
+ s=r.applySavedTariff(s,'mag','test1','2026-12-23',[select('org2')]);
+ assert.equal(lookup(s,'org2').reports['2026-12-23'].feedRate.price,7500);
+ assert.equal(lookup(s,'org2').reports['2026-12-26'].feedRate.price,10000);
+});

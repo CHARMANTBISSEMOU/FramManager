@@ -16,7 +16,7 @@ jobs:
     params:
       platform: android
       channel: preview
-      message: "Dépenses : modifier et supprimer une ligne par appui long, avec confirmation"
+      message: "Tarifs : date d’application libre pour chaque bande, y compris antérieure au tarif de référence"
     hooks:
       before_update:
         - run: |

@@ -273,5 +273,21 @@ async function follow(label,target){await tap(label);has(target); await back();}
  has('Modifier la consommation');await input('Quantité consommée (sacs)','1,5');await tap('Enregistrer la correction');
  assert.equal(currentBand().reports[firstDate].sacks,1.5);assert.equal(currentBand().reports[nextDate].sacks,3);
  await act(async()=>root.unmount());
+ // Le tarif daté d’aujourd’hui peut valoriser une consommation de la veille dans une autre bande.
+ const previousState=JSON.parse(raw),previousFarm=previousState.organisations[0].farms[0],previousBand=previousFarm.bands[0];
+ const tariffReference=previousState.feedStores[0].tariffs[1].effectiveDate;
+ const backDate=reportModel.addDays(tariffReference,-1),olderDate=reportModel.addDays(backDate,-1);
+ const allBefore=JSON.stringify(previousBand),tariffsBefore=JSON.stringify(previousState.feedStores);
+ const initial=previousFarm.bands[0];
+ previousFarm.bands.push({...initial,id:'retro-band',name:'Bande rétroactive',arrivalDate:olderDate,archived:false,datedFeedTariffs:[],feedOverrides:[],feedChanges:[],sharedFeed:[],feedCostMode:'computed',sacks:2,reports:{[backDate]:{date:backDate,sacks:2,deaths:null,consumed:null,heating:null,products:[],feedRate:null}},reportDrafts:{},manualExpenses:[],salesRecords:{},saleDrafts:{}});
+ raw=JSON.stringify(previousState);await render();
+ await tap('Entreprise essai');await tap('Ferme essai');await tap('Bande rétroactive');await tap('Dépenses');await tap('Aliment');has('sacs non valorisés');
+ await tap('Associer un tarif');await tap('Associer un tarif existant');await tap('Tarif 2 · Formule essai');
+ has('Date de référence du tarif');has('Date libre, même antérieure au tarif.');
+ await input('Date d’effet pour cette bande',backDate);await tap('Appliquer ce tarif à cette bande');has('16 000 FCFA');
+ const after=JSON.parse(raw),retroBand=after.organisations[0].farms[0].bands.find(x=>x.id==='retro-band');
+ assert.equal(retroBand.datedFeedTariffs[0].from,backDate);assert.equal(retroBand.reports[backDate].feedRate.price,8000);
+ assert.equal(JSON.stringify(after.organisations[0].farms[0].bands[0]),allBefore);assert.equal(JSON.stringify(after.feedStores),tariffsBefore);
+ await act(async()=>root.unmount());
  console.log('Parcours réel JSX simulé: Accueil, Paramètres, Retour de 44dp, persistance, Entreprise, Ferme, Bande, Rapports, Ventes, Dépenses, Résultat, annulation de l’archivage, achat et application du tarif Magasin, Pharmacie (achat, inventaire, prévision et partage PDF simulé).');
 })().catch(e=>{console.error(e);process.exitCode=1;});

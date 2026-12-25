@@ -31,11 +31,17 @@ test('les demandes sont signalées uniquement au PDG et le tarif accepté s’ap
  s=links.decide(s,'request-feed','accepted',at);
  assert.equal(alertSummary(s).count,0);
  assert.equal(data.available(s,scope)[0].title,'Magasin fictif');
- assert.throws(()=>data.attachTariff(s,scope,'request-feed','tariff-1','2026-03-01'),/date/);
- s=data.attachTariff(s,scope,'request-feed','tariff-1','2026-03-02');
+ assert.throws(()=>data.attachTariff(s,scope,'request-feed','tariff-1','2026-02-30'),/date/);
+ // La date d’origine du tarif est le 2 mars, mais cette bande consomme depuis le 1er.
+ s=a.updateBand(s,'target','north','band',b=>({...b,sacks:2,reports:{'2026-03-01':{date:'2026-03-01',sacks:2,heating:null,products:[],feedRate:null}}}));
+ const original=JSON.stringify(s.feedStores);
+ s=data.attachTariff(s,scope,'request-feed','tariff-1','2026-03-01');
  const band=a.orgOf(s,'target').farms[0].bands[0];
  assert.equal(band.datedFeedTariffs[0].code,1);
+ assert.equal(band.datedFeedTariffs[0].from,'2026-03-01');
+ assert.equal(band.reports['2026-03-01'].feedRate.price,12000);
  assert.equal(require('../feed/recipes.cjs').bandTariff(band,'2026-03-03').price,12000);
+ assert.equal(JSON.stringify(s.feedStores),original);
  assert.deepEqual(data.available({...s,session:'stranger'},scope),[]);
 });
 test('liaison Pharmacie : stock source lisible par le bon destinataire sans mélange de stocks',()=>{

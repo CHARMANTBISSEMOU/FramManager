@@ -283,7 +283,7 @@ function feedPeriods(b){
   const age=stored?.stageName??sharedStage?.name??(stage?'Âge '+(rule.stages.indexOf(stage)+1):fallbackStage?'Âge '+(settings.formulas[rule.formulaId].stages.indexOf(fallbackStage)+1):'Âge non défini');
   const formula=stored?.formulaName??rule?.name??(stored?null:settings.formulas[rule?.formulaId]?.name)??'Prix de bande';
   const price=stored?stored.price:row.amount!=null&&row.quantity>0?fallbackStage?.price??null:null;
-  const identity=JSON.stringify([stored?.storeId??link?.storeId,stored?.tariffId,link?.from,stored?.ruleId??(!stored?.tariffId?rule?.id:null),formula,age,stored?.stageId??sharedStage?.id??stage?.from??fallbackStage?.from,price]);
+  const identity=JSON.stringify([stored?.storeId??link?.storeId,stored?.tariffId,stored?.ruleId??(!stored?.tariffId?rule?.id:null),formula,age,stored?.stageId??sharedStage?.id??stage?.from??fallbackStage?.from,price]);
   let p=periods.at(-1);
   if(!p||p.identity!==identity){
    p={identity,formula,age,price,code:stored?.tariffCode??null,storeName:stored?.storeName??null,from:row.date,to:row.date,firstDay:day,lastDay:day,days:1,recordedDays:0,quantity:0,amount:0,missingQuantity:0};periods.push(p);

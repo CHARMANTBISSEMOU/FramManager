@@ -15,7 +15,12 @@ export default function FeedStores({state,route,go,back,commit}){
  const formula=store?.formulas.find(x=>x.id===route.itemId),version=m.at(formula?.versions??[],now());
  const [name,setName]=useState(existingIngredient?.name??formula?.name??''),[unit,setUnit]=useState(existingIngredient?.unit??'kg');
  const [price,setPrice]=useState(version?.direct==null?'':String(version.direct));
- const [when,setWhen]=useState(()=>{if(route.name!=='feed-context-linked')return route.date??now();const first=linked.source(state,route,route.subject)?.tariffs?.find(t=>t.id===route.itemId)?.effectiveDate??now();return route.date&&route.date>first?route.date:first;}),[until,setUntil]=useState(now);
+ const [when,setWhen]=useState(()=>{
+  if(route.name!=='feed-context-linked')return route.date??now();
+  const source=linked.source(state,route,route.subject),tariff=source?.tariffs?.find(t=>t.id===route.itemId);
+  const org=a.orgOf(state,route.orgId),band=org?.farms.find(f=>f.id===route.farmId)?.bands.find(b=>b.id===route.bandId);
+  return r.applicationDate(band,source?.storeId,tariff,route.date,now());
+ }),[until,setUntil]=useState(now);
  const [bags,setBags]=useState(version?.bags==null?'':String(version.bags));
  const [rows,setRows]=useState(()=>version?.rows.map((x,i)=>({...x,line:String(i),quantity:String(x.quantity)}))??[]);
  const [storeName,setStoreName]=useState(''),[formulaName,setFormulaName]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
@@ -55,11 +60,12 @@ export default function FeedStores({state,route,go,back,commit}){
   const source=approved.find(x=>x.id===route.subject),tariff=source?.tariffs?.find(t=>t.id===route.itemId);
   if(!tariff)return <Intro title="Tarif indisponible"/>;
   if(route.name==='feed-context-linked-ingredients')return <><Intro title="Prix des ingrédients" kicker={source.title+' / Tarif '+tariff.code}/><TariffIngredients tariff={tariff}/></>;
-  return <><Intro title={'Tarif '+tariff.code+' · '+tariff.formulaName} kicker={context} caption={source.title+' · Date d’effet : '+tariff.effectiveDate}/>
+  return <><Intro title={'Tarif '+tariff.code+' · '+tariff.formulaName} kicker={context} caption={source.title+' · Date de référence du tarif : '+tariff.effectiveDate}/>
    <TariffAmounts tariff={tariff}/>
    <Action mode="outline" label="Voir les prix des ingrédients" onPress={()=>nav('feed-context-linked-ingredients',source.id,tariff.id)}/>
    <Field label="Date d’effet pour cette bande" value={when} onChangeText={setWhen} maxLength={10}/>
-   <Text style={ui.muted}>Au plus tôt le {tariff.effectiveDate}. Les données du tarif restent inchangées.</Text>
+   <Text style={ui.muted}>Date libre, même antérieure au tarif. Seule cette bande est concernée, à partir de la date choisie jusqu’au tarif suivant.</Text>
+    {route.date&&when>route.date&&<Text style={ui.note}>Le rapport du {route.date} est antérieur à cette date : il ne sera pas valorisé par cette application.</Text>}
    {err}<Action label="Appliquer ce tarif à cette bande" disabled={busy} onPress={()=>save(s=>linked.attachTariff(s,route,source.id,tariff.id,when),()=>go({name:'expense-feed',orgId:route.orgId,farmId:route.farmId,bandId:route.bandId},{replace:true}))}/>
   </>;
  }
@@ -101,7 +107,7 @@ export default function FeedStores({state,route,go,back,commit}){
     <Text style={ui.tileTitle}>{f.orgName} / {f.farmName}</Text>
     {f.bands.map(b=><View key={b.id} style={{gap:5}}>
      <Tile title={b.name} detail={b.archived?'Archivée':'Consulter le coût par âge'} onPress={()=>go({name:'expense-feed',orgId:f.orgId,farmId:f.farmId,bandId:b.id})}/>
-     {(b.datedFeedTariffs??[]).filter(t=>t.storeId===store.id).slice().reverse().map((t,i)=><Tile key={t.id+'/'+t.from+'/'+i} title={'Tarif '+t.code+' · '+t.formulaName} detail={t.from+' · '+t.totals.map(x=>x.name+' : '+cash(x.amount)).join(' ; ')} onPress={()=>nav('feed-price-history',store.id,t.id)}/>)}
+     {(b.datedFeedTariffs??[]).filter(t=>t.storeId===store.id).slice().reverse().map((t,i)=><Tile key={t.id+'/'+t.from+'/'+i} title={'Tarif '+t.code+' · '+t.formulaName} detail={t.from+' · '+t.totals.map(x=>x.name+' : '+cash(x.amount)).join(' ; ')} onPress={()=>b.archived?nav('feed-price-history',store.id,t.id):go({name:'feed-price-history',subject:store.id,itemId:t.id,orgId:f.orgId,farmId:f.farmId,bandId:b.id,associationDate:t.from})}/>)}
      {locals.filter(x=>x.orgId===f.orgId&&x.farmId===f.farmId&&x.bandId===b.id).map(x=>{
       const imported=store.formulas.find(y=>y.origin&&r.targetKey(y.origin)===r.targetKey(x)&&y.origin.ruleId===x.ruleId);
       return <Tile key={x.ruleId} title={x.name+' · prix de bande'} detail={'Jour '+x.day+' · '+x.stages.map(t=>t.name+' : '+cash(t.amount)).join(' ; ')}>

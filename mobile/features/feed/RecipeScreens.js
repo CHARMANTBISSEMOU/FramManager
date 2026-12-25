@@ -42,7 +42,10 @@ export default function RecipeScreens({state,route,store,save,go,back,err,busy})
  const check=(list,key)=>list.includes(key);
  const toggle=(list,key)=>check(list,key)?list.filter(x=>x!==key):[...list,key];
  const recipe=r.sourceRecipe(store,formula);
- const [applyDate,setApplyDate]=useState(()=>{const first=store.tariffs?.find(t=>t.id===route.itemId)?.effectiveDate??localToday();return route.date&&route.date>first?route.date:first;});
+ const [applyDate,setApplyDate]=useState(()=>{
+  const org=access.orgOf(state,route.orgId),band=org?.farms.find(f=>f.id===route.farmId)?.bands.find(b=>b.id===route.bandId);
+  return r.applicationDate(band,store.id,store.tariffs?.find(t=>t.id===route.itemId),route.date??route.associationDate,localToday());
+ });
  function ensureDraft(fn){setLocalError('');try{return fn();}catch(e){setLocalError(e.message);}}
  if(route.name==='feed-recipe-list'||route.name==='feed-price-list'){
   const pricing=route.name==='feed-price-list',records=store.formulas.filter(x=>pricing?(r.sourceRecipe(store,x)||r.pricingStages(x)):!r.pricingStages(x));
@@ -63,11 +66,13 @@ export default function RecipeScreens({state,route,store,save,go,back,err,busy})
    {!!store.tariffs?.length&&<TariffGrid tariffs={store.tariffs} onOpen={id=>nav('feed-price-history',id)}/>}
    {!store.tariffs?.length&&<Text style={ui.muted}>Aucun tarif enregistré.</Text>}
   </>;
-  return <><Intro kicker={store.name} title={'Tarif '+tariff.code+' · '+tariff.formulaName} caption={'Date d’effet : '+tariff.effectiveDate}/>
+  return <><Intro kicker={store.name} title={'Tarif '+tariff.code+' · '+tariff.formulaName} caption={'Date de référence du tarif : '+tariff.effectiveDate}/>
    <TariffAmounts tariff={tariff}/>
    <Action mode="outline" label="Voir les prix des ingrédients" onPress={()=>nav('feed-price-ingredients',tariff.id)}/>
    <Text style={ui.muted}>Ce tarif reste dans l’historique. Un nouveau tarif ne modifie que les bandes que vous choisirez.</Text>
    {route.bandId&&<><Field label="Date d’effet pour cette bande" value={applyDate} onChangeText={setApplyDate} maxLength={10}/>
+    <Text style={ui.muted}>Date libre, même antérieure au tarif. Seule cette bande est concernée, à partir de la date choisie jusqu’au tarif suivant.</Text>
+    {route.date&&applyDate>route.date&&<Text style={ui.note}>Le rapport du {route.date} est antérieur à cette date : il ne sera pas valorisé par cette application.</Text>}
     {err}<Action label="Appliquer ce tarif à cette bande" disabled={busy} onPress={()=>save(s=>r.applySavedTariff(s,store.id,tariff.id,applyDate,[route]),()=>go({name:'expense-feed',orgId:route.orgId,farmId:route.farmId,bandId:route.bandId},{replace:true}))}/></>}
    {!route.bandId&&<Action mode="outline" label="Appliquer ce tarif existant" onPress={()=>nav('feed-price-apply',tariff.id)}/>}
    {!route.bandId&&store.formulas.some(f=>f.id===tariff.formulaId)&&<Action label="Préparer un nouveau tarif" onPress={()=>nav('feed-price-edit',tariff.formulaId)}/>}
@@ -85,6 +90,7 @@ export default function RecipeScreens({state,route,store,save,go,back,err,busy})
      {f.bands.map(b=>{const k=r.targetKey({orgId:o.id,farmId:f.id,bandId:b.id});return <Toggle key={k} title={b.name} value={selected.includes(k)} onChange={()=>setSelected(xs=>toggle(xs,k))}/>;})}
     </View>)}</View>)}
    <Field label="Date d’effet (AAAA-MM-JJ)" value={applyDate} onChangeText={setApplyDate} maxLength={10}/>
+   <Text style={ui.muted}>La date d’application peut être antérieure au {tariff.effectiveDate}. Le tarif enregistré et les autres bandes restent inchangés.</Text>
    {err}<Action label={'Appliquer à '+targets.length+' bande(s)'} disabled={busy||!targets.length} onPress={()=>save(s=>r.applySavedTariff(s,store.id,tariff.id,applyDate,targets),back)}/>
   </>;
  }

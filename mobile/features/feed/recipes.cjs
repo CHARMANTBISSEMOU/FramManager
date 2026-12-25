@@ -194,10 +194,16 @@ function applyTariffToBand(s,b,store,tariff,effectiveDate){
  }
  return {...updated,reports};
 }
+// A tariff's reference date describes the price snapshot, not the band's start date.
+function applicationDate(b,storeId,tariff,requested,fallback){
+ if(requested)return requested;
+ const existing=(b?.datedFeedTariffs??[]).filter(x=>x.storeId===storeId&&x.id===tariff?.id).map(x=>x.from).sort()[0];
+ return existing??tariff?.effectiveDate??fallback;
+}
 function applySavedTariff(s,storeId,tariffId,effectiveDate,targets){
  const store=resolveStore(s,storeId),tariff=store.tariffs?.find(x=>x.id===tariffId);
  need(tariff,'Tarif indisponible.');
- date(effectiveDate);need(effectiveDate>=tariff.effectiveDate,'Date au plus tôt le '+tariff.effectiveDate+'.');
+ date(effectiveDate);
  need(targets.length>0,'Choisissez au moins une bande.');
  let next=s;
  for(const t of targets)next=a.updateBand(next,t.orgId,t.farmId,t.bandId,b=>applyTariffToBand(next,b,store,tariff,effectiveDate));
@@ -236,4 +242,4 @@ function bandTariff(b,when){
  const stage=link.totals.find(x=>x.from<=age&&(x.to===null||x.to>=age));
  return {itemId:null,price:stage?.amount??null,source:'shared-store',tariffId:link.id,tariffCode:link.code,storeId:link.storeId,storeName:link.storeName,formulaId:link.formulaId,formulaName:link.formulaName,stageId:stage?.id??null,stageName:stage?.name??null};
 }
-module.exports={pricingStages,linkedFarmRows,localPriceFormulas,importLocalFormula,priceStageDraft,valuePriceStages,applyTariffToBand,applySavedTariff,initialTariffDraft,sourceRecipe,parseRecipe,saveRecipe,valueRecipe,eligible,saveTariff,targetKey,bandTariff,kg,ageConflicts};
+module.exports={pricingStages,linkedFarmRows,localPriceFormulas,importLocalFormula,priceStageDraft,valuePriceStages,applyTariffToBand,applicationDate,applySavedTariff,initialTariffDraft,sourceRecipe,parseRecipe,saveRecipe,valueRecipe,eligible,saveTariff,targetKey,bandTariff,kg,ageConflicts};

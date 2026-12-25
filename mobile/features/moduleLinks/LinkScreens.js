@@ -53,10 +53,11 @@ function LocalLinkScreens({state,route,go,back,commit}){
   return <><Intro title={linked.title} caption={allowed?'Choisissez le tarif à utiliser dans cette bande. Les consommations à partir de la date d’effet sont recalculées, sauf vos corrections manuelles.':'Tarifs partagés par le magasin, en lecture seule.'}/>
    {linked.tariffs.slice().reverse().map(t=><Tile key={t.id} title={'Tarif '+t.code+' · '+t.formulaName}
     detail={t.effectiveDate+' · '+t.totals.map(x=>x.name+' : '+(x.amount==null?'À compléter':fmt.format(x.amount)+' FCFA / sac')).join(' ; ')}
-    onPress={allowed?()=>{chooseTariff(t.id);setEffectiveDate(t.effectiveDate);setError('');}:undefined}/>)}
+    onPress={allowed?()=>{chooseTariff(t.id);setEffectiveDate(require('../feed/recipes.cjs').applicationDate(band,linked.storeId,t,route.date,t.effectiveDate));setError('');}:undefined}/>)}
    {!linked.tariffs.length&&<Text style={ui.muted}>Aucun tarif publié dans ce magasin.</Text>}
    {allowed&&selectedTariff&&<>
     <Field label="Date d’effet (AAAA-MM-JJ)" value={effectiveDate} onChangeText={setEffectiveDate} maxLength={10}/>
+    <Text style={ui.muted}>Vous pouvez choisir une date antérieure à celle du tarif : elle ne concerne que cette bande.</Text>
     <Action label="Appliquer à cette bande" disabled={busy} onPress={()=>save(s=>shared.attachTariff(s,route,linked.id,selectedTariff,effectiveDate),()=>setNotice('Tarif appliqué à partir de la date choisie, y compris aux rapports concernés.'))}/>
    </>}{err}{note}
   </>;
