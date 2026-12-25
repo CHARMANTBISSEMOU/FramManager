@@ -52,6 +52,9 @@ async function follow(label,target){await tap(label);has(target); await back();}
  await loadApp();
  await render();
  has('Entreprises');
+ const compactHomeHeader=root.root.findAllByType('View').find(v=>flatten(v.props.style).minHeight===48&&v.findAllByType('Text').some(t=>text(t)==='FM'));
+ assert(compactHomeHeader,'En-tête FM compact absent');
+ assert.equal(flatten(compactHomeHeader.props.style).paddingVertical,5);
  assert(choose('Démarrer le guide'));
  await tap('Démarrer le guide');has('Bande de démonstration');await tap('Écouter cette étape');
  await tap('Questions du guide');await input('Votre question','Mon lien de confirmation est introuvable');
@@ -180,6 +183,21 @@ async function follow(label,target){await tap(label);has(target); await back();}
  assert.equal(root.root.findAllByType('Text').filter(x=>text(x)==='Produit liquide').length,1);
  has('500 FCFA');
  assert(!root.root.findAllByType('Text').some(x=>text(x).includes('Rapport d’origine')));
+ // Ventes multi-jours : un seul enregistrement même en déficit, avec allers-retours et relecture.
+ await act(async()=>root.unmount());await render();
+ await tap('Entreprise essai');await tap('Ferme essai');await tap('Bande essai');
+ const opening=currentBand().live;
+ await tap('Ventes');await tap('Enregistrer des ventes');await tap('Date de fin');
+ const salesToday=new Date(),salesEnd=new Date(Date.UTC(salesToday.getFullYear(),salesToday.getMonth(),salesToday.getDate()+1));
+ if(salesEnd.getUTCMonth()!==salesToday.getMonth())await tap('›');
+ const endLabel=new Intl.DateTimeFormat('fr-FR',{dateStyle:'long',timeZone:'UTC'}).format(salesEnd);
+ await tap(endLabel);await tap('Ouvrir les formulaires');
+ await input('Quantité de la ligne 1',String(opening+1));await input('Prix unitaire de la ligne 1','2000');
+ await tap('Jour suivant ›');await input('Quantité de la ligne 1','3');await input('Prix unitaire de la ligne 1','2100');
+ assert.equal(Object.keys(currentBand().salesRecords??{}).length,0);
+ await tap('Tout enregistrer');has('Ventes enregistrées pour 2 jours');has('Écart de stock');
+ assert.equal(currentBand().live,-4);assert.equal(Object.values(currentBand().salesRecords).reduce((n,v)=>n+v.quantity,0),opening+4);assert.equal(Object.keys(currentBand().saleDrafts).length,0);
+ await act(async()=>root.unmount());await render();await tap('Entreprise essai');await tap('Ferme essai');await tap('Bande essai');has('Écart de stock');await tap('Résultat');has('Résultat de la bande');
  await act(async()=>root.unmount());
  console.log('Parcours réel JSX simulé: Accueil, Paramètres, Retour de 44dp, persistance, Entreprise, Ferme, Bande, Rapports, Ventes, Dépenses, Résultat, annulation de l’archivage, achat et application du tarif Magasin, Pharmacie (achat, inventaire, prévision et partage PDF simulé).');
 })().catch(e=>{console.error(e);process.exitCode=1;});

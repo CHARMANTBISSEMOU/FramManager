@@ -34,7 +34,7 @@ function correctInitial(b,v,type){
  const received=whole(v,'Le nombre de poussins'), nextType=String(type??'').trim();
  if(!nextType||nextType.length>70)throw new Error('Indiquez le type de poussins.');
  const live=b.live+(received-b.received);
- if(!Number.isSafeInteger(live)||live<0)throw new Error('Le nombre corrigé est inférieur aux sorties déjà comptabilisées.');
+ if(!Number.isSafeInteger(live))throw new Error('Le nombre corrigé est inférieur aux sorties déjà comptabilisées.');
  return {...b,received,type:nextType,live};
 }
 const adjustments=b=>b.financialAdjustments??[];

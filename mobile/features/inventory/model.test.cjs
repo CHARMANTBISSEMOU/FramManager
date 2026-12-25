@@ -41,15 +41,15 @@ test('prix datés indépendants, un zéro est un vrai prix et non un prix absent
  assert.equal(set(s,ahead,'a3','2024-01-04','0'),s);
  assert.throws(()=>set(s,ahead,'bad','2024-02-30','5000'),/Date invalide/);
 });
-test('les mouvements restent exacts avec des fractions et une sortie rétrodatée ne rend aucun jour négatif',()=>{
+test('les mouvements restent exacts avec des fractions et une sortie rétrodatée conserve le solde négatif',()=>{
  let s=add(enable(fixture()));
  s=move(s,'entry','in','5,125');
  s=move(s,'exit','out','1,13','2024-01-03');
  assert.equal(m.availableMilli(list(s),'item'),3995);
  assert.equal(move(s,'exit','out','1.130','2024-01-03'),s);
  assert.throws(()=>move(s,'exit','out','1.131','2024-01-03'),/déjà été utilisée/);
- assert.throws(()=>move(s,'bad','out','0,125','2024-01-01'),/Stock insuffisant/);
- assert.throws(()=>move(s,'bad2','out','4','2024-01-04'),/Stock insuffisant/);
+ assert.equal(m.availableMilli(list(move(s,'bad','out','0,125','2024-01-01')),'item','2024-01-01'),-125);
+ assert.equal(m.availableMilli(list(move(s,'bad2','out','4','2024-01-04')),'item'),-5);
  assert.throws(()=>move(s,'bad3','in','1','2099-01-04'),/dans le futur/);
 });
 test('une correction est traçable, ne peut pas être répétée et conserve les montants de la bande',()=>{
@@ -161,7 +161,7 @@ test('rectification atomique d’un achat vétérinaire : quantité, prix, date,
  assert.equal(m.vetReference(d,d.items[0],'2024-01-02'),null);
  assert.equal(m.vetReference(d,d.items[0],'2024-01-03').amount,4.5);
 });
-test('rectifier un achat en boîtes préserve le comptage ultérieur et bloque un stock négatif',()=>{
+test('rectifier un achat en boîtes préserve le comptage ultérieur et conserve un stock négatif',()=>{
  let s=enable(fixture(),'vet');
  s=m.createVetProduct(s,oid,ahead,{id:'packed',name:'Boîtes B',purchaseMode:'package',type:'boîte',measure:'g',count:'5',capacity:'1000',unitPrice:'2000',effectiveDate:'2024-01-01',boughtOn:'2024-01-01'});
  s=m.recordMovement(s,oid,ahead,'vet','packed',{id:'out',date:'2024-01-02',direction:'out',quantity:'2500',reason:'Utilisation'});
@@ -169,7 +169,7 @@ test('rectifier un achat en boîtes préserve le comptage ultérieur et bloque u
  const d=list(s,ahead,'vet');
  assert.deepEqual(m.correctionPurchaseForm(d.movements[0],d.items[0]),{quantity:'',measure:'g',count:'5',capacity:'1000',capacityUnit:'g',total:'10000',unitPrice:''});
  const form={id:'fix',date:'2024-01-01',reason:'Quantité corrigée',count:'3',capacity:'1000',capacityUnit:'g',unitPrice:'2100'};
- assert.throws(()=>m.rectifyVetMovement(s,oid,ahead,'packed','packed',{...form,count:'1'}),/Stock insuffisant/);
+ assert.equal(m.availableMilli(list(m.rectifyVetMovement(s,oid,ahead,'packed','packed',{...form,count:'1'}),ahead,'vet'),'packed','2024-01-02'),-1500000);
  const fixed=m.rectifyVetMovement(s,oid,ahead,'packed','packed',form);
  const result=list(fixed,ahead,'vet');
  assert.equal(m.availableMilli(result,'packed','2024-01-02'),500000);

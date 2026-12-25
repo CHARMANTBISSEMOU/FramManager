@@ -125,7 +125,7 @@ export default function Inventory({state,route,go,back,commit}){
   return <><Intro title={current.name} kicker={caption} caption={current.archived?'Article archivé · historique conservé':undefined}/>
    {current.photo&&<Image source={{uri:current.photo}} accessibilityLabel={'Photo de '+current.name} style={{width:'100%',height:180,borderRadius:14}} resizeMode="contain"/>}
    <Tile tint title={n.format(stock.availableMilli(data,current.id)/1000)+' '+current.unit+' en stock'} detail={[current.category,packageLabel(current.packaging),priceLabel(current)].filter(Boolean).join(' · ')}/>
-   {canWrite&&!current.archived&&<><View style={ui.row}><Action compact label="Entrée de stock" onPress={()=>goTo('inventory-move',{subject:'in'})}/><Action compact mode="outline" label="Sortie de stock" onPress={()=>goTo('inventory-move',{subject:'out'})}/></View>
+   {stock.availableMilli(data,current.id)<0&&<Text style={ui.note}>Écart de stock : {n.format(-stock.availableMilli(data,current.id)/1000)} {current.unit} à vérifier. Mouvements conservés.</Text>}{canWrite&&!current.archived&&<><View style={ui.row}><Action compact label="Entrée de stock" onPress={()=>goTo('inventory-move',{subject:'in'})}/><Action compact mode="outline" label="Sortie de stock" onPress={()=>goTo('inventory-move',{subject:'out'})}/></View>
     {kind==='vet'&&<>
      {vet.measures.includes(current.unit)&&<Action mode="outline" label="Enregistrer un achat" onPress={()=>goTo('inventory-purchase')}/>}
      <Action mode="outline" label="Compter le stock" onPress={()=>goTo('inventory-count')}/>

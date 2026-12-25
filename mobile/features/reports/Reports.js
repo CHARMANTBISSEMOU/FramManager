@@ -167,7 +167,7 @@ export default function Reports({state,route,go,back,commit}){
       <Action mode="quiet" label="＋ Ajouter une ligne" onPress={()=>update('products',[...latest.current.products,{id:key(),name:'',quantity:'',unit:'',price:''}])}/>
      </View>
      <Field label="Observations" value={draft.observations} onChangeText={v=>update('observations',v)} placeholder="Ajouter une note" multiline maxLength={500}/>
-     {Err}{!!notice&&<Text accessibilityLiveRegion="polite" style={ui.note}>{notice}</Text>}{hasNext&&<Action label={'Enregistrer et passer au jour '+(age+1)} onPress={()=>save(true)}/>}
+     {b.live<0&&<Text style={ui.note}>Écart de stock : {n.format(-b.live)} sujet(s) à vérifier. Déclarations conservées.</Text>}{Err}{!!notice&&<Text accessibilityLiveRegion="polite" style={ui.note}>{notice}</Text>}{hasNext&&<Action label={'Enregistrer et passer au jour '+(age+1)} onPress={()=>save(true)}/>}
      <Action mode={hasNext?'outline':'primary'} label="Enregistrer" onPress={()=>save(false)}/>{!!notice&&<Action label="Fermer la saisie" mode="quiet" onPress={back}/> }
     </>}
    </>;

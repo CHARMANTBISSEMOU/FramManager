@@ -1,5 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {View} from 'react-native';
+import {Alert,View} from 'react-native';
 import {Text,TextInput} from '../layout/AppText';
 import {Action,Intro,ui} from '../access/chrome';
 import CloudBackupPanel from './CloudBackupPanel';
@@ -39,7 +39,9 @@ export default function CloudAccount({state,commit}){
  }
  if(!services)return <Intro title="Compte Firebase indisponible" caption="L’espace local continue de fonctionner sans Internet."/>;
  const {auth,backup,sync}=services,reset=mode==='reset',signup=mode==='signup';
+ const recoveryPending=!user&&!challenge&&['pending','offline','storage-error'].includes(recovery);
  const submit=()=>run(async()=>{
+  if(recoveryPending)return;
   if(reset){setNotice(await auth.requestPasswordReset(email));return;}
   const account=await (signup?auth.signUp(email,pass):auth.signIn(email,pass));
   setPass('');setUser(account);
@@ -56,7 +58,8 @@ export default function CloudAccount({state,commit}){
    caption="Le compte Firebase protège la sauvegarde. Il ne remplace pas votre espace local."/>
   {!user&&!challenge&&recovery==='pending'&&<Text style={ui.muted}>Récupération sécurisée de votre connexion en cours…</Text>}
   {!user&&!challenge&&recovery==='offline'&&<><Text style={ui.muted}>Connexion sauvegardée. Internet est nécessaire pour la vérifier ; vos données locales restent accessibles.</Text><Action mode="outline" disabled={busy} label="Réessayer la connexion sauvegardée" onPress={()=>run(()=>auth.restoreSession())}/></>}
-  {recovery==='storage-error'&&<><Text style={ui.error}>Le stockage sécurisé est indisponible. La conservation de la connexion après fermeture n'est pas confirmée.</Text>{!user&&<Action mode="outline" disabled={busy} label="Effacer la connexion sauvegardée" onPress={()=>run(()=>auth.signOut())}/>}</>}
+  {recovery==='storage-error'&&<><Text style={ui.error}>Le stockage sécurisé est indisponible. La conservation de la connexion après fermeture n'est pas confirmée.</Text>{!user&&<Action mode="outline" disabled={busy} label="Réessayer la connexion sauvegardée" onPress={()=>run(()=>auth.restoreSession())}/>} </>}
+  {recoveryPending&&recovery!=='pending'&&<Action mode="outline" disabled={busy} label="Changer de compte" onPress={()=>Alert.alert('Changer le compte Firebase ?','Cela ferme uniquement cette connexion. Vos données locales restent sur le téléphone.',[{text:'Annuler',style:'cancel'},{text:'Changer de compte',onPress:()=>run(()=>auth.signOut())}])}/>}
   {user?<><CloudBackupPanel key={user.uid} auth={auth} backup={backup} sync={sync} state={state} commit={commit} onSignOut={out}/>
    {!user.emailVerified&&<>
     <Text style={ui.muted}>Cherchez le lien dans votre boîte de réception et dans les indésirables. Si vous avez déjà cliqué sur le lien, vérifiez votre adresse sans envoyer un autre message.</Text>
@@ -74,7 +77,7 @@ export default function CloudAccount({state,commit}){
    </View>
    <Action disabled={busy||factor===null||otp.length!==6} label="Vérifier et me connecter" onPress={complete}/>
    <Action mode="outline" label="Annuler la connexion" onPress={()=>show('login')}/>
-  </>:<>
+  </>:recoveryPending?null:<>
    <View style={ui.field}><Text style={ui.fieldLabel}>Adresse e-mail</Text>
     <TextInput accessibilityLabel="Adresse e-mail" autoCapitalize="none" autoCorrect={false} autoComplete="email" keyboardType="email-address" value={email} onChangeText={setEmail} editable={!busy} maxLength={254} style={ui.input}/>
    </View>

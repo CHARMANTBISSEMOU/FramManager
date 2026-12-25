@@ -32,7 +32,6 @@ function bilanBande({ sujetsRecus, vendus = 0, consommes = 0, morts = 0,
   }
   if (!sujetsRecus) throw new RangeError('Le nombre de sujets reçus doit être supérieur à zéro.');
   const stock = sujetsRecus - sum([vendus, consommes, morts]);
-  if (stock < 0) throw new RangeError('Les sorties dépassent le nombre de sujets reçus.');
   const recettes = sum(ventes.map((v) => amount(v, 'Recette')));
   const chargesConfirmees = sum(charges.filter((v) => v !== null).map((v) => amount(v, 'Charge')));
   const chargesSansPrix = charges.filter((v) => v === null).length;
@@ -57,7 +56,7 @@ function bilanBande({ sujetsRecus, vendus = 0, consommes = 0, morts = 0,
     });
   })() : [];
   return { sujetsRecus, vendus, consommes, morts, stock, recettes, chargesConfirmees, chargesSansPrix,
-    resultat, provisoire: !archivee || chargesSansPrix > 0, ecartAttribution, participants: repartition };
+    resultat, provisoire: !archivee || chargesSansPrix > 0 || stock < 0, ecartAttribution, participants: repartition };
 }
 
 module.exports = { bilanBande };

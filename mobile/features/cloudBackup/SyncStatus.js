@@ -28,7 +28,8 @@ export default function SyncStatus({state,user}){
   return ()=>{active=false;generation++;clearInterval(timer);sub?.remove();unsubscribe?.();};
  },[uid,user?.emailVerified,mutation,revision,state.session,sessionVersion,state.cloudResetPending]);
  const currentProof=proof?.matched&&proof.sessionVersion!==sessionVersion?null:proof;
- const sync=syncStatus(state,user,!!services,Date.now(),currentProof);
+ const recovery=services?.auth.sessionRecoveryState?.();
+ const sync=!uid&&['pending','offline','storage-error'].includes(recovery)?{synced:false,message:'Connexion conservée ou en cours de vérification. Les données locales restent intactes.'}:syncStatus(state,user,!!services,Date.now(),currentProof);
  return <View style={ui.box} accessibilityLiveRegion="polite">
   <Text style={[ui.tileTitle,{color:sync.synced?'#17643C':'#9C2424'}]}>{sync.synced?'✓ Synchronisées':proof?.pending?'Vérification en cours…':'× Non synchronisées'}</Text>
   <Text style={ui.muted}>{sync.message}</Text>

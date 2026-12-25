@@ -185,7 +185,7 @@ function checkTimeline(data,row){
  let total=0;
  for(const entry of sort){
   total+=entry.deltaMilli;
-  check(Number.isSafeInteger(total)&&total>=0,'Stock insuffisant à la date '+entry.date+'. Aucune sortie enregistrée.');
+  check(Number.isSafeInteger(total),'Le solde déclaré dépasse la limite prise en charge.');
  }
 }
 function recordMovement(state,orgId,farmId,kind,itemId,input){
@@ -377,7 +377,7 @@ function rectifyVetMovement(state,orgId,farmId,itemId,movementId,input){
   for(const m of [...timeline(data,itemId),...added])daily.set(m.date,(daily.get(m.date)??0)+m.deltaMilli);
   let total=0;
   for(const [d,delta] of [...daily].sort(([a],[b])=>a.localeCompare(b))){
-   total+=delta;check(Number.isSafeInteger(total)&&total>=0,'Stock insuffisant à la date '+d+'. Aucune rectification enregistrée.');
+   total+=delta;check(Number.isSafeInteger(total),'Le solde déclaré dépasse la limite prise en charge.');
   }
   return {...data,movements:[...data.movements,...added]};
  });
@@ -446,7 +446,7 @@ function reconcileReports(data,bandId,entries,author,kind){
   for(const move of [...data.movements,...accepted,row])if(move.itemId===row.itemId)daily.set(move.date,(daily.get(move.date)??0)+move.deltaMilli);
   let total=0;
   if([...daily].sort(([x],[y])=>x.localeCompare(y)).every(([,delta])=>{
-   total+=delta;return Number.isSafeInteger(total)&&total>=0;
+   total+=delta;return Number.isSafeInteger(total);
   }))accepted.push(row);
  }
  return accepted.length?{...data,movements:[...data.movements,...accepted]}:data;

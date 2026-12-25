@@ -54,6 +54,7 @@ function buildDocument(band,kind,personId,{orgName,farmName,issuedDate,exportedB
  const dates=[...Object.keys(band.reports??{}),...Object.keys(band.salesRecords??{}),...(band.manualExpenses??[]).map(x=>x.date)].sort();
  const asOf=band.archivedAt?.slice(0,10)??(dates.at(-1)&&dates.at(-1)>band.arrivalDate?dates.at(-1):band.arrivalDate);
  const areas=[];const notice=[];let ledger=[];
+ if(r.stock<0)notice.push('Écart de stock : '+f(-r.stock)+' sujet(s) à vérifier. Les déclarations sont conservées ; bilan provisoire.');
  if(r.chargesSansPrix)notice.push(r.chargesSansPrix+' charge'+(r.chargesSansPrix===1?' reste':'s restent')+' à valoriser.');
  const title=kind==='band'?'Bilan de la bande':kind==='part'?'Bilan du participant':'Récapitulatif des participants';
  if(kind==='band'){

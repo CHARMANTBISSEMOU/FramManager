@@ -26,8 +26,8 @@ export function Toggle({title,detail,value,onChange}) {
  return <View style={ui.tile}><View style={{flex:1,gap:4}}><Text style={ui.tileTitle}>{title}</Text><Text style={ui.muted}>{detail}</Text></View><Switch accessibilityLabel={title} value={value} onValueChange={onChange} trackColor={{true:'#8CB5C9',false:'#CFDCE5'}} thumbColor={value?colors.navy:'#FFF'}/></View>;
 }
 export const ui=StyleSheet.create({
- screen:{flex:1,backgroundColor:colors.base}, body:{paddingHorizontal:22,paddingTop:18,paddingBottom:36,gap:10}, homeBody:{paddingTop:34},
- top:{minHeight:90,backgroundColor:colors.white,borderBottomColor:colors.line,borderBottomWidth:StyleSheet.hairline,justifyContent:'flex-end',paddingHorizontal:22,paddingBottom:18}, topHome:{paddingBottom:19},
+ screen:{flex:1,backgroundColor:colors.base}, body:{paddingHorizontal:22,paddingTop:18,paddingBottom:36,gap:10}, homeBody:{paddingTop:12},
+ top:{minHeight:48,backgroundColor:colors.white,borderBottomColor:colors.line,borderBottomWidth:StyleSheet.hairline,justifyContent:'center',paddingHorizontal:22,paddingVertical:5}, topHome:{paddingVertical:5},
  pageTop:{minHeight:52,backgroundColor:colors.white,borderBottomColor:colors.line,borderBottomWidth:StyleSheet.hairline,justifyContent:'center',paddingHorizontal:16,paddingVertical:4},
  topRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
  logo:{width:36,height:36,borderRadius:8,backgroundColor:colors.navy,alignItems:'center',justifyContent:'center'}, logoText:{color:'#FFF',fontSize:13,fontWeight:'900'},

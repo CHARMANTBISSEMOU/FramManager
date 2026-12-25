@@ -63,7 +63,7 @@ test('stock insuffisant non bloquant et correction à la baisse ; pas de coût f
  assert.equal(stock(s),10000);
  s=save(s,d2,'11','large');
  assert.equal(r.records(band(s))[d2].sacks,11);
- assert.equal(stock(s),10000);
+ assert.equal(stock(s),-1000);
  s=save(s,d2,'2','valid');
  s=save(s,d2,'0','clear');
  assert.equal(stock(s),10000);

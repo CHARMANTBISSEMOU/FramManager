@@ -35,7 +35,7 @@ function createFirebaseAuth({projectId,apiKey,fetchImpl=globalThis.fetch,emulato
   if(!sessionStore)return;
   try{
    await enqueueStore(async()=>{if(e===epoch&&session===value)await sessionStore.write(JSON.stringify({version:1,projectId,uid:value.uid,refreshToken:value.refreshToken}));});
-   if(e===epoch)restoreState='saved';
+   if(e===epoch&&restoreState!=='saved'){restoreState='saved';emit();}
   }catch{
    // Failure must not expose the token or pretend it will survive a restart.
    if(e===epoch){restoreState='storage-error';emit();}
@@ -48,6 +48,14 @@ function createFirebaseAuth({projectId,apiKey,fetchImpl=globalThis.fetch,emulato
   });
  }
  const sessionRecoveryState=()=>restoreState;
+ async function maintainSession(){
+  if(session){
+   await getIdToken();
+   if(session&&restoreState==='storage-error')await saveSession(session,epoch);
+   return getCurrentUser();
+  }
+  return restoreSession();
+ }
  async function restoreSession(){
   if(restoreDone||session||!sessionStore)return getCurrentUser();
   if(restoring)return restoring;
@@ -287,6 +295,6 @@ function createFirebaseAuth({projectId,apiKey,fetchImpl=globalThis.fetch,emulato
   session={...session,email:account.email??session.email,emailVerified:true};
   emit();return true;
  }
- return {signIn,signUp,mfaChallenge,finalizeMfa,cancelMfa,requestPasswordReset,getCurrentUser,getSessionVersion:()=>epoch,getIdToken,sendVerification,verificationState,recheckVerification,signOut,subscribe,restoreSession,sessionRecoveryState};
+ return {signIn,signUp,mfaChallenge,finalizeMfa,cancelMfa,requestPasswordReset,getCurrentUser,getSessionVersion:()=>epoch,getIdToken,sendVerification,verificationState,recheckVerification,signOut,subscribe,restoreSession,sessionRecoveryState,maintainSession};
 }
 module.exports={createFirebaseAuth,RESET,INVALID,VERIFY_SENT,VERIFY_WAIT,VERIFY_THROTTLED,VERIFY_COOLDOWN_MS,VERIFY_THROTTLE_MS};

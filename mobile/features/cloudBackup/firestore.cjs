@@ -18,7 +18,8 @@ function createFirestoreBackup({projectId,auth,fetchImpl=globalThis.fetch,now=()
  async function who(expectedUid){
   const user=auth.getCurrentUser();
   if(!user||typeof user.uid!=='string'||!/^[-_a-zA-Z0-9]{1,128}$/.test(user.uid)||user.emailVerified!==true||(expectedUid!=null&&user.uid!==expectedUid))throw failure('auth');
-  const generation=auth.getSessionVersion?.(), token=await auth.getIdToken();
+  const generation=auth.getSessionVersion?.();
+  let token;try{token=await auth.getIdToken();}catch{throw failure('offline');}
   if(!token||auth.getCurrentUser()?.uid!==user.uid||auth.getSessionVersion?.()!==generation)throw failure('auth');
   return {uid:user.uid,generation,token,path:'/backupVaults/'+encodeURIComponent(user.uid)};
  }

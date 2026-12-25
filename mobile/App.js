@@ -108,7 +108,7 @@ function Parcours({updateReady}) {
     </View>:<View style={ui.topRow}><Pressable accessibilityRole="button" accessibilityLabel="Retour" hitSlop={8} onPress={()=>salesForm&&salesRef.current?salesRef.current.requestBack():back()} style={({pressed})=>({width:44,height:44,borderRadius:22,backgroundColor:pressed?colors.soft:colors.base,alignItems:"center",justifyContent:"center"})}><Text style={{fontSize:30,lineHeight:32,color:colors.navy}}>‹</Text></Pressable>{settingsLabel&&
      <Pressable accessibilityRole="button" accessibilityLabel={settingsLabel} onPress={()=>go(companySettingsAvailable?{name:'company-settings',orgId:route.orgId}:{name:'farm-settings-menu',orgId:route.orgId,farmId:route.farmId})} style={({pressed})=>({width:44,height:44,borderRadius:22,backgroundColor:pressed?colors.base:colors.soft,alignItems:'center',justifyContent:'center'})}>
       <Text accessibilityElementsHidden importantForAccessibility="no" style={{fontSize:24,lineHeight:28,color:colors.navy}}>⚙</Text>
-     </Pressable>}{salesForm&&<Action compact label="Enregistrer" onPress={()=>salesRef.current?.save()}/>} {route.name==='result-preview'&&<><Text accessibilityRole="header" style={ui.tileTitle}>Aperçu PDF</Text><View style={{width:62}}/></>}</View>}
+     </Pressable>}{salesForm&&<Action compact label={route.period?.count>1?"Tout enregistrer":"Enregistrer"} onPress={()=>salesRef.current?.save()}/>} {route.name==='result-preview'&&<><Text accessibilityRole="header" style={ui.tileTitle}>Aperçu PDF</Text><View style={{width:62}}/></>}</View>}
   </View>
   {updateReady&&<UpdateBanner routeName={route.name} waitForSave={waitForSave}/>}
   {storageMessage&&<Text accessibilityRole="alert" style={ui.note}>{storageMessage}</Text>}

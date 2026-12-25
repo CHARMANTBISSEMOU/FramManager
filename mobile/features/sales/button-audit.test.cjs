@@ -3,9 +3,11 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const s=require('./model.cjs');
 const row=(id,quantity,unitPrice=10,discount=0)=>({id,quantity,unitPrice,discount});
 const b={arrivalDate:'2026-03-01',live:3,saleDrafts:{}};
-test('période : un stock insuffisant reste identifiable et ne consomme pas les brouillons',()=>{
+test('période : toutes les ventes sont déclarées et le solde négatif préservé',()=>{
  const date='2026-03-01',next='2026-03-02',starting=s.saveDraft(s.saveDraft(b,date,[row('d1',1)]),next,[row('d2',3)]);
- assert.throws(()=>s.saveSalePeriod(starting,{start:date,end:next},s.allDrafts(starting),()=>Math.random().toString()),e=>e.code==='SALE_STOCK'&&e.message.startsWith(next+' : Stock insuffisant'));
+ const saved=s.saveSalePeriod(starting,{start:date,end:next},s.allDrafts(starting),()=>Math.random().toString());
+ assert.equal(saved.live,-1);assert.equal(saved.salesRecords[next].quantity,3);assert.equal(saved.saleDelta,40);assert.equal(Object.keys(saved.saleDrafts).length,0);
+ const corrected=s.saveSale(saved,next,[row('d2',1)],'correct');assert.equal(corrected.live,1);assert.equal(corrected.salesRecords[date].quantity,1);
  assert.equal(starting.live,3);assert.equal(Object.keys(s.allSales(starting)).length,0);assert.equal(Object.keys(s.allDrafts(starting)).length,2);
 });
 test('50 lignes : total, remise et quantités cohérents',()=>{

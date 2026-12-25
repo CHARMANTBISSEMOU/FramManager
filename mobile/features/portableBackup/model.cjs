@@ -28,7 +28,7 @@ const numOrNull=x=>x==null||number(x);
 const dateMap=(m,fn)=>m===undefined||(plain(m)&&Object.entries(m).every(([d,v])=>validDate(d)&&fn(v,d)));
 const shapedList=(a,fn)=>a===undefined||(Array.isArray(a)&&a.every(fn));
 const bandValid=b=>named(b)&&validDate(b.arrivalDate)&&typeof b.type==='string'&&Number.isSafeInteger(b.received)&&b.received>0&&typeof b.archived==='boolean'&&
- ['day','live','deaths','sacks','consumed','costs','sales'].every(k=>number(b[k])&&b[k]>=0)&&b.live<=b.received&&
+ ['day','deaths','sacks','consumed','costs','sales'].every(k=>number(b[k])&&b[k]>=0)&&Number.isSafeInteger(b.live)&&b.live<=b.received&&
  optionalLists(b,['participants','feedChanges','sharedFeed','manualExpenses','financialAdjustments','feedOverrides','localOutbox'])&&
  shapedList(b.participants,x=>plain(x)&&safeId(x.id)&&typeof x.name==='string'&&number(x.subjects)&&x.subjects>=0&&numOrNull(x.capital)&&numOrNull(x.withdrawn))&&
  shapedList(b.feedChanges,x=>plain(x)&&number(x.day)&&shapedList(x.stages,y=>plain(y)&&number(y.from)))&&

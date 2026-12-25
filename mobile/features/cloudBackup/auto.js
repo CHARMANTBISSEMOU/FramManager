@@ -10,10 +10,10 @@ export default function useCloudBackupAuto(state,commit,ready){
  useEffect(()=>{
   if(!cloudServices)return;
   const unsubscribe=cloudServices.auth.subscribe(()=>signal(n=>n+1));
-  const restore=()=>{void cloudServices.auth.restoreSession().catch(()=>{});};
+  const restore=()=>{void cloudServices.auth.maintainSession().catch(()=>{});};
   restore();
   const focus=AppState?.addEventListener?.('change',v=>{if(v==='active'){restore();signal(n=>n+1);cloudServices.diagnosticDelivery?.flush();void cloudServices.activityReporting?.ping(ref.current.state);}});
-  const restoreTimer=setInterval(()=>{if(AppState?.currentState==='active'&&cloudServices.auth.sessionRecoveryState()==='offline')restore();},60000);
+  const restoreTimer=setInterval(()=>{if(AppState?.currentState==='active')restore();},60000);
   const diagnosticTimer=cloudServices.diagnosticDelivery?setInterval(()=>{if(AppState.currentState==='active')cloudServices.diagnosticDelivery.flush();},60000):null;
   return ()=>{unsubscribe();focus?.remove();clearInterval(restoreTimer);if(diagnosticTimer!==null)clearInterval(diagnosticTimer);};
  },[]);
@@ -30,7 +30,7 @@ export default function useCloudBackupAuto(state,commit,ready){
   let active=true, retry;
   const run=async()=>{
    try{await cloudServices.sync.flush({getState:()=>ref.current.state,commit:f=>ref.current.commit(f),expectedUid:uid,automatic:true});}
-   catch(e){if(active&&e.code==='offline'&&!retry)retry=setTimeout(run,60000);}
+   catch(e){if(active&&e.code==='offline'&&!retry)retry=setTimeout(()=>{retry=null;void run();},60000);}
   };
   const timer=setTimeout(run,1800);
   return ()=>{active=false;clearTimeout(timer);clearTimeout(retry);};

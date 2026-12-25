@@ -83,7 +83,7 @@ function saveReport(b,d,draft,mutationId,feedItems,state){
  if(!records(b)[d]&&[deaths,consumed,sacks,heating].every(x=>x===null)&&!ration&&!observations&&!products.length)throw new Error('Saisissez au moins une donnée. Un champ vide ne compte pas comme zéro.');
  const previous=records(b)[d], rev=(previous?.rev??0)+1;
  const stockChange=(deaths??0)+(consumed??0)-(previous?.deaths??0)-(previous?.consumed??0);
- if(b.live-stockChange<0)throw new Error('Les sorties dépassent l’effectif en vie.');
+ if(!Number.isSafeInteger(b.live-stockChange))throw new Error('Le solde déclaré dépasse la limite prise en charge.');
  const feedRate=previous&&(previous.sacks>0||previous.sacks===sacks)&&Object.hasOwn(previous,'feedRate')?previous.feedRate:
   feedItems===undefined?undefined:(settings.bandReference(state??{},b,bandDay(b,d),d,feedItems)??{
    itemId:null,price:settings.costAt(settings.history(b),bandDay(b,d),1)

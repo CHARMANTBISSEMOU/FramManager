@@ -339,3 +339,21 @@ test('rotation confirmée avant lookup interrompu : la reprise utilise bien le n
  assert.equal((await auth.restoreSession()).uid,'u');
  assert.equal(JSON.parse(store.snapshot()).refreshToken,'rotation-2');
 });
+test('maintenance en arrière-plan : renouvellement automatique et reprise après coupure sans effacer les jetons',async()=>{
+ const store=memorySecureStore();let now=0,offline=false;
+ const backend=sessionBackend(),auth=createFirebaseAuth({...cfg((url,opt)=>offline?Promise.reject(Error('offline')):backend.handler(url,opt),()=>now),sessionStore:store});
+ await auth.signIn('qa@example.invalid','password');
+ now=3600001;offline=true;
+ await assert.rejects(auth.maintainSession(),/Impossible/);
+ assert.equal(auth.getCurrentUser().uid,'u');assert.equal(JSON.parse(store.snapshot()).refreshToken,'first');
+ offline=false;assert.equal((await auth.maintainSession()).uid,'u');assert.equal(JSON.parse(store.snapshot()).refreshToken,'rotated-1');
+ const restored=createFirebaseAuth({...cfg(backend.handler,()=>now),sessionStore:store});
+ assert.equal((await restored.maintainSession()).uid,'u');assert.equal(JSON.parse(store.snapshot()).refreshToken,'rotated-2');
+});
+test('maintenance retente une erreur de stockage sécurisé sans recommencer l’authentification',async()=>{
+ const backend=sessionBackend(),store=memorySecureStore(),write=store.write;let rejectWrite=true;
+ store.write=async v=>{if(rejectWrite)throw Error('storage');await write(v);};
+ const auth=createFirebaseAuth({...cfg(backend.handler),sessionStore:store});
+ await auth.signIn('qa@example.invalid','password');assert.equal(auth.sessionRecoveryState(),'storage-error');
+ rejectWrite=false;await auth.maintainSession();assert.equal(auth.sessionRecoveryState(),'saved');assert.equal(JSON.parse(store.snapshot()).uid,'u');
+});

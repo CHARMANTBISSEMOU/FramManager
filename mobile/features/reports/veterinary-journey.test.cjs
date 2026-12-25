@@ -37,7 +37,7 @@ test('5 boîtes de 1 kg → stock g → trois rapports et coût historique → p
 test('sans stock le rapport reste valorisable ; article archivé restitue seulement les quantités déjà sorties',()=>{
  let s=i.createVetProduct(fixture(),o,f,{purchaseMode:'bulk',id:'article',name:'Produit Exemple',measure:'ml',unitPrice:'10',effectiveDate:day});
  s=useReport(createBand(s,'zero'),'zero',2);
- assert.equal(i.availableMilli(data(s),'article'),0);assert.equal(r.totalCharges(farm(s).bands[0]),20);
+ assert.equal(i.availableMilli(data(s),'article'),-2000);assert.equal(r.totalCharges(farm(s).bands[0]),20);
  s=i.vetCount(s,o,f,'article',{id:'count',date:day,quantity:'25',reason:'Comptage réel'});
  s=useReport(createBand(s,'active'),'active',25);
  assert.equal(i.availableMilli(data(s),'article'),0);

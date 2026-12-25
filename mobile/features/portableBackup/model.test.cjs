@@ -78,3 +78,9 @@ test('transfert complet: tarif par âge, rapport chauffage et vétérinaire, ven
  a.equal(b.reports['2026-10-10'].heating,2000);a.equal(b.reports['2026-10-10'].products[0].price,2.5);
  a.equal(b.salesRecords['2026-10-11'].net,15000);a.equal(b.participants.length,1);
 });
+
+test('déclarations excédentaires survivent à export et restauration',()=>{
+ const state=access.updateBand(fixture(),'org1','farm1','band1',b=>sales.saveSale(b,'2026-01-03',[{id:'oversold',quantity:100,unitPrice:20}],'extra'));
+ const copy=m.exportFile(state,date),restored=m.restore(access.initialState(),copy.content);
+ const b=restored.organisations[0].farms[0].bands[0];a.equal(b.live,-7);a.equal(b.salesRecords['2026-01-03'].quantity,100);a.equal(require('../sales/result.cjs').getResult(b).stock,-7);
+});

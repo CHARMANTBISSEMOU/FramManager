@@ -60,10 +60,7 @@ function saveSale(b,date,lines,mutationId){
  if((b.localOutbox??[]).some(x=>x.id===mutationId))return b;
  const summary=compute(lines),prior=allSales(b)[date];
  const stock=b.live+(prior?.quantity??0);
- if(summary.quantity>stock){
-  const error=new Error('Stock insuffisant : '+stock+' sujet(s) disponible(s). Le brouillon est conservé.');
-  error.code='SALE_STOCK';throw error;
- }
+ if(!Number.isSafeInteger(stock-summary.quantity))throw new Error('Le solde déclaré dépasse la limite prise en charge.');
  const sale={date,...summary,revision:(prior?.revision??0)+1,serverRevision:prior?.serverRevision??null};
  const salesRecords={...allSales(b),[date]:sale};
  const saleDelta=Object.values(salesRecords).reduce((x,y)=>safe(x+y.net),0);

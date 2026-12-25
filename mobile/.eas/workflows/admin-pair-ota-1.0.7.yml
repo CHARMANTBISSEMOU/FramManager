@@ -16,7 +16,7 @@ jobs:
     params:
       platform: android
       channel: preview
-      message: "Administration Spark : revue IA automatique facultative et connexion persistante"
+      message: "Ventes groupées sans blocage de stock, écarts signalés, synchronisation persistante et accueil compact"
     hooks:
       before_update:
         - run: |

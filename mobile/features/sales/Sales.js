@@ -91,13 +91,12 @@ const Sales=forwardRef(function Sales({state,route,go,back,commit},ref){
    try{
     if(!isDate(date)){setError('Saisissez une date valide au format AAAA-MM-JJ.');return;}
     if(changeFlag.current)await persist(x=>sales.saveDraft(x,date,latest.current));
-    let saved=0,empty=0;
-    await persist(x=>{const p=route.period??{start:date,end:date,count:1},drafts=sales.allDrafts(x);const entered=Object.keys(drafts).filter(d=>d>=p.start&&d<=p.end&&sales.saleEntered(drafts[d]));saved=entered.length;empty=p.count-Object.keys(sales.allSales(x)).filter(d=>d>=p.start&&d<=p.end&&!entered.includes(d)).length-saved;return sales.saveSalePeriod(x,p,drafts,id);});
+    let saved=0,empty=0,remaining=0;
+    await persist(x=>{const p=route.period??{start:date,end:date,count:1},drafts=sales.allDrafts(x);const entered=Object.keys(drafts).filter(d=>d>=p.start&&d<=p.end&&sales.saleEntered(drafts[d]));saved=entered.length;empty=p.count-Object.keys(sales.allSales(x)).filter(d=>d>=p.start&&d<=p.end&&!entered.includes(d)).length-saved;const updated=sales.saveSalePeriod(x,p,drafts,id);remaining=updated.live;return updated;});
     if(!saved){setMessage('Aucune nouvelle vente à enregistrer.');return;}
     changeFlag.current=false;
-    if(route.period){setMessage((saved===1?'Ventes enregistrées pour 1 jour.':'Ventes enregistrées pour '+saved+' jours.')+(empty>0?' '+empty+' jour'+(empty===1?' vide ignoré.':'s vides ignorés.') : ''));}else{nav('sales-saved',{saleDate:date},{replace:true});}
-   }catch(e){
-    if(e.code==='SALE_STOCK')nav('sales-stock',{saleDate:date,stockReason:e.message});
+    if(route.period){setMessage((saved===1?'Ventes enregistrées pour 1 jour.':'Ventes enregistrées pour '+saved+' jours.')+(empty>0?' '+empty+' jour'+(empty===1?' vide ignoré.':'s vides ignorés.') : '')+(remaining<0?' Écart de stock : '+fmt(-remaining)+' sujet(s) à vérifier. Vos déclarations sont conservées.':''));}else{nav('sales-saved',{saleDate:date},{replace:true});}
+   }catch(e){setError(e.message);
    }finally{saving.current=false;}
  };
  useImperativeHandle(ref,()=>({save,requestBack:rawBack}));
@@ -117,6 +116,7 @@ const Sales=forwardRef(function Sales({state,route,go,back,commit},ref){
   const draftDates=Object.keys(sales.allDrafts(b)).sort().reverse();
   return <><Intro kicker={K} title="Ventes de la bande" caption="Ajoutez des lignes sans quitter la saisie."/>
    {card('Ventes à ce jour',fmt(sold)+' poulets vendus · hors brouillons',cash(net))}
+   {b.live<0&&<Text style={ui.note}>Écart de stock : {fmt(-b.live)} sujet(s) à vérifier. Les ventes déclarées sont conservées.</Text>}
    {canEdit&&<Action label="Enregistrer des ventes" onPress={()=>nav('sales-period')}/>}
    {canEdit&&draftDates.map(d=><Tile key={d} title={'Reprendre le brouillon du '+dateText(d)} onPress={()=>nav('sales-edit',{saleDate:d})}/>)}
    <Section>Dernières écritures</Section>{salesRows.length?salesRows.slice(0,4).map(saleRow):<Text style={ui.muted}>Aucune vente détaillée enregistrée sur ce téléphone.</Text>}
@@ -136,7 +136,7 @@ const Sales=forwardRef(function Sales({state,route,go,back,commit},ref){
   const p=route.period,prev=addDays(date,-1),next=addDays(date,1);
   const editable=route.name==='sales-edit'&&canEdit;
   const show=d=>nav('sales-edit',{saleDate:d,period:p},{replace:true});
-  return <><Intro kicker={K} title={editable?'Enregistrer des ventes':'Consulter les ventes'} caption={editable?'Enregistrer reste accessible dans l’en-tête.':undefined}/>
+  return <><Intro kicker={K} title={editable?'Enregistrer des ventes':'Consulter les ventes'} caption={editable?'Saisissez vos ventes puis enregistrez tous les jours en une seule fois.':undefined}/>
    <Tile title={dateText(date)} detail={'Jour '+bandDay(b,date)+(p&&p.count>1?' · '+(bandDay(b,date)-bandDay(b,p.start)+1)+' sur '+p.count+' jours':'')}/>
    {editable&&p&&<View style={ui.topRow}><Action compact mode="quiet" label="‹ Jour précédent" disabled={prev<p.start} onPress={()=>show(prev)}/><Action compact mode="quiet" label="Jour suivant ›" disabled={next>p.end} onPress={()=>show(next)}/></View>}
    {editable?lines.map((line,i)=>{
@@ -147,11 +147,12 @@ const Sales=forwardRef(function Sales({state,route,go,back,commit},ref){
     </View>;
    }):actual?.lines.map((line,i)=><Tile key={line.id} title={'Ligne '+(i+1)+' · '+cash(line.net)} detail={fmt(line.quantity)+' poulets · '+cash(line.unitPrice)+' par poulet · Remise '+cash(line.discount)}/>)}
    {editable&&<Action label="＋ Ajouter une ligne dans cet écran" mode="outline" onPress={()=>changeRows([...latest.current,{id:id(),label:'',quantity:'',unitPrice:'',discount:''}])}/>}
-   {card('Total de la saisie',fmt(totals.quantity)+' poulets · Remise totale de '+cash(totals.discount),cash(totals.net))}{message&&<Text style={ui.note}>{message}</Text>}{err}
+   {card('Total de la saisie',fmt(totals.quantity)+' poulets · Remise totale de '+cash(totals.discount),cash(totals.net))}{message&&<Text accessibilityLiveRegion="polite" style={ui.note}>{message}</Text>}{err}
+   {editable&&<Action label={p&&p.count>1?'Tout enregistrer':'Enregistrer'} onPress={save}/>}
   </>;
  }
- if(route.name==='sales-stock')return <><Intro kicker={K} title="Stock insuffisant" caption="La vente n’a pas été enregistrée."/><Text style={ui.note}>{route.stockReason}</Text><Tile tint title="Brouillon conservé" detail="Corrigez la quantité, puis réessayez."/><Action label="Revenir à la saisie" onPress={back}/></>;
- if(route.name==='sales-saved')return <><Intro kicker={K} title="Ventes enregistrées" caption={dateText(when)}/>{saleOn&&card('Vente enregistrée',fmt(saleOn.quantity)+' poulets · Stock restant : '+fmt(b.live),cash(saleOn.net))}<Action label="Revenir aux ventes" onPress={back}/></>;
+ if(route.name==='sales-stock')return <><Intro kicker={K} title="Reprendre vos ventes" caption="Les déclarations peuvent être enregistrées même si le stock est insuffisant."/><Action label="Revenir à la saisie" onPress={back}/></>;
+ if(route.name==='sales-saved')return <><Intro kicker={K} title="Ventes enregistrées" caption={dateText(when)}/>{saleOn&&card('Vente enregistrée',fmt(saleOn.quantity)+' poulets · Stock restant : '+fmt(b.live),cash(saleOn.net))}{b.live<0&&<Text style={ui.note}>Écart de stock : {fmt(-b.live)} sujet(s) à vérifier. Vente enregistrée.</Text>}<Action label="Revenir aux ventes" onPress={back}/></>;
  if(['sales-summary','sales-days','sales-price','sales-adjustments'].includes(route.name)){
   const bound=filter==='all'?null:addDays(localToday(),filter==='week'?-6:-29);
   const selected=salesRows.filter(x=>!bound||x.date>=bound);

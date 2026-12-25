@@ -56,7 +56,7 @@ test('un lot valide les deux journées même si le stock manque et ignore le jou
  s=draft(s,'2024-01-05',{products:[]});
  const scope={start:d,end:'2024-01-05'};
  s=save(s,scope);
- assert.equal(i.availableMilli(stock(s),'north-product'),3000);
+ assert.equal(i.availableMilli(stock(s),'north-product'),-1000);
  assert.equal(r.records(band(s))[d2].products[0].quantity,4);
  assert.equal(Object.keys(r.reportDrafts(band(s))).length,1);
  s=save(draft(s,d2,{products:[row(s,d2,'3')]}),scope,2);
@@ -127,7 +127,7 @@ test('achat et prix facultatifs ; archives et anciens produits ne sont pas réin
  assert.equal(v.price,'');
  s=save(draft(s,d,{products:[v]}));
  assert.equal(r.journal(band(s))[0].amount,null);
- assert.equal(i.availableMilli(stock(s),'boxed'),0);
+ assert.equal(i.availableMilli(stock(s),'boxed'),-3000);
  s=i.editVetProduct(s,o,f,'north-product',{name:'Nom changé',keepLegacy:true,effectiveDate:d});
  assert.equal(i.applicableVetPrice(stock(s).items[0],d).amount,800);
  assert.equal(i.availableMilli(stock(s),'north-product'),5000);
