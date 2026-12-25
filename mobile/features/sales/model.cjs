@@ -69,6 +69,39 @@ function saveSale(b,date,lines,mutationId){
  return {...b,live:stock-sale.quantity,saleDelta,salesRecords,saleDrafts,localOutbox:[...(b.localOutbox??[]),{id:mutationId,kind:'sale',key:date,baseRevision:prior?.serverRevision??null,payload:sale}]};
 }
 const saleEntered=lines=>lines.some(line=>[line.label,line.quantity,line.unitPrice,line.discount].some(x=>String(x??'').trim()));
+// One effective declaration per day: an entered draft replaces that day's saved
+// lines in the preview only. The journal itself is never modified here.
+function cumulativeSales(b,through,{includeDrafts=true,currentLines}={}){
+ checkDate(b,through);
+ const saved=allSales(b),drafts=includeDrafts?{...allDrafts(b),...(currentLines===undefined?{}:{[through]:currentLines})}:{};
+ const days=new Set([...Object.keys(saved),...Object.keys(drafts)]);
+ let quantity=0,net=0,provisional=false,incomplete=false,overflow=false;
+ for(const day of [...days].sort()){
+  if(day<b.arrivalDate||day>through)continue;
+  const draft=drafts[day],record=saved[day];
+  if(!draft&&!record)continue;
+  let dayQuantity=record?.quantity??0,dayNet=record?.net??0;
+  if(Array.isArray(draft)&&saleEntered(draft)){
+   const totals=compute(draft,{partial:true});
+   const entered=draft.filter(line=>saleEntered([line]));
+   provisional=true;incomplete=incomplete||totals.lines.length!==entered.length;
+   const ids=new Set();dayQuantity=0;
+   for(const line of entered){
+    if(!line.id||ids.has(line.id))continue;ids.add(line.id);
+    let q;try{q=money(line.quantity,'La quantité',{positive:true});}catch{continue;}
+    if(!Number.isSafeInteger(dayQuantity+q)){overflow=true;continue;}
+    dayQuantity+=q;
+   }
+   dayNet=totals.net;
+  }else if(draft&&record){
+   // An empty draft cannot erase a confirmed sale. Retain it and flag the draft.
+   provisional=true;incomplete=true;
+  }
+  if(!Number.isSafeInteger(quantity+dayQuantity)||!Number.isSafeInteger(net+dayNet)){overflow=true;continue;}
+  quantity+=dayQuantity;net+=dayNet;
+ }
+ return {quantity,net,provisional:provisional||overflow,incomplete:incomplete||overflow,overflow};
+}
 function saveSalePeriod(b,p,drafts,makeId){
  const checked=require('../reports/model.cjs').period(b,p.start,'end',p.end);
  return Object.keys(drafts).sort().filter(d=>d>=checked.start&&d<=checked.end&&saleEntered(drafts[d])).reduce((next,d)=>{
@@ -95,4 +128,4 @@ function participantFinance(b,id,raw){
  const capital=money(raw.capital,'Le capital initial',{optional:true}),withdrawn=money(raw.withdrawn,'Le montant retiré',{optional:true});
  return {...b,participants:b.participants.map(x=>x.id===id?{...x,capital,withdrawn}:x)};
 }
-module.exports={allSales,allDrafts,saleDraft,compute,saveDraft,saveSale,saveSalePeriod,saveAllDrafts,saleEntered,participantFinance};
+module.exports={cumulativeSales,allSales,allDrafts,saleDraft,compute,saveDraft,saveSale,saveSalePeriod,saveAllDrafts,saleEntered,participantFinance};

@@ -157,7 +157,12 @@ async function follow(label,target){await tap(label);has(target); await back();}
  assert.equal(currentReport().heating,4000);assert.equal(currentReport().products[0].price,null);
  await act(async()=>root.unmount());await render();await tap('Entreprise essai');await tap('Ferme essai');await tap('Bande essai');await tap('Dépenses');await tap('Aliment');
  has('Consommation par âge et tarif');has('Finition');has('Formule essai');has('16 000 FCFA');
- await tap('Choisir ou modifier un tarif du Magasin');await tap('Magasin essai');await tap('Historique des tarifs');has('Prix et formules des fermes liées');has('Bande essai');has('Tarif 2');
+ await tap('Associer un tarif');has('Bande essai');assert(choose('Associer un tarif existant'));assert(choose('Créer un nouveau tarif'));assert(!choose('Nouvel achat'));
+ await tap('Associer un tarif existant');has('8 000 FCFA / sac');await tap('Tarif 2 · Formule essai');has('Prix du sac de 50 kg par âge');has('8 000 FCFA / sac');assert(choose('Appliquer ce tarif à cette bande'));
+ assert(!root.root.findAllByType('Text').some(x=>text(x)==='Maïs'));await tap('Voir les prix des ingrédients');has('Maïs');has('160 FCFA');await back();await tap('Appliquer ce tarif à cette bande');has('Consommation par âge et tarif');
+ await tap('Associer un tarif');await tap('Créer un nouveau tarif');await tap('Formule essai');has('Prix repris du tarif 2');assert.equal(root.root.findAllByType('TextInput').find(x=>x.props.accessibilityLabel==='Maïs · FCFA pour 1 kg').props.value,'160');has('Votre bande est déjà cochée.');
+ await input('Maïs · FCFA pour 1 kg','170');has('8 500 FCFA / sac');await tap('Vérifier le tarif');has('1 bande(s) concernée(s)');await tap('Confirmer et appliquer');has('Consommation par âge et tarif');
+ assert.equal(currentReport().feedRate.price,8500);const tariffs=JSON.parse(raw).feedStores[0].tariffs;assert.equal(tariffs.at(-2).totals[0].amount,8000);assert.equal(tariffs.at(-1).targets.length,1);
  const liquid=vetData().items.find(x=>x.name==='Produit liquide');assert.equal(liquid.category,'Vitamines');assert.equal(liquid.unit,'ml');
  await act(async()=>root.unmount());await render();await tap('Pharmacie');await tap('Ferme essai');await tap('Produit liquide');await tap('Renseigner le prix de cet achat');
  await input('Prix total de l’achat (FCFA)','6000');await tap('Enregistrer le prix d’achat');
@@ -203,7 +208,11 @@ async function follow(label,target){await tap(label);has(target); await back();}
  const endLabel=new Intl.DateTimeFormat('fr-FR',{dateStyle:'long',timeZone:'UTC'}).format(salesEnd);
  await tap(endLabel);await tap('Ouvrir les formulaires');
  await input('Quantité de la ligne 1',String(opening+1));await input('Prix unitaire de la ligne 1','2000');
+ has('Cumul des ventes jusqu’au');has((opening+1)+' poulets vendus · recette nette');
+ assert.equal(root.root.findAllByType('Pressable').filter(x=>x.findAllByType('Text').some(t=>text(t)==='Tout enregistrer')).length,1);
  await tap('Jour suivant ›');await input('Quantité de la ligne 1','3');await input('Prix unitaire de la ligne 1','2100');
+ has((opening+4)+' poulets vendus · recette nette');
+ await tap('‹ Jour précédent');has((opening+1)+' poulets vendus · recette nette');await tap('Jour suivant ›');has((opening+4)+' poulets vendus · recette nette');
  assert.equal(Object.keys(currentBand().salesRecords??{}).length,0);
  // Réouverture de l'application avec les brouillons enregistrés, aucun besoin de ressaisir de période.
  await act(async()=>root.unmount());await render();await tap('Entreprise essai');await tap('Ferme essai');await tap('Bande essai');await tap('Ventes');

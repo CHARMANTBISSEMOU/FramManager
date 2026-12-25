@@ -149,6 +149,7 @@ const Sales=forwardRef(function Sales({state,route,go,back,commit},ref){
   const actual=sales.allSales(b)[date];
   const p=route.period,prev=addDays(date,-1),next=addDays(date,1);
   const editable=route.name==='sales-edit'&&canEdit;
+  const cumulative=sales.cumulativeSales(b,date,{includeDrafts:editable,...(editable&&changeFlag.current?{currentLines:lines}:{})});
   const show=d=>nav('sales-edit',{saleDate:d,period:p},{replace:true});
   return <><Intro kicker={K} title={editable?'Enregistrer des ventes':'Consulter les ventes'} caption={editable?'Saisissez vos ventes puis enregistrez tous les jours en une seule fois.':undefined}/>
    <Tile title={dateText(date)} detail={'Jour '+bandDay(b,date)+(p&&p.count>1?' · '+(bandDay(b,date)-bandDay(b,p.start)+1)+' sur '+p.count+' jours':'')}/>
@@ -161,7 +162,10 @@ const Sales=forwardRef(function Sales({state,route,go,back,commit},ref){
     </View>;
    }):actual?.lines.map((line,i)=><Tile key={line.id} title={'Ligne '+(i+1)+' · '+cash(line.net)} detail={fmt(line.quantity)+' poulets · '+cash(line.unitPrice)+' par poulet · Remise '+cash(line.discount)}/>)}
    {editable&&<Action label="＋ Ajouter une ligne dans cet écran" mode="outline" onPress={()=>changeRows([...latest.current,{id:id(),label:'',quantity:'',unitPrice:'',discount:''}])}/>}
-   {card('Total de la saisie',fmt(totals.quantity)+' poulets · Remise totale de '+cash(totals.discount),cash(totals.net))}{message&&<Text accessibilityLiveRegion="polite" style={ui.note}>{message}</Text>}{err}
+   {card('Total de la saisie',fmt(totals.quantity)+' poulets · Remise totale de '+cash(totals.discount),cash(totals.net))}
+   {card('Cumul des ventes jusqu’au '+dateText(date)+(cumulative.provisional?' · Provisoire':''),cumulative.overflow?'Limite de calcul dépassée':fmt(cumulative.quantity)+' poulets vendus · recette nette',cumulative.overflow?'À vérifier':cash(cumulative.net))}
+   {cumulative.incomplete&&!cumulative.overflow&&<Text style={ui.note}>Saisies incomplètes : le cumul est provisoire. Les quantités renseignées sont incluses et seuls les montants calculables sont comptés.</Text>}
+   {historical&&<Text style={ui.muted}>Les anciennes ventes non datées ne sont pas incluses dans ce cumul journalier.</Text>}{message&&<Text accessibilityLiveRegion="polite" style={ui.note}>{message}</Text>}{err}
    {editable&&<Action label={p&&p.count>1?'Tout enregistrer':'Enregistrer'} onPress={save}/>}
   </>;
  }

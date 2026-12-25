@@ -246,7 +246,7 @@ export default function Reports({state,route,go,back,commit}){
  if(route.name==='expense-pending'){
    const missing=journal.filter(x=>x.amount===null);
    return <><Intro kicker={K} title="Prix à compléter" caption="Ces dépenses ne sont pas encore comprises dans le résultat."/>
-    {missing.length?missing.map(x=><Tile key={x.id} title={x.label} detail={fr(x.date)+' · Prix manquant'} onPress={x.category==='vet'?()=>nav('expense-price',{rowId:x.id}):x.category==='feed'&&edit?()=>nav(a.can(org,state.session,'band.manage')?'feed-store-link':'expense-feed-price'):undefined}/>):<Text style={ui.muted}>Tous les prix sont renseignés.</Text>}
+    {missing.length?missing.map(x=><Tile key={x.id} title={x.label} detail={fr(x.date)+' · Prix manquant'} onPress={x.category==='vet'?()=>nav('expense-price',{rowId:x.id}):x.category==='feed'&&edit?()=>nav(a.can(org,state.session,'band.manage')?'feed-store-link':'expense-feed-price',{date:x.date}):undefined}/>):<Text style={ui.muted}>Tous les prix sont renseignés.</Text>}
    </>;
  }
  if(route.name==='expense-add'){
@@ -320,7 +320,7 @@ export default function Reports({state,route,go,back,commit}){
   {!kind&&route.name==='expense-journal'&&<Tile tint title="Montant de départ" detail={cash(b.costs)+' · Valeur initiale de la bande'}/>}
   {kind==='feed'&&<Tile tint title={cash(list.reduce((sum,x)=>sum+(x.amount??0),0))} detail={b.feedCostMode==='manual'?'Achats saisis dans les dépenses':n.format(list.filter(x=>x.amount!==null).reduce((sum,x)=>sum+(x.quantity??0),0))+' sacs valorisés'}/>}
   {kind==='feed'&&<>
-   {edit&&<>{a.can(org,state.session,'band.manage')&&<Action label="Choisir ou modifier un tarif du Magasin" onPress={()=>nav('feed-store-link')}/>}
+   {edit&&<>{a.can(org,state.session,'band.manage')&&<Action label="Associer un tarif" onPress={()=>nav('feed-store-link')}/>}
     <Action mode="quiet" label="Prix manuel de cette bande (facultatif)" onPress={()=>nav('expense-feed-price')}/>
     <Tile title={b.feedCostMode==='manual'?'Mode : achats saisis':'Mode : consommation valorisée'} detail="Une seule méthode entre dans le bilan. Les données de l’autre restent conservées."/>
     <Action mode="quiet" label={b.feedCostMode==='manual'?'Utiliser les quantités des rapports':'Utiliser les achats saisis dans les dépenses'} onPress={()=>fix(x=>({...x,feedCostMode:x.feedCostMode==='manual'?'computed':'manual'}))}/>

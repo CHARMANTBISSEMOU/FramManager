@@ -34,3 +34,18 @@ test('récupérer les brouillons de toute la bande, même dates éloignées, en 
  assert.equal(draft.live,2);assert.equal(Object.keys(draft.saleDrafts).length,5);
  const again=s.saveAllDrafts(result.band,()=>`restore-${++i}`);assert.equal(again.band,result.band);assert.deepEqual(again.saved,[]);
 });
+
+test('cumul journalier : brouillons précédents, date visible et quantités incomplètes sans double compte',()=>{
+ const d='2026-03-01',d2='2026-03-02',d3='2026-03-03';
+ let band=s.saveSale(b,d,[row('saved',5,100,20)],'saved');
+ band=s.saveDraft(band,d,[row('saved',7,100,50)]);
+ band=s.saveDraft(band,d2,[row('next',3,200,0),row('incomplete',2,'')]);
+ band=s.saveDraft(band,d3,[row('future',100,900)]);
+ assert.deepEqual(s.cumulativeSales(band,d),{quantity:7,net:650,provisional:true,incomplete:false,overflow:false});
+ assert.deepEqual(s.cumulativeSales(band,d2),{quantity:12,net:1250,provisional:true,incomplete:true,overflow:false});
+ assert.deepEqual(s.cumulativeSales(band,d2,{includeDrafts:false}),{quantity:5,net:480,provisional:false,incomplete:false,overflow:false});
+ assert.deepEqual(s.cumulativeSales(band,d2,{currentLines:[row('next',4,200,100)]}),{quantity:11,net:1350,provisional:true,incomplete:false,overflow:false});
+ assert.equal(band.salesRecords[d].quantity,5);assert.equal(band.saleDrafts[d2].length,2);
+ const blank=s.saveDraft(band,d,[row('saved','','','')]);
+ assert.deepEqual(s.cumulativeSales(blank,d),{quantity:5,net:480,provisional:true,incomplete:true,overflow:false});
+});

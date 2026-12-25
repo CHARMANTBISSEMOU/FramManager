@@ -16,7 +16,7 @@ jobs:
     params:
       platform: android
       channel: preview
-      message: "Ventes : récupération de tous les brouillons de la bande en une touche"
+      message: "Tarifs Magasin contextualisés par bande ; prix du sac par âge et cumul journalier des ventes"
     hooks:
       before_update:
         - run: |

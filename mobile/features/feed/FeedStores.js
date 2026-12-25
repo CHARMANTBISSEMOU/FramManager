@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { Text } from '../layout/AppText';
 import {Action,Field,Intro,Section,Tile,ui} from '../access/chrome';
 import {Choice} from '../PeriodFields';
-import RecipeScreens from './RecipeScreens';
+import RecipeScreens,{TariffAmounts,TariffIngredients} from './RecipeScreens';
 import TariffGrid from './TariffGrid';
 const m=require('./model.cjs'),a=require('../access/model.cjs'),r=require('./recipes.cjs'),linked=require('../moduleLinks/linked-data.cjs');
 const key=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
@@ -15,26 +15,52 @@ export default function FeedStores({state,route,go,back,commit}){
  const formula=store?.formulas.find(x=>x.id===route.itemId),version=m.at(formula?.versions??[],now());
  const [name,setName]=useState(existingIngredient?.name??formula?.name??''),[unit,setUnit]=useState(existingIngredient?.unit??'kg');
  const [price,setPrice]=useState(version?.direct==null?'':String(version.direct));
- const [when,setWhen]=useState(now),[until,setUntil]=useState(now);
+ const [when,setWhen]=useState(()=>{if(route.name!=='feed-context-linked')return route.date??now();const first=linked.source(state,route,route.subject)?.tariffs?.find(t=>t.id===route.itemId)?.effectiveDate??now();return route.date&&route.date>first?route.date:first;}),[until,setUntil]=useState(now);
  const [bags,setBags]=useState(version?.bags==null?'':String(version.bags));
  const [rows,setRows]=useState(()=>version?.rows.map((x,i)=>({...x,line:String(i),quantity:String(x.quantity)}))??[]);
  const [storeName,setStoreName]=useState(''),[formulaName,setFormulaName]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
- const nav=(name,subject,itemId)=>go({name,subject,itemId,orgId:route.orgId,farmId:route.farmId,bandId:route.bandId});
+ const nav=(name,subject,itemId)=>go({name,subject,itemId,orgId:route.orgId,farmId:route.farmId,bandId:route.bandId,date:route.date});
  async function save(fn,after){
   if(busy)return;setBusy(true);setError('');
   try{await commit(fn);after?.();}catch(e){setError(e.message);}finally{setBusy(false);}
  }
  const err=error?<Text accessibilityRole="alert" style={ui.error}>{error}</Text>:null;
  if(!state.session)return <Intro title="Ouvrez d’abord votre espace local"/>;
- if(route.name==='feed-store-link'){
+ if(['feed-store-link','feed-context-existing','feed-context-new','feed-context-linked','feed-context-linked-ingredients'].includes(route.name)){
   const org=a.orgOf(state,route.orgId),farm=org?.farms.find(x=>x.id===route.farmId),band=farm?.bands.find(x=>x.id===route.bandId);
   if(!a.canBand(org,state.session,farm,band)||!a.can(org,state.session,'band.manage')||band.archived)return <Intro title="Modification non autorisée"/>;
-  const approved=linked.available(state,route).filter(x=>x.kind==='feed');
-  return <><Intro title="Tarifs du Magasin" kicker={band.name} caption="Choisissez le magasin, puis un tarif existant ou un nouveau prix. La bande est déjà sélectionnée."/>
-    {collection.map(x=><Tile key={x.id} title={x.name} detail="Formules et tarifs" onPress={()=>nav('feed-store',x.id)}/>)}
-    {approved.filter(x=>!collection.some(y=>y.id===x.storeId)).map(x=><Tile key={x.id} title={x.title} detail="Magasin lié" onPress={()=>go({...route,name:'module-link-view',subject:x.id})}/>)}
-    {!collection.length&&!approved.length&&<Text style={ui.muted}>Aucun magasin disponible.</Text>}
-    <Action mode="outline" label="Créer un magasin" onPress={()=>nav('feed-store-add')}/>
+  const approved=linked.available(state,route).filter(x=>x.kind==='feed'&&!collection.some(y=>y.id===x.storeId));
+  const sources=[...collection.map(s=>({id:s.id,title:s.name,tariffs:s.tariffs??[],owned:true})),...approved];
+  const context=[org.name,farm.name,band.name].join(' / ');
+  if(route.name==='feed-store-link')return <><Intro title="Tarif de l’aliment" kicker={context} caption="Associez un tarif à cette bande ou calculez-en un nouveau."/>
+   <Tile tint title="Associer un tarif existant" detail="Voir les prix par âge, puis appliquer le tarif à cette bande." onPress={()=>nav('feed-context-existing')}/>
+   <Tile title="Créer un nouveau tarif" detail="Choisir une formule et actualiser les prix des ingrédients." onPress={()=>nav('feed-context-new')}/>
+  </>;
+  if(route.name==='feed-context-existing')return <><Intro title="Associer un tarif existant" kicker={context} caption="Prix par sac de 50 kg, par âge. Sélectionnez le tarif à appliquer."/>
+   {sources.filter(x=>x.tariffs.length).map(s=><View key={s.id} style={ui.box}>
+    <Section>{s.title}</Section>
+    {s.tariffs.slice().reverse().map(t=><Tile key={t.id} title={'Tarif '+t.code+' · '+t.formulaName} detail={t.effectiveDate+' · '+t.totals.map(x=>x.name+' (J'+x.from+(x.to==null?'+':'–'+x.to)+') : '+cash(x.amount)).join(' • ')} onPress={()=>nav(s.owned?'feed-price-history':'feed-context-linked',s.id,t.id)}/>)}
+   </View>)}
+   {!sources.some(x=>x.tariffs.length)&&<Text style={ui.muted}>Aucun tarif accessible. Créez un nouveau tarif dans un magasin que vous gérez.</Text>}
+  </>;
+  if(route.name==='feed-context-new')return <><Intro title="Créer un nouveau tarif" kicker={context} caption="Choisissez une formule d’un magasin que vous gérez. Les anciens prix seront proposés."/>
+   {collection.map(s=><View key={s.id} style={ui.box}><Section>{s.name}</Section>
+    {s.formulas.filter(f=>r.sourceRecipe(s,f)||r.pricingStages(f)).map(f=><Tile key={f.id} title={f.name} detail="Calculer les prix par âge" onPress={()=>nav('feed-price-edit',s.id,f.id)}/>)}
+    {r.localPriceFormulas(state,s.id).filter(x=>x.bandId===route.bandId&&x.orgId===route.orgId&&x.farmId===route.farmId&&!s.formulas.some(y=>y.origin&&r.targetKey(y.origin)===r.targetKey(x)&&y.origin.ruleId===x.ruleId)).map(x=><Tile key={r.targetKey(x)+x.ruleId} title={x.name} detail="Ancienne formule de cette bande : prix au sac" onPress={()=>{const id=key();save(z=>r.importLocalFormula(z,s.id,x,id),()=>nav('feed-price-edit',s.id,id));}}/>)}
+    <Action mode="outline" label="Créer une formule" onPress={()=>nav('feed-recipe-edit',s.id)}/>
+   </View>)}
+   {!collection.length&&<Text style={ui.muted}>Créez d’abord un magasin pour ajouter une formule.</Text>}
+   <Action mode="outline" label="Créer un magasin" onPress={()=>nav('feed-store-add')}/>{err}
+  </>;
+  const source=approved.find(x=>x.id===route.subject),tariff=source?.tariffs?.find(t=>t.id===route.itemId);
+  if(!tariff)return <Intro title="Tarif indisponible"/>;
+  if(route.name==='feed-context-linked-ingredients')return <><Intro title="Prix des ingrédients" kicker={source.title+' / Tarif '+tariff.code}/><TariffIngredients tariff={tariff}/></>;
+  return <><Intro title={'Tarif '+tariff.code+' · '+tariff.formulaName} kicker={context} caption={source.title+' · Date d’effet : '+tariff.effectiveDate}/>
+   <TariffAmounts tariff={tariff}/>
+   <Action mode="outline" label="Voir les prix des ingrédients" onPress={()=>nav('feed-context-linked-ingredients',source.id,tariff.id)}/>
+   <Field label="Date d’effet pour cette bande" value={when} onChangeText={setWhen} maxLength={10}/>
+   <Text style={ui.muted}>Au plus tôt le {tariff.effectiveDate}. Les données du tarif restent inchangées.</Text>
+   {err}<Action label="Appliquer ce tarif à cette bande" disabled={busy} onPress={()=>save(s=>linked.attachTariff(s,route,source.id,tariff.id,when),()=>go({name:'expense-feed',orgId:route.orgId,farmId:route.farmId,bandId:route.bandId},{replace:true}))}/>
   </>;
  }
  if(route.name==='feed-stores')
@@ -44,7 +70,7 @@ export default function FeedStores({state,route,go,back,commit}){
   </>;
  if(route.name==='feed-store-add')
   return <><Intro title="Nouveau magasin"/><Field label="Nom du magasin" value={name} onChangeText={setName} maxLength={90}/>
-   {err}<Action label="Créer le magasin" disabled={busy} onPress={()=>{const id=key();save(s=>m.create(s,{id,name}),()=>go({...route,name:'feed-store',subject:id},{replace:true}));}}/></>;
+   {err}<Action label="Créer le magasin" disabled={busy} onPress={()=>{const id=key();save(s=>m.create(s,{id,name}),()=>go({...route,name:route.bandId?'feed-context-new':'feed-store',subject:id},{replace:true}));}}/></>;
  if(!store)return <Intro title="Magasin indisponible"/>;
  if(route.name==='feed-store'){
   return <><Intro title={store.name} caption="Formules alimentaires et tarifs pour les bandes sélectionnées, sans stock obligatoire."/>
