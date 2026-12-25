@@ -75,10 +75,24 @@ function saveSalePeriod(b,p,drafts,makeId){
   try{return saveSale(next,d,drafts[d],makeId());}catch(e){const error=new Error(d+' : '+e.message,{cause:e});error.code=e.code;throw error;}
  },b);
 }
+// Recover every already-persisted draft of this band, without a date selection.
+// A malformed day remains intact; each other complete day is saved once.
+function saveAllDrafts(b,makeId){
+ if(b.archived)throw new Error('Cette bande est en lecture seule.');
+ let band=b;const saved=[],failed=[],empty=[];
+ for(const [date,lines] of Object.entries(allDrafts(b)).sort(([a],[z])=>a.localeCompare(z))){
+  try{
+   if(!Array.isArray(lines))throw new Error('Brouillon invalide.');
+   if(!saleEntered(lines)){empty.push(date);continue;}
+   band=saveSale(band,date,lines,makeId());saved.push(date);
+  }catch(e){failed.push({date,message:e.message});}
+ }
+ return {band,saved,failed,empty};
+}
 function participantFinance(b,id,raw){
  if(b.archived)throw new Error('Cette bande est en lecture seule.');
  if(!b.participants?.some(x=>x.id===id))throw new Error('Participant introuvable.');
  const capital=money(raw.capital,'Le capital initial',{optional:true}),withdrawn=money(raw.withdrawn,'Le montant retiré',{optional:true});
  return {...b,participants:b.participants.map(x=>x.id===id?{...x,capital,withdrawn}:x)};
 }
-module.exports={allSales,allDrafts,saleDraft,compute,saveDraft,saveSale,saveSalePeriod,saleEntered,participantFinance};
+module.exports={allSales,allDrafts,saleDraft,compute,saveDraft,saveSale,saveSalePeriod,saveAllDrafts,saleEntered,participantFinance};

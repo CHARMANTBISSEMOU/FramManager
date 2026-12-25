@@ -205,7 +205,11 @@ async function follow(label,target){await tap(label);has(target); await back();}
  await input('Quantité de la ligne 1',String(opening+1));await input('Prix unitaire de la ligne 1','2000');
  await tap('Jour suivant ›');await input('Quantité de la ligne 1','3');await input('Prix unitaire de la ligne 1','2100');
  assert.equal(Object.keys(currentBand().salesRecords??{}).length,0);
- await tap('Tout enregistrer');has('Ventes enregistrées pour 2 jours');has('Écart de stock');
+ // Réouverture de l'application avec les brouillons enregistrés, aucun besoin de ressaisir de période.
+ await act(async()=>root.unmount());await render();await tap('Entreprise essai');await tap('Ferme essai');await tap('Bande essai');await tap('Ventes');
+ assert.equal(Object.keys(currentBand().saleDrafts).length,2);
+ await tap('Enregistrer tous les brouillons');has('Ventes enregistrées pour 2 jours');has('Écart de stock');
+ assert(!choose('Enregistrer tous les brouillons'));
  assert.equal(currentBand().live,-4);assert.equal(Object.values(currentBand().salesRecords).reduce((n,v)=>n+v.quantity,0),opening+4);assert.equal(Object.keys(currentBand().saleDrafts).length,0);
  await act(async()=>root.unmount());await render();await tap('Entreprise essai');await tap('Ferme essai');await tap('Bande essai');has('Écart de stock');await tap('Résultat');has('Résultat de la bande');
  await act(async()=>root.unmount());

@@ -16,7 +16,7 @@ jobs:
     params:
       platform: android
       channel: preview
-      message: "Ventes groupées, stock déclaratif, connexion persistante, valorisation Pharmacie et accueil compact"
+      message: "Ventes : récupération de tous les brouillons de la bande en une touche"
     hooks:
       before_update:
         - run: |

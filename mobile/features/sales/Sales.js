@@ -99,6 +99,18 @@ const Sales=forwardRef(function Sales({state,route,go,back,commit},ref){
    }catch(e){setError(e.message);
    }finally{saving.current=false;}
  };
+ const saveAll=async()=>{
+  if(saving.current||!canEdit||route.name!=='sales')return;
+  saving.current=true;setMessage('');
+  try{
+   let result;
+   await persist(x=>{result=sales.saveAllDrafts(x,id);return result.band;});
+   const count=result.saved.length;
+   const summary=count===0?'Aucun brouillon complet à enregistrer.':count===1?'Ventes enregistrées pour 1 jour.':'Ventes enregistrées pour '+count+' jours.';
+   setMessage(summary+(result.empty.length?' '+result.empty.length+' brouillon(s) vide(s) conservé(s).':'')+(result.band.live<0?' Écart de stock : '+fmt(-result.band.live)+' sujet(s) à vérifier.':'')+(result.failed.length?' '+result.failed.length+' brouillon(s) à compléter, conservé(s).':''));
+   if(result.failed.length)setError(result.failed.map(x=>dateText(x.date)+' : '+x.message).join('\n'));
+  }catch(e){setError(e.message);}finally{saving.current=false;}
+ };
  useImperativeHandle(ref,()=>({save,requestBack:rawBack}));
  if(!authorized)return <Intro title="Activité indisponible" caption="Ce compte ne possède pas cet accès pour la bande ouverte."/>;
  const err=error?<Text accessibilityRole="alert" style={ui.error}>{error}</Text>:null;
@@ -118,6 +130,8 @@ const Sales=forwardRef(function Sales({state,route,go,back,commit},ref){
    {card('Ventes à ce jour',fmt(sold)+' poulets vendus · hors brouillons',cash(net))}
    {b.live<0&&<Text style={ui.note}>Écart de stock : {fmt(-b.live)} sujet(s) à vérifier. Les ventes déclarées sont conservées.</Text>}
    {canEdit&&<Action label="Enregistrer des ventes" onPress={()=>nav('sales-period')}/>}
+   {canEdit&&draftDates.length>0&&<Action label="Enregistrer tous les brouillons" onPress={saveAll}/>}
+   {!!message&&<Text accessibilityLiveRegion="polite" style={ui.note}>{message}</Text>}{err}
    {canEdit&&draftDates.map(d=><Tile key={d} title={'Reprendre le brouillon du '+dateText(d)} onPress={()=>nav('sales-edit',{saleDate:d})}/>)}
    <Section>Dernières écritures</Section>{salesRows.length?salesRows.slice(0,4).map(saleRow):<Text style={ui.muted}>Aucune vente détaillée enregistrée sur ce téléphone.</Text>}
    <Tile title="Bilan des ventes" detail="Quantités par prix et recette totale" onPress={()=>nav('sales-summary')}/>
