@@ -69,7 +69,7 @@ function fcfa(raw){
  check(/^\d+$/.test(value)&&Number.isSafeInteger(Number(value))&&Number(value)<=1e12,'Entrez un prix en FCFA entier (0 accepté).');
  return Number(value);
 }
-const nameKey=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('fr');
+const nameKey=value=>String(value??'').trim().replace(/\s+/g,' ').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('fr');
 function addItem(state,orgId,farmId,kind,input){
  const id=identifier(input.id),name=clean(input.name,2,90,'Indiquez le nom de l’article.'),unit=input.unit;
  check(known(kind)&&units[kind].includes(unit),'Choisissez une unité valide.');
@@ -101,6 +101,10 @@ function initialVetDetails(input){
  return {unit,packaging,receipt,price};
 }
 function createVetProduct(state,orgId,farmId,input){
+ const next=createVetProductRaw(state,orgId,farmId,input);
+ return fillMissingVetPrices(next,orgId,farmId,input.id,input.id);
+}
+function createVetProductRaw(state,orgId,farmId,input){
  if(input.purchaseMode){
   const values=initialVetDetails(input),id=identifier(input.id),name=clean(input.name,2,90,'Indiquez le nom du produit.');
   const effectiveDate=values.price?date(input.effectiveDate):null,boughtOn=values.receipt?movementDate(input.boughtOn):null;
@@ -243,7 +247,7 @@ function latestVetPurchasePrice(data,item,until,detail=false){
  const day=date(until), movements=timeline(data,item.id).filter(x=>x.date<=day);
  const reversed=new Set(movements.filter(x=>x.reverses).map(x=>x.reverses));
  const options=movements.filter(x=>!reversed.has(x.id)&&
-  ((x.receipt?.amountTotal!=null&&x.receipt?.rate!=null&&x.deltaMilli===x.receipt.milli&&vet.baseUnit(x.receipt.measure)===item.unit)||
+  ((Number.isSafeInteger(x.receipt?.amountTotal)&&x.receipt.amountTotal>=0&&Number.isSafeInteger(x.receipt.milli)&&x.receipt.milli>0&&x.deltaMilli===x.receipt.milli&&vet.baseUnit(x.receipt.measure)===item.unit&&(x.receipt.count==null||Number.isSafeInteger(x.receipt.count)&&x.receipt.count>0))||
     (x.purchase?.amount!=null&&x.purchase?.count>0&&x.purchase.packaging?.measure===item.unit)));
  const row=options.reduce((best,x)=>!best||x.date>best.date||
   (x.date===best.date&&(x.recordedAt??'')>=(best.recordedAt??''))?x:best,null);
@@ -253,7 +257,7 @@ function latestVetPurchasePrice(data,item,until,detail=false){
  // Never reinterpret a historical receipt if an old product unit was changed.
  if(expected!==item.unit)return null;
  if(info.count!=null){
-  return {amount:info.rate,packaging:{type:'contenant',measure:item.unit,capacity:(info.milli/1000)/info.count},date:row.date,source:'purchase',...(detail?{recordedAt:row.pricedAt??row.recordedAt,basis:{amount:info.amountTotal,capacity:info.milli/1000}}:{})};
+  return {amount:info.amountTotal/info.count,packaging:{type:'contenant',measure:item.unit,capacity:(info.milli/1000)/info.count},date:row.date,source:'purchase',...(detail?{recordedAt:row.pricedAt??row.recordedAt,basis:{amount:info.amountTotal,capacity:info.milli/1000}}:{})};
  }
  return {amount:info.amountTotal/(info.milli/1000),unit:item.unit,date:row.date,source:'purchase',...(detail?{recordedAt:row.pricedAt??row.recordedAt,basis:{amount:info.amountTotal,capacity:info.milli/1000}}:{})};
 }
@@ -277,6 +281,35 @@ function vetPriceFields(quote){
  const basis=candidate&&Number.isSafeInteger(candidate.amount)&&candidate.amount>=0&&Number.isFinite(candidate.capacity)&&candidate.capacity>=0.001&&candidate.capacity<=1e9?candidate:null;
  return {price:basis?vet.rateText(basis.amount,{capacity:basis.capacity}):vet.rateText(quote.amount,quote.packaging),priceBasis:basis??undefined};
 }
+function matchVetItem(data,row){
+ if(!data||!row)return null;
+ if(row.catalogId)return data.items.find(i=>i.id===row.catalogId&&i.unit===row.unit)??null;
+ if(!vet.measures.includes(row.unit))return null;
+ const candidates=data.items.filter(i=>i.unit===row.unit&&nameKey(i.name)===nameKey(row.name));
+ return candidates.length===1?candidates[0]:null;
+}
+function declaredVetProducts(farm,data,org,session){
+ const grouped=new Map();
+ for(const band of farm.bands??[]){
+  if(!a.canBand(org,session,farm,band))continue;
+  for(const report of Object.values(band.reports??{}))for(const row of report.products??[]){
+   if(matchVetItem(data,row))continue;
+   const name=String(row.name??'').trim(),unit=vet.measures.includes(row.unit)?row.unit:null;
+   if(!name)continue;const key=JSON.stringify([nameKey(name),unit]);
+   if(!grouped.has(key))grouped.set(key,{name,unit});
+  }
+ }return [...grouped.values()];
+}
+function hasRepairableVetPrices(state,orgId,farmId){
+ const c=moduleContext(state,orgId,farmId,'vet');if(!c.edit)return false;
+ return c.farm.bands.some(b=>!b.archived&&a.canBand(c.org,state.session,c.farm,b)&&Object.values(b.reports??{}).some(r=>(r.products??[]).some(p=>{
+  if(p.price!=null)return false;const item=matchVetItem(c.data,p);return item&&vet.measures.includes(item.unit)&&!!vetReference(c.data,item,r.date);
+ })));
+}
+function refreshVetPrices(state,orgId,farmId,sourceId){
+ const c=moduleContext(state,orgId,farmId,'vet');check(c.edit,'Vous n’avez pas le droit de modifier ce stock.');
+ return c.data.items.reduce((next,item)=>fillMissingVetPrices(next,orgId,farmId,item.id,sourceId),state);
+}
 function fillMissingVetPrices(state,orgId,farmId,itemId,sourceId){
  // Only fill previously unpriced reports from the same product/unit and date.
  // Never revalue a confirmed amount or archived band.
@@ -285,6 +318,7 @@ function fillMissingVetPrices(state,orgId,farmId,itemId,sourceId){
  const item=c.data.items.find(x=>x.id===itemId);
  if(!item||!vet.measures.includes(item.unit))return state;
  const reports=require('../reports/model.cjs');
+ let movements=c.data;
  const bands=c.farm.bands.map(b=>{
   if(b.archived||!a.canBand(c.org,state.session,c.farm,b))return b;
   let next=b;
@@ -292,15 +326,16 @@ function fillMissingVetPrices(state,orgId,farmId,itemId,sourceId){
    const quote=vetReference(c.data,item,row.date);
    if(!quote)continue;
    const fields=vetPriceFields(quote);
-   for(const p of row.products??[])if(p.catalogId===itemId&&p.unit===item.unit&&p.price===null){
+   for(const p of row.products??[])if(matchVetItem(c.data,p)?.id===itemId&&p.price==null){
     const mutation=JSON.stringify(['vet-price',sourceId,b.id,row.date,p.id]);
-    next=reports.priceProduct(next,row.date,p.id,fields.price,mutation,fields.priceBasis);
+    next=reports.priceProduct(next,row.date,p.id,fields.price,mutation,fields.priceBasis,itemId);
+    if(!p.catalogId)movements=reconcileReports(movements,b.id,[next.reports[row.date]],state.session,'vet');
    }
   }
   return next;
  });
  if(bands.every((x,i)=>x===c.farm.bands[i]))return state;
- return {...state,organisations:state.organisations.map(o=>o.id===orgId?{...o,farms:o.farms.map(f=>f.id===farmId?{...f,bands}:f)}:o)};
+ return {...state,organisations:state.organisations.map(o=>o.id===orgId?{...o,farms:o.farms.map(f=>f.id===farmId?{...f,bands,inventory:{...f.inventory,vet:movements}}:f)}:o)};
 }
 function completeVetPurchasePrice(state,orgId,farmId,itemId,movementId,input){
  const id=identifier(input.id);
@@ -451,4 +486,4 @@ function reconcileReports(data,bandId,entries,author,kind){
  }
  return accepted.length?{...data,movements:[...data.movements,...accepted]}:data;
 }
-module.exports={correctionPurchaseForm,correctAsPurchase,rectifyVetMovement,vetPriceFields,vetReference,fillMissingVetPrices,completeVetPurchasePrice,latestVetPurchasePrice,initialVetDetails,purchaseDetails,vetPurchase,vetCount,vetPhoto,reconcileReports,kinds,units,enabled,isOwner,canRead,canEdit,list,setModuleEnabled,addItem,createVetProduct,editVetProduct,applicableVetPrice,priceAt,setPrice,timeline,availableMilli,recordMovement,reverseMovement,setArchived};
+module.exports={hasRepairableVetPrices,matchVetItem,declaredVetProducts,refreshVetPrices,correctionPurchaseForm,correctAsPurchase,rectifyVetMovement,vetPriceFields,vetReference,fillMissingVetPrices,completeVetPurchasePrice,latestVetPurchasePrice,initialVetDetails,purchaseDetails,vetPurchase,vetCount,vetPhoto,reconcileReports,kinds,units,enabled,isOwner,canRead,canEdit,list,setModuleEnabled,addItem,createVetProduct,editVetProduct,applicableVetPrice,priceAt,setPrice,timeline,availableMilli,recordMovement,reverseMovement,setArchived};

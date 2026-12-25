@@ -163,6 +163,16 @@ async function follow(label,target){await tap(label);has(target); await back();}
  await input('Prix total de l’achat (FCFA)','6000');await tap('Enregistrer le prix d’achat');
  assert.equal(currentReport().products[0].price,3);assert.equal(currentReport().products[0].quantity,100);
  assert.equal(vetData().movements.filter(x=>x.itemId===liquid.id).reduce((a,x)=>a+x.deltaMilli,0),1900000);
+ // Simuler une ancienne consommation déjà déduite du stock, mais sans prix dans son rapport.
+ const staleState=JSON.parse(raw),staleBand=staleState.organisations[0].farms[0].bands[0];
+ const staleProduct=Object.values(staleBand.reports)[0].products[0];staleProduct.price=null;delete staleProduct.priceBasis;
+ const existingVetMoves=vetData().movements.length;
+ await act(async()=>root.unmount());raw=JSON.stringify(staleState);await render();
+ await tap('Entreprise essai');await tap('Ferme essai');await tap('Bande essai');await tap('Dépenses');
+ await act(async()=>{await timeout();});
+ assert.equal(currentReport().products[0].price,3);assert.equal(vetData().movements.length,existingVetMoves);
+ assert.equal(vetData().movements.filter(x=>x.itemId===liquid.id).reduce((a,x)=>a+x.deltaMilli,0),1900000);
+ await act(async()=>root.unmount());await render();await tap('Pharmacie');await tap('Ferme essai');await tap('Produit liquide');
  await tap('Rectifier');has('Rectifier un achat');
  assert.equal(root.root.findAllByType('TextInput').find(x=>x.props.accessibilityLabel==='Quantité achetée').props.value,'2000');
  assert.equal(root.root.findAllByType('TextInput').find(x=>x.props.accessibilityLabel==='Prix total (FCFA)').props.value,'6000');

@@ -147,3 +147,51 @@ test('créer et utiliser est atomique : achat, produit et ligne du rapport sont 
  assert.throws(()=>p.createAndSelect(s,{...ids,bandId:'unknown'},d,d2,input,'denied',source,'new-row'),/Bande non modifiable/);
  assert.equal(stock(s).items.some(x=>x.id==='denied'),false);
 });
+
+test('prix pharmacie : saisies multiples par nom normalisé, rattrapage des lignes anciennes et montant confirmé intact',()=>{
+ let s=fixture();
+ s=i.createVetProduct(s,o,f,{id:'med',name:'Vitamines Santé',purchaseMode:'bulk',measure:'g',quantity:'1000',total:'5000',effectiveDate:d,boughtOn:d});
+ const used=(id,quantity,price='')=>({id,name:'  vitamines  sante ',unit:'g',quantity,price});
+ s=save(draft(s,d,{products:[used('first','2')]}),d,10);
+ assert.equal(r.records(band(s))[d].products[0].price,5);
+ assert.equal(r.records(band(s))[d].products[0].catalogId,'med');
+ s=save(draft(s,d2,{products:[used('second','4')]}),d2,11);
+ assert.equal(r.records(band(s))[d2].products[0].price,5);
+ const old='2024-01-05',earlier='2024-01-02';
+ // Historical manual rows emulate the prior app, without matching catalog linkage.
+ s=a.updateBand(s,o,f,b,x=>r.saveReport(x,old,{products:[used('legacy','3')]},'legacy-mutation'));
+ s=a.updateBand(s,o,f,b,x=>r.saveReport(x,earlier,{products:[used('early','4')]},'early-mutation'));
+ assert.equal(r.records(band(s))[old].products[0].price,null);
+ s=i.refreshVetPrices(s,o,f,'refresh');
+ assert.equal(r.records(band(s))[old].products[0].price,5);
+ assert.equal(r.records(band(s))[earlier].products[0].price,null);
+ assert.equal(i.availableMilli(stock(s),'med'),991000);
+ assert.equal(i.refreshVetPrices(s,o,f,'again'),s);
+ s=i.setPrice(s,o,f,'vet','med',{id:'new-quote',effectiveDate:d2,amount:'7'});
+ assert.equal(r.records(band(s))[d2].products[0].price,5);
+ const quote=i.vetReference(stock(s),stock(s).items.find(x=>x.id==='med'),d2);
+ s=p.applyKnownPrice(s,ids,earlier,'early',quote,d2,'manual-quote');
+ assert.equal(r.records(band(s))[earlier].products[0].price,7);
+ assert.equal(i.availableMilli(stock(s),'med'),987000);
+ assert.equal(r.records(band(s))[d].products[0].price,5);
+});
+test('produit déclaré sans fiche apparaît dans la pharmacie et rapprochement refuse ambiguïté ou unité différente',()=>{
+ let s=fixture();s=a.updateBand(s,o,f,b,x=>r.saveReport(x,d,{products:[{id:'x',name:'Nouveau remède',quantity:'2',unit:'ml'}]},'declared'));
+ assert.deepEqual(i.declaredVetProducts(farm(s),stock(s),a.orgOf(s,o),s.session),[{name:'Nouveau remède',unit:'ml'}]);
+ const row=r.records(band(s))[d].products[0];assert.equal(i.matchVetItem({items:[{id:'x',name:row.name,unit:'g'}]},row),null);
+ assert.equal(i.matchVetItem({items:[{id:'x',name:row.name,unit:'ml'},{id:'y',name:row.name,unit:'ml'}]},row),null);
+ s=i.createVetProduct(s,o,f,{id:'new-med',name:row.name,purchaseMode:'bulk',measure:'ml',quantity:'100',total:'1000',effectiveDate:d,boughtOn:d});
+ assert.equal(r.records(band(s))[d].products[0].price,10);assert.equal(r.records(band(s))[d].products[0].catalogId,'new-med');
+ assert.deepEqual(i.declaredVetProducts(farm(s),stock(s),a.orgOf(s,o),s.session),[]);
+});
+
+test('mouvement déjà déduit : prix existant à la date remonte au rapport sans deuxième sortie',()=>{
+ let s=fixture();s=i.createVetProduct(s,o,f,{id:'dose',name:'Dose réelle',purchaseMode:'bulk',measure:'ml',quantity:'100',total:'1000',effectiveDate:d,boughtOn:d});
+ s=a.updateBand(s,o,f,b,x=>r.saveReport(x,d2,{products:[{id:'linked',catalogId:'dose',name:'Dose réelle',unit:'ml',quantity:'5'}]},'previous-version'));
+ const original=r.records(band(s))[d2];const inventory=i.reconcileReports(stock(s),b,[original],s.session,'vet');
+ s={...s,organisations:s.organisations.map(org=>({...org,farms:org.farms.map(farm=>farm.id===f?{...farm,inventory:{...farm.inventory,vet:inventory}}:farm)}))};
+ assert.equal(original.products[0].price,null);assert.equal(i.availableMilli(stock(s),'dose'),95000);assert(i.hasRepairableVetPrices(s,o,f));
+ const fixed=i.refreshVetPrices(s,o,f,'repair-existing');assert.equal(r.records(band(fixed))[d2].products[0].price,10);assert.equal(r.journal(band(fixed))[0].amount,50);
+ assert.deepEqual(stock(fixed),inventory);assert(!i.hasRepairableVetPrices(fixed,o,f));
+ assert.equal(r.records(band(fixed))[d2].products[0].quantity,5);
+});

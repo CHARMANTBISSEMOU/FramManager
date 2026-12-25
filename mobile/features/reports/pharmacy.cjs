@@ -38,9 +38,9 @@ function priceDraft(draft,record,data,day,strict=true){
   if(!strict&&!vet.measures.includes(row.unit))return row;
   if(!vet.measures.includes(row.unit)&&(!prior||String(prior.quantity)!==String(row.quantity)))throw Error('Choisissez g ou ml pour '+(row.name||'le produit')+'.');
   if(prior?.price!=null)return {...row,price:vet.rateText(prior.price),priceBasis:prior.priceBasis};
-  const item=data?.items.find(x=>x.id===row.catalogId&&x.unit===row.unit);
+  const item=inv.matchVetItem(data,row);
   const quote=item?inv.vetReference(data,item,day):null;
-  return {...row,...inv.vetPriceFields(quote)};
+  return {...row,...(item?{catalogId:item.id}:{}),...inv.vetPriceFields(quote)};
  })};
 }
 function save(state,{orgId,farmId,bandId},scope,makeId,strict=false){
@@ -72,4 +72,18 @@ function save(state,{orgId,farmId,bandId},scope,makeId,strict=false){
  if(inventory===farm.inventory)return next;
  return {...next,organisations:next.organisations.map(o=>o.id!==orgId?o:{...o,farms:o.farms.map(f=>f.id!==farmId?f:{...f,inventory})})};
 }
-module.exports={choices,select,save,createAndSelect,priceDraft};
+function applyKnownPrice(state,{orgId,farmId,bandId},day,productId,expectedQuote,quoteDay,mutationId){
+ const org=a.orgOf(state,orgId),farm=org?.farms.find(f=>f.id===farmId),band=farm?.bands.find(b=>b.id===bandId);
+ const data=inv.enabled(org,'vet')?farm?.inventory?.vet:null;
+ const row=m.records(band??{})[day]?.products.find(p=>p.id===productId),item=inv.matchVetItem(data,row);
+ if(!item||row.price!=null)throw Error('Cette consommation a changé.');
+ const current=inv.vetReference(data,item,quoteDay);
+ if(!current||JSON.stringify(current)!==JSON.stringify(expectedQuote))throw Error('Le prix a changé. Rouvrez cette consommation pour le vérifier.');
+ const fields=inv.vetPriceFields(current);
+ let updated;
+ const next=a.updateBand(state,orgId,farmId,bandId,b=>{updated=m.priceProduct(b,day,productId,fields.price,mutationId,fields.priceBasis,item.id);return updated;},'band.expenses.write');
+ if(row.catalogId)return next;
+ const inventory=inv.reconcileReports(data,bandId,[updated.reports[day]],state.session,'vet');
+ return inventory===data?next:{...next,organisations:next.organisations.map(o=>o.id!==orgId?o:{...o,farms:o.farms.map(f=>f.id!==farmId?f:{...f,inventory:{...f.inventory,vet:inventory}})})};
+}
+module.exports={choices,select,save,createAndSelect,priceDraft,applyKnownPrice};

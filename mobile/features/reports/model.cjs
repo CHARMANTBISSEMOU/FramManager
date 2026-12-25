@@ -119,16 +119,16 @@ function addExpense(b,input){
  const entry={id:input.id,date:input.date,category:input.category,label,amount,attachment:input.attachment??null};
  return {...b,manualExpenses:[...(b.manualExpenses??[]),entry],localOutbox:[...queue(b),{id:input.id,kind:'expense',key:input.id,baseRevision:null,payload:entry}]};
 }
-function priceProduct(b,d,productId,raw,mutationId,priceBasis){
+function priceProduct(b,d,productId,raw,mutationId,priceBasis,catalogId){
  const r=records(b)[d], row=r?.products.find(x=>x.id===productId);
  if(!r||!row)throw new Error('Produit du rapport introuvable.');
- if(row.price!==null)throw new Error('Ce produit est déjà valorisé.');
+ if(row.price!=null)throw new Error('Ce produit est déjà valorisé.');
  num(raw,'Le prix unitaire',{required:true,rate:true});
  const draft=draftShape({...b,reportDrafts:{}},d);
- const next=saveReport(b,d,{...draft,products:draft.products.map(x=>x.id===productId?{...x,price:raw,priceBasis}:x)},mutationId);
+ const next=saveReport(b,d,{...draft,products:draft.products.map(x=>x.id===productId?{...x,price:raw,priceBasis,...(catalogId?{catalogId}: {})}:x)},mutationId);
  const unsaved=reportDrafts(b)[d];
  if(!unsaved)return next;
- return {...next,reportDrafts:{...reportDrafts(next),[d]:{...unsaved,products:unsaved.products.map(x=>x.id===productId&&x.catalogId===row.catalogId&&x.unit===row.unit&&!String(x.price??'').trim()?{...x,price:raw,priceBasis}:x)}}};
+ return {...next,reportDrafts:{...reportDrafts(next),[d]:{...unsaved,products:unsaved.products.map(x=>x.id===productId&&x.catalogId===row.catalogId&&x.unit===row.unit&&!String(x.price??'').trim()?{...x,price:raw,priceBasis,...(catalogId?{catalogId}: {})}:x)}}};
 }
 const heatingDays=b=>Object.keys(records(b)).filter(d=>records(b)[d].heating!=null).sort();
 function heatingPosition(b,d){

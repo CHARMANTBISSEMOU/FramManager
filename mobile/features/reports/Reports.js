@@ -1,5 +1,5 @@
-import React,{useRef,useState} from 'react';
-import {Image,Pressable,View} from 'react-native';
+import React,{useEffect,useRef,useState} from 'react';
+import {Alert,Image,Pressable,View} from 'react-native';
 import {Text} from '../layout/AppText';
 import * as Picker from 'expo-image-picker';
 import {File,Paths} from 'expo-file-system';
@@ -44,6 +44,13 @@ export default function Reports({state,route,go,back,commit}){
  const [notice,setNotice]=useState('');
  const [ageStart,setAgeStart]=useState('1'),[ageEnd,setAgeEnd]=useState(''),[bandPrice,setBandPrice]=useState(''),[useStore,setUseStore]=useState(false),[feedPreview,setFeedPreview]=useState(null);
  const [sourceId]=useState(key);
+ const repairStamp=useRef(null);
+ const repairable=edit&&route.name.startsWith('expense')&&stock.hasRepairableVetPrices(state,route.orgId,route.farmId);
+ useEffect(()=>{
+  if(!repairable||repairStamp.current===route.farmId)return;
+  repairStamp.current=route.farmId;
+  commit(s=>a.can(a.orgOf(s,route.orgId),s.session,'band.expenses.write')&&stock.hasRepairableVetPrices(s,route.orgId,route.farmId)?stock.refreshVetPrices(s,route.orgId,route.farmId,key()):s).catch(e=>setError(e.message));
+ },[repairable,route.farmId]);
  if(!allowed)return <Intro title="Activité indisponible" caption="Ce compte n’a pas l’autorisation d’accéder à cette activité."/>;
  const nav=(name,params={},opts={})=>go({orgId:route.orgId,farmId:route.farmId,bandId:route.bandId,name,...params},opts);
  const fix=(transform,after,override=writeRight)=>{setError('');return commit(s=>a.updateBand(s,route.orgId,route.farmId,route.bandId,transform,override)).then(()=>after?.(),e=>setError(e.message));};
@@ -266,9 +273,17 @@ export default function Reports({state,route,go,back,commit}){
  if(route.name==='expense-price'){
    const row=journal.find(x=>x.id===route.rowId&&x.category==='vet');
    if(!row)return <Intro title="Produit indisponible"/>;
-   if(row.catalogId&&row.amount===null)return <><Intro kicker={K} title="Prix à compléter dans la Pharmacie" caption={row.label}/>
+   const linked=stock.matchVetItem(vetEnabled?vetData:null,{catalogId:row.catalogId,name:row.label,unit:row.unit});
+   if(linked&&row.amount===null){
+    const quote=stock.vetReference(vetData,linked,row.date),later=quote?null:stock.vetReference(vetData,linked,today);
+    const useQuote=q=>{setError('');return commit(s=>pharmacy.applyKnownPrice(s,route,row.date,row.productId,q,q===later?today:row.date,sourceId)).then(back,e=>setError(e.message));};
+    return <><Intro kicker={K} title="Prix à compléter dans la Pharmacie" caption={row.label}/>
     <Tile title={row.label} detail={fr(row.date)+' · Quantité : '+n.format(row.quantity)+' '+(row.unit??'')}/>
-    {stock.canRead(state,route.orgId,route.farmId,'vet')?<Action label="Ouvrir le produit en pharmacie" onPress={()=>go({name:'inventory-item',orgId:route.orgId,farmId:route.farmId,kind:'vet',itemId:row.catalogId})}/>:<Text style={ui.note}>Demandez au responsable de la pharmacie de compléter le prix de l’achat ou son tarif applicable.</Text>}</>;
+    {stock.canRead(state,route.orgId,route.farmId,'vet')?<Action label="Ouvrir le produit en pharmacie" onPress={()=>go({name:'inventory-item',orgId:route.orgId,farmId:route.farmId,kind:'vet',itemId:linked.id})}/>:<Text style={ui.note}>Demandez au responsable de la pharmacie de compléter le prix de l’achat ou son tarif applicable.</Text>}
+    {quote&&edit&&<Action label="Appliquer le prix de la date de consommation" onPress={()=>useQuote(quote)}/>}
+    {!quote&&<Text style={ui.note}>Aucun prix d’achat ou tarif applicable à la date de cette consommation.</Text>}
+    {later&&edit&&<Action mode="outline" label="Appliquer le prix ultérieur à cette consommation" onPress={()=>Alert.alert('Prix postérieur à la consommation', 'Ce prix est daté du '+(later.date??later.effectiveDate)+'. Confirmez que vous souhaitez l’utiliser pour la consommation du '+row.date+'.',[{text:'Annuler',style:'cancel'},{text:'Confirmer',onPress:()=>useQuote(later)}])}/>}
+    {Err}</>;}
    return <><Intro kicker={K} title="Prix à renseigner" caption="Complétez le rapport d’origine sans créer une deuxième dépense."/>
     <Tile tint title={row.label} detail={fr(row.date)+' · Quantité : '+n.format(row.quantity)}/>{edit&&row.amount===null&&<Field label={row.unit?'Prix en FCFA par '+row.unit:'Prix unitaire en FCFA'} value={amount} onChangeText={changeAmount} keyboardType="decimal-pad" maxLength={29}/>}
     {row.amount!==null&&<Tile title="Montant confirmé" detail={cash(row.amount)}/>}

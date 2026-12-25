@@ -16,7 +16,7 @@ jobs:
     params:
       platform: android
       channel: preview
-      message: "Ventes groupées sans blocage de stock, écarts signalés, synchronisation persistante et accueil compact"
+      message: "Ventes groupées, stock déclaratif, connexion persistante, valorisation Pharmacie et accueil compact"
     hooks:
       before_update:
         - run: |

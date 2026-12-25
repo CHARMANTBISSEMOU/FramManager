@@ -190,3 +190,14 @@ test('une sortie et un comptage restent rectifiables, sans créer un nouvel acha
  const d=list(s,ahead,'vet');assert.equal(m.availableMilli(d,'v'),0);assert.equal(d.movements.at(-1).countedMilli,0);
  assert.equal(d.movements.filter(m=>m.receipt).length,1);
 });
+
+test('reçu ancien : prix fiable calculé depuis total et quantité même sans champ rate',()=>{
+ const item={id:'legacy',unit:'g',prices:[]};
+ const receipt={id:'purchase',itemId:'legacy',date:'2024-01-03',deltaMilli:200000,receipt:{milli:200000,measure:'g',amountTotal:1000}};
+ const data={items:[item],movements:[receipt]};
+ const bulk=m.vetReference(data,item,'2024-01-03');assert.equal(bulk.amount,5);assert.deepEqual(bulk.basis,{amount:1000,capacity:200});
+ const packed=m.vetReference({...data,movements:[{...receipt,receipt:{...receipt.receipt,count:2}}]},item,'2024-01-03');
+ assert.equal(packed.amount,500);assert.equal(packed.packaging.capacity,100);assert.deepEqual(packed.basis,{amount:1000,capacity:200});
+ assert.equal(m.vetReference(data,item,'2024-01-02'),null);
+ assert.equal(m.vetReference({...data,movements:[{...receipt,receipt:{...receipt.receipt,amountTotal:null}}]},item,'2024-01-03'),null);
+});
