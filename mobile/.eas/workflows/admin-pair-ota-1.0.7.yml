@@ -16,7 +16,7 @@ jobs:
     params:
       platform: android
       channel: preview
-      message: "Rapport journalier : cumuls des sacs consommés et mortalités jusqu’au jour affiché"
+      message: "Dépenses : modifier et supprimer une ligne par appui long, avec confirmation"
     hooks:
       before_update:
         - run: |

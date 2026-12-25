@@ -9,11 +9,11 @@ export function Action({label,onPress,mode='primary',compact=false,disabled=fals
   <Text style={[ui.actionText,mode==='primary'&&{color:'#FFF'},mode==='danger'&&{color:colors.red}]}>{label}</Text>
  </Pressable>;
 }
-export function Tile({title,detail,onPress,tint=false,icon,children}) {
+export function Tile({title,detail,onPress,onLongPress,tint=false,icon,children}) {
  const spotlight=useSpotlight(title);
  const content=<>{icon&&<View style={ui.icon}><Text style={ui.iconText}>{icon}</Text></View>}<View style={{flex:1,gap:4}}><Text style={ui.tileTitle}>{title}</Text>{detail&&<Text style={ui.muted}>{detail}</Text>}{children}</View>{onPress&&<Text style={ui.chevron} accessibilityElementsHidden>›</Text>}</>;
  const style=[ui.tile,tint&&{backgroundColor:colors.soft},spotlight&&spotlightStyle];
- return onPress?<Pressable accessibilityRole="button" onPress={onPress} style={({pressed})=>[style,pressed&&{opacity:0.75}]}>{content}</Pressable>:<View style={style}>{content}</View>;
+ return onPress||onLongPress?<Pressable accessibilityRole="button" accessibilityHint={onLongPress?"Appui long : options de la dépense":undefined} onPress={onPress??onLongPress} onLongPress={onLongPress} style={({pressed})=>[style,pressed&&{opacity:0.75}]}>{content}</Pressable>:<View style={style}>{content}</View>;
 }
 export function Intro({kicker,title,caption,home=false}) {
  return <View style={ui.intro}>{kicker&&<Text style={ui.kicker}>{kicker}</Text>}<Text accessibilityRole="header" style={[ui.title,home&&ui.homeTitle]}>{title}</Text>{caption&&<Text style={ui.caption}>{caption}</Text>}</View>;

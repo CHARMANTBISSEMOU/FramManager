@@ -48,8 +48,12 @@ export default function Reports({state,route,go,back,commit}){
  const entryDate=route.date??prior?.start;
  const [draft,draw]=useState(()=>b&&entryDate?m.draftShape(b,entryDate):{products:[]});
  const latest=useRef(draft);
- const [category,choose]=useState(route.category??'heating'),[inputDate,changeDate]=useState(()=>route.date??b?.arrivalDate??''),[label,changeLabel]=useState(route.category==='feedManual'?'Aliment':''),[amount,changeAmount]=useState('');
- const [photo,setPhoto]=useState(null);
+ const manualEdit=route.name==='expense-edit'?(b?.manualExpenses??[]).find(x=>x.id===route.rowId):null;
+ const [manualOriginal]=useState(()=>manualEdit?{...manualEdit}:null);
+ const originalCharge=route.name==='expense-quantity'?m.journal(b??{reports:{},manualExpenses:[]}).find(x=>x.id===route.rowId):null;
+ const [chargeRevision]=useState(()=>originalCharge?m.records(b)[originalCharge.date]?.rev:undefined);
+ const [category,choose]=useState(manualEdit?.category??route.category??'heating'),[inputDate,changeDate]=useState(()=>manualEdit?.date??route.date??b?.arrivalDate??''),[label,changeLabel]=useState(manualEdit?.label??(route.category==='feedManual'?'Aliment':'')),[amount,changeAmount]=useState(manualEdit?String(manualEdit.amount):originalCharge?String(originalCharge.quantity??''):'');
+ const [photo,setPhoto]=useState(manualEdit?.attachment??null);
  const [notice,setNotice]=useState('');
  const [ageStart,setAgeStart]=useState('1'),[ageEnd,setAgeEnd]=useState(''),[bandPrice,setBandPrice]=useState(''),[useStore,setUseStore]=useState(false),[feedPreview,setFeedPreview]=useState(null);
  const [sourceId]=useState(key);
@@ -88,6 +92,26 @@ export default function Reports({state,route,go,back,commit}){
  const summary=m.reportSummary(b,prior);
  const journal=m.journal(b);
  const getRows=kind=>journal.filter(e=>e.category===kind);
+ const canChange=row=>!!row&&edit&&(row.source==='manual'||row.category==='heating'||a.can(org,state.session,'band.reports.write'));
+ const editCharge=row=>row.source==='manual'?nav('expense-edit',{rowId:row.id}):row.category==='heating'?nav('expense-heating-day',{date:row.date}):nav('expense-quantity',{rowId:row.id});
+ const removeCharge=row=>{
+  if(!canChange(row))return;
+  const previous=row.source==='manual'?(b.manualExpenses??[]).find(x=>x.id===row.id):null;
+  const rev=row.source==='report'?m.records(b)[row.date]?.rev:undefined;
+  Alert.alert('Supprimer cette dépense ?',row.label+' · '+fr(row.date)+' · '+cash(row.amount)+'\nSeule cette ligne sera retirée. Les autres saisies restent intactes.',[
+   {text:'Annuler',style:'cancel'},{text:'Supprimer',style:'destructive',onPress:()=>{
+    setError('');
+    commit(s=>row.source==='manual'?a.updateBand(s,route.orgId,route.farmId,route.bandId,x=>m.changeManualExpense(x,row.id,null,key(),previous),writeRight):pharmacy.changeReportCharge(s,route,row,null,key(),rev)).catch(e=>setError(e.message));
+   }}]);
+ };
+ const chargeMenu=(title,rows)=>{
+  const eligible=rows.filter(canChange);if(!eligible.length)return;
+  const act=intent=>eligible.length===1?(intent==='modify'?editCharge(eligible[0]):removeCharge(eligible[0])):nav('expense-rows',{rowIds:eligible.map(x=>x.id),intent,title});
+  Alert.alert(title,eligible.length>1?'Choisissez ensuite la journée à corriger.':'Choisissez une action.',[
+   {text:'Annuler',style:'cancel'},{text:'Modifier',onPress:()=>act('modify')},{text:'Supprimer',style:'destructive',onPress:()=>act('delete')}]);
+ };
+ const longCharge=row=>canChange(row)?()=>chargeMenu(row.label,[row]):undefined;
+ const gestureHint=edit?<Text style={ui.muted}>Appui long sur une dépense : modifier ou supprimer.</Text>:null;
  const canConfigureFarm=a.can(org,state.session,'farm.settings');
  const newCatalogItem=catalog=>canConfigureFarm?async value=>{let option;await commit(s=>{const result=a.addFarmCatalogItem(s,route.orgId,route.farmId,catalog,value);option=result.name;return result.state;});return option;}:undefined;
  const reportTo=(d,p=prior,opts={})=>nav('report-day',{date:d,period:m.scopeReportDay(b,p,d)},opts);
@@ -205,24 +229,40 @@ export default function Reports({state,route,go,back,commit}){
    <Action label="Voir le journal des charges" mode="outline" onPress={()=>nav('expense-journal')}/>
   </>;
  }
+ if(route.name==='expense-rows'){
+  const rows=journal.filter(row=>route.rowIds?.includes(row.id)&&canChange(row));
+  return <><Intro kicker={K} title={route.intent==='delete'?'Choisir la dépense à supprimer':'Choisir la dépense à modifier'} caption={route.title}/>
+   {rows.length?rows.map(row=><Tile key={row.id} title={fr(row.date)} detail={row.label+' · '+cash(row.amount)+(row.quantity!=null?' · '+n.format(row.quantity)+(row.unit?' '+row.unit:''):'')} onPress={()=>route.intent==='delete'?removeCharge(row):editCharge(row)} onLongPress={longCharge(row)}/>):<Text style={ui.muted}>Aucune autre dépense à corriger.</Text>}{Err}
+  </>;
+ }
+ if(route.name==='expense-quantity'){
+  if(!originalCharge||!canChange(originalCharge))return <Intro title="Dépense indisponible"/>;
+  const row=originalCharge;
+  return <><Intro kicker={K} title="Modifier la consommation" caption={row.label+' · '+fr(row.date)}/>
+   <Field label={row.category==='feed'?'Quantité consommée (sacs)':'Quantité consommée ('+(row.unit??'g ou ml')+')'} value={amount} onChangeText={changeAmount} keyboardType="decimal-pad"/>
+   <Tile title="Montant actuel" detail={cash(row.amount)}/>
+   <Text style={ui.note}>Le prix confirmé reste inchangé ; le montant et le stock lié seront recalculés. Pour modifier un prix, utilisez le tarif ou la Pharmacie.</Text>
+   {Err}<Action label="Enregistrer la correction" onPress={()=>commit(s=>pharmacy.changeReportCharge(s,route,row,{quantity:amount},sourceId,chargeRevision)).then(back,e=>setError(e.message))}/>
+  </>;
+ }
  if(route.name==='expense-vet'){
-  const groups=m.vetExpenses(b),missing=groups.reduce((sum,x)=>sum+x.missingCount,0);
+  const groups=m.vetExpenses(b,true),missing=groups.reduce((sum,x)=>sum+x.missingCount,0);
   return <><Intro kicker={K} title="Produits vétérinaires" caption="Coût cumulé par produit pour cette bande."/>
-   <Tile tint title={cash(groups.reduce((sum,x)=>sum+x.amount,0))} detail={'Charges confirmées'+(missing?' · '+missing+' prix à compléter':'')}/>
+   {gestureHint}<Tile tint title={cash(groups.reduce((sum,x)=>sum+x.amount,0))} detail={'Charges confirmées'+(missing?' · '+missing+' prix à compléter':'')}/>
    {groups.length?groups.map(x=><Tile key={x.id} title={x.label}
     detail={(x.pricedCount?cash(x.amount)+(x.missingCount?' confirmés':''):'Non valorisé')+(x.missingCount?' · '+x.missingCount+' prix à compléter':'')}
-    onPress={x.missingRowId?()=>nav('expense-price',{rowId:x.missingRowId}):undefined}/>):<Text style={ui.muted}>Aucun produit vétérinaire utilisé.</Text>}
-   {!!missing&&<Action mode="outline" label="Prix à compléter" onPress={()=>nav('expense-pending')}/>}
+    onPress={x.missingRowId?()=>nav('expense-price',{rowId:x.missingRowId}):undefined} onLongPress={x.rows.some(canChange)?()=>chargeMenu(x.label,x.rows):undefined}/>):<Text style={ui.muted}>Aucun produit vétérinaire utilisé.</Text>}
+   {Err}{!!missing&&<Action mode="outline" label="Prix à compléter" onPress={()=>nav('expense-pending')}/>}
   </>;
  }
  if(route.name==='expense-heating'){
   const days=m.heatingDays(b),manual=getRows('heating').filter(x=>x.source==='manual');
-  return <><Intro kicker={K} title="Chauffage" caption="Choisissez le jour à corriger."/>
+  return <><Intro kicker={K} title="Chauffage" caption="Choisissez le jour à corriger."/>{gestureHint}
    {days.length?days.map(date=>{
     const row=m.records(b)[date];
-    return <Tile key={date} title={fr(date)} detail={(row.fuel?.type?row.fuel.type+' · ':'')+cash(row.heating)} onPress={()=>nav('expense-heating-day',{date})}/>;
+    return <Tile key={date} title={fr(date)} detail={(row.fuel?.type?row.fuel.type+' · ':'')+cash(row.heating)} onPress={()=>nav('expense-heating-day',{date})} onLongPress={longCharge(getRows('heating').find(x=>x.date===date&&x.source==='report'))}/>;
    }):<Text style={ui.muted}>Aucun chauffage renseigné dans les rapports.</Text>}
-   {!!manual.length&&<><Section>Dépenses saisies séparément</Section>{manual.map(x=><Tile key={x.id} title={x.label} detail={fr(x.date)+' · '+cash(x.amount)}/>)}</>}
+   {!!manual.length&&<><Section>Dépenses saisies séparément</Section>{manual.map(x=><Tile key={x.id} title={x.label} detail={fr(x.date)+' · '+cash(x.amount)} onLongPress={longCharge(x)}/>)}</>}{Err}
   </>;
  }
  if(route.name==='expense-heating-day'){
@@ -256,11 +296,11 @@ export default function Reports({state,route,go,back,commit}){
  }
  if(route.name==='expense-pending'){
    const missing=journal.filter(x=>x.amount===null);
-   return <><Intro kicker={K} title="Prix à compléter" caption="Ces dépenses ne sont pas encore comprises dans le résultat."/>
-    {missing.length?missing.map(x=><Tile key={x.id} title={x.label} detail={fr(x.date)+' · Prix manquant'} onPress={x.category==='vet'?()=>nav('expense-price',{rowId:x.id}):x.category==='feed'&&edit?()=>nav(a.can(org,state.session,'band.manage')?'feed-store-link':'expense-feed-price',{date:x.date}):undefined}/>):<Text style={ui.muted}>Tous les prix sont renseignés.</Text>}
+   return <><Intro kicker={K} title="Prix à compléter" caption="Ces dépenses ne sont pas encore comprises dans le résultat."/>{gestureHint}
+    {missing.length?missing.map(x=><Tile key={x.id} title={x.label} detail={fr(x.date)+' · Prix manquant'} onPress={x.category==='vet'?()=>nav('expense-price',{rowId:x.id}):x.category==='feed'&&edit?()=>nav(a.can(org,state.session,'band.manage')?'feed-store-link':'expense-feed-price',{date:x.date}):undefined} onLongPress={longCharge(x)}/>):<Text style={ui.muted}>Tous les prix sont renseignés.</Text>}{Err}
    </>;
  }
- if(route.name==='expense-add'){
+ if(route.name==='expense-add'||route.name==='expense-edit'){
    async function pick(){
      try{
       const result=await Picker.launchImageLibraryAsync({mediaTypes:['images'],quality:0.82});
@@ -271,14 +311,14 @@ export default function Reports({state,route,go,back,commit}){
       new File(uri).copy(dst);setPhoto(dst.uri);
      }catch{setError('Impossible de conserver ce justificatif sur le téléphone.');}
    }
-   if(!edit)return <Intro title="Bande en lecture seule"/>;
-   return <><Intro kicker={K} title="Ajouter une dépense" caption="Chauffage ou charge absente des rapports."/>
-    <Text style={ui.fieldLabel}>Catégorie</Text><View style={ui.pair}>{[['heating','Chauffage'],['misc','Dépenses diverses'],...(b.feedCostMode==='manual'?[['feedManual','Aliment']]:[])].map(([k,t])=><View key={k} style={ui.fill}><Action mode={k===category?'quiet':'outline'} label={t} onPress={()=>{choose(k);changeLabel(k==='feedManual'?'Aliment':'');}}/></View>)}</View>
-    <Field label="Date" value={inputDate} onChangeText={changeDate} placeholder="AAAA-MM-JJ" maxLength={10}/>{category==='misc'?<Choice label="Libellé" value={label} items={miscChoices} onCreate={newCatalogItem('miscLabels')} createLabel="Créer un libellé" onChange={changeLabel}/>:<Field label="Libellé" value={label} onChangeText={changeLabel} maxLength={120}/>}<Field label="Montant en FCFA" value={amount} onChangeText={changeAmount} keyboardType="number-pad" maxLength={13}/>
+   if(!edit||route.name==='expense-edit'&&!manualOriginal)return <Intro title="Dépense indisponible"/>;
+   return <><Intro kicker={K} title={manualOriginal?"Modifier la dépense":"Ajouter une dépense"} caption={manualOriginal?manualOriginal.label:"Chauffage ou charge absente des rapports."}/>
+    {!manualOriginal&&<><Text style={ui.fieldLabel}>Catégorie</Text><View style={ui.pair}>{[['heating','Chauffage'],['misc','Dépenses diverses'],...(b.feedCostMode==='manual'?[['feedManual','Aliment']]:[])].map(([k,t])=><View key={k} style={ui.fill}><Action mode={k===category?'quiet':'outline'} label={t} onPress={()=>{choose(k);changeLabel(k==='feedManual'?'Aliment':'');}}/></View>)}</View></>}
+    <Field label="Date" value={inputDate} onChangeText={changeDate} placeholder="AAAA-MM-JJ" maxLength={10}/>{category==='misc'&&!manualOriginal?<Choice label="Libellé" value={label} items={miscChoices} onCreate={newCatalogItem('miscLabels')} createLabel="Créer un libellé" onChange={changeLabel}/>:<Field label="Libellé" value={label} onChangeText={changeLabel} maxLength={120}/>}<Field label="Montant en FCFA" value={amount} onChangeText={changeAmount} keyboardType="number-pad" maxLength={13}/>
     <Text style={ui.fieldLabel}>Justificatif facultatif</Text><Action label={photo?'Changer la photo':'＋ Ajouter une photo'} mode="outline" onPress={pick}/>
     {photo&&<Image accessibilityLabel="Justificatif sélectionné" source={{uri:photo}} style={{width:80,height:64,borderRadius:6}}/>}
     <Tile tint title="Pas de double saisie" detail="Pour l’aliment et les produits déjà déclarés, ouvrez les charges calculées."/>
-    {Err}<Action label="Enregistrer la dépense" onPress={()=>fix(x=>m.addExpense(x,{id:sourceId,category,date:inputDate,label,amount,attachment:photo}),back)}/>
+    {Err}<Action label={manualOriginal?"Enregistrer la modification":"Enregistrer la dépense"} onPress={()=>fix(x=>manualOriginal?m.changeManualExpense(x,manualOriginal.id,{date:inputDate,label,amount,attachment:photo},sourceId,manualOriginal):m.addExpense(x,{id:sourceId,category,date:inputDate,label,amount,attachment:photo}),back)}/>
    </>;
  }
  if(route.name==='expense-price'){
@@ -327,7 +367,7 @@ export default function Reports({state,route,go,back,commit}){
  const kind=route.name==='expense-feed'?'feed':route.name==='expense-vet'?'vet':null;
  const list=kind?getRows(kind):route.name==='expense-manual'?getRows('misc'):journal;
  const title=kind==='feed'?'Coût de l’aliment':kind==='vet'?'Produits vétérinaires':route.name==='expense-manual'?'Dépenses diverses':'Journal des charges';
- return <><Intro kicker={K} title={title} caption={kind==='feed'?'Les quantités viennent des rapports de la bande.':undefined}/>
+ return <><Intro kicker={K} title={title} caption={kind==='feed'?'Les quantités viennent des rapports de la bande.':undefined}/>{gestureHint}
   {!kind&&route.name==='expense-journal'&&<Tile tint title="Montant de départ" detail={cash(b.costs)+' · Valeur initiale de la bande'}/>}
   {kind==='feed'&&<Tile tint title={cash(list.reduce((sum,x)=>sum+(x.amount??0),0))} detail={b.feedCostMode==='manual'?'Achats saisis dans les dépenses':n.format(list.filter(x=>x.amount!==null).reduce((sum,x)=>sum+(x.quantity??0),0))+' sacs valorisés'}/>}
   {kind==='feed'&&<>
@@ -337,15 +377,15 @@ export default function Reports({state,route,go,back,commit}){
     <Action mode="quiet" label={b.feedCostMode==='manual'?'Utiliser les quantités des rapports':'Utiliser les achats saisis dans les dépenses'} onPress={()=>fix(x=>({...x,feedCostMode:x.feedCostMode==='manual'?'computed':'manual'}))}/>
     {b.feedCostMode==='manual'&&<Action mode="outline" label="Ajouter un achat d’aliment" onPress={()=>nav('expense-add',{category:'feedManual'})}/>}</>}
    {Err}<Section>{b.feedCostMode==='manual'?'Achats saisis':'Consommation par âge et tarif'}</Section></>}
-  {kind==='feed'&&b.feedCostMode!=='manual'?(m.feedPeriods(b).length?m.feedPeriods(b).map((p,i)=><View key={p.from+'/'+i} style={ui.box}>
-   <Text style={ui.tileTitle}>{p.age} · {p.formula}</Text><Text style={ui.muted}>{'J'+p.firstDay+' à J'+p.lastDay+' · '+p.days+' jour(s) · '+fr(p.from)+' au '+fr(p.to)}</Text>
+  {kind==='feed'&&b.feedCostMode!=='manual'?(m.feedPeriods(b).length?m.feedPeriods(b).map((p,i)=>{const rows=list.filter(x=>x.source==='report'&&x.date>=p.from&&x.date<=p.to);const menu=rows.some(canChange)?()=>chargeMenu(p.age+' · '+p.formula,rows):undefined;return <Tile key={p.from+'/'+i} title={p.age+' · '+p.formula} onLongPress={menu}>
+   <Text style={ui.muted}>{'J'+p.firstDay+' à J'+p.lastDay+' · '+p.days+' jour(s) · '+fr(p.from)+' au '+fr(p.to)}</Text>
    <Text style={ui.muted}>{p.code?'Tarif '+p.code+' · '+(p.storeName??'Magasin'):'Prix de bande'} · {cash(p.price)} / sac</Text>
    <View style={ui.moneyRow}><Text style={ui.fieldLabel}>{n.format(p.quantity)} sacs</Text><Text style={ui.metricVal}>{cash(p.amount)}</Text></View>
    {p.missingQuantity>0&&<Text style={ui.error}>{n.format(p.missingQuantity)} sacs non valorisés</Text>}
    {p.recordedDays<p.days&&<Text style={ui.muted}>{p.recordedDays} jours renseignés sur {p.days}</Text>}
-  </View>):<Text style={ui.muted}>Aucune consommation enregistrée.</Text>):list.length?list.map(x=><View key={x.id} style={{gap:5}}><Tile title={x.label} detail={fr(x.date)+' · '+cash(x.amount)+(x.feedRate?.tariffCode?' · '+cash(x.feedRate.price)+' / sac · Tarif '+x.feedRate.tariffCode+' · '+x.feedRate.storeName:x.source==='report'?' · Rapport d’origine':' · Saisie manuelle')} onPress={x.category==='vet'?()=>nav('expense-price',{rowId:x.id}):x.category==='heating'&&x.source==='report'?()=>nav('expense-heating-day',{date:x.date}):x.source==='report'&&canReadReport?()=>reportTo(x.date):undefined}/>
+  </Tile>}):<Text style={ui.muted}>Aucune consommation enregistrée.</Text>):list.length?list.map(x=><View key={x.id} style={{gap:5}}><Tile title={x.label} detail={fr(x.date)+' · '+cash(x.amount)+(x.feedRate?.tariffCode?' · '+cash(x.feedRate.price)+' / sac · Tarif '+x.feedRate.tariffCode+' · '+x.feedRate.storeName:x.source==='report'?' · Rapport d’origine':' · Saisie manuelle')} onPress={x.category==='vet'?()=>nav('expense-price',{rowId:x.id}):x.category==='heating'&&x.source==='report'?()=>nav('expense-heating-day',{date:x.date}):x.source==='report'&&canReadReport?()=>reportTo(x.date):undefined} onLongPress={longCharge(x)}/>
    {x.attachment&&<Image accessibilityLabel={'Justificatif : '+x.label} source={{uri:x.attachment}} style={{width:92,height:76,borderRadius:7}}/>}</View>):<Text style={ui.muted}>Aucune ligne enregistrée ici.</Text>}
   {kind==='feed'&&<><Tile tint title="Corriger à la source" detail={'Quantités : rapport d’origine.\nPrix : choisir un tarif du Magasin ou un prix manuel facultatif.'}/>{canReadReport&&<Action mode="outline" label="Ouvrir les rapports d’origine" onPress={()=>nav('report-period')}/>}</>}
-  {route.name==='expense-manual'&&edit&&<Action label="Ajouter une dépense" onPress={()=>nav('expense-add')}/>}
+  {Err}{route.name==='expense-manual'&&edit&&<Action label="Ajouter une dépense" onPress={()=>nav('expense-add')}/>}
  </>;
 }

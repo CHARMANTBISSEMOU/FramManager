@@ -86,4 +86,30 @@ function applyKnownPrice(state,{orgId,farmId,bandId},day,productId,expectedQuote
  const inventory=inv.reconcileReports(data,bandId,[updated.reports[day]],state.session,'vet');
  return inventory===data?next:{...next,organisations:next.organisations.map(o=>o.id!==orgId?o:{...o,farms:o.farms.map(f=>f.id!==farmId?f:{...f,inventory:{...f.inventory,vet:inventory}})})};
 }
-module.exports={choices,select,save,createAndSelect,priceDraft,applyKnownPrice};
+function changeReportCharge(state,route,row,input,mutationId,expectedRev){
+ const {orgId,farmId,bandId}=route,org=a.orgOf(state,orgId),farm=org?.farms.find(f=>f.id===farmId);
+ if(!a.can(org,state.session,'band.expenses.write'))throw Error('Modification de dépense non autorisée.');
+ const right=row.category==='heating'?'band.expenses.write':'band.reports.write';
+ let before,after;
+ const next=a.updateBand(state,orgId,farmId,bandId,b=>{
+  before=m.records(b)[row.date];
+  const changed=m.changeReportExpense(b,row,input,mutationId,expectedRev);
+  after=m.records(changed)[row.date];return changed;
+ },right);
+ if(before===after||row.category==='heating')return next;
+ const kind=row.category==='feed'?'feed':'vet',data=farm.inventory?.[kind];
+ if(!data)return next;
+ const source=kind==='feed'?'feed-report':'vet-report';
+ const itemId=kind==='feed'?before.feedStockId:before.products.find(x=>x.id===row.productId)?.catalogId;
+ if(!itemId)return next;
+ // Limit reconciliation to the affected product, even if several occur that day.
+ const subset={...data,items:data.items.filter(x=>x.id===itemId),movements:data.movements.filter(x=>x.itemId===itemId)};
+ if(!inv.enabled(org,kind)&&!subset.movements.some(x=>x.source===source&&x.bandId===bandId&&x.date===row.date))return next;
+ const result=inv.reconcileReports(subset,bandId,[after],state.session,kind);
+ let additions=result.movements.slice(subset.movements.length);
+ if(!inv.enabled(org,kind))additions=additions.filter(x=>x.deltaMilli>0);
+ if(!additions.length)return next;
+ const inventory={...farm.inventory,[kind]:{...data,movements:[...data.movements,...additions]}};
+ return {...next,organisations:next.organisations.map(o=>o.id!==orgId?o:{...o,farms:o.farms.map(f=>f.id!==farmId?f:{...f,inventory})})};
+}
+module.exports={choices,select,save,createAndSelect,priceDraft,applyKnownPrice,changeReportCharge};

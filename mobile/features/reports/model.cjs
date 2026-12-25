@@ -141,6 +141,67 @@ function addExpense(b,input){
  const entry={id:input.id,date:input.date,category:input.category,label,amount,attachment:input.attachment??null};
  return {...b,manualExpenses:[...(b.manualExpenses??[]),entry],localOutbox:[...queue(b),{id:input.id,kind:'expense',key:input.id,baseRevision:null,payload:entry}]};
 }
+function changeManualExpense(b,id,input,mutationId,expected){
+ assertActive(b);
+ if(!mutationId)throw new Error('Identifiant de correction absent.');
+ if(queue(b).some(x=>x.id===mutationId))return b;
+ const previous=(b.manualExpenses??[]).find(x=>x.id===id);
+ if(!previous||JSON.stringify(previous)!==JSON.stringify(expected))throw new Error('Cette dépense a changé. Rouvrez-la pour la vérifier.');
+ let entry=null;
+ if(input!==null){
+  const checked=addExpense({...b,manualExpenses:[],localOutbox:[]},{...input,id,category:previous.category,attachment:input.attachment??previous.attachment}).manualExpenses[0];
+  entry={...previous,...checked};
+  if(JSON.stringify(entry)===JSON.stringify(previous))return b;
+ }
+ return {...b,manualExpenses:(b.manualExpenses??[]).flatMap(x=>x.id!==id?[x]:entry?[entry]:[]),
+  localOutbox:[...queue(b),{id:mutationId,kind:'expense',key:id,baseRevision:previous.serverRevision??null,payload:entry??{...previous,deleted:true}}]};
+}
+// Only change the specific charge inside its original daily report.
+function changeReportExpense(b,row,input,mutationId,expectedRev){
+ assertActive(b);
+ if(!mutationId)throw new Error('Identifiant de correction absent.');
+ if(queue(b).some(x=>x.id===mutationId))return b;
+ const date=row.date,previous=records(b)[date];
+ if(!previous||previous.rev!==expectedRev)throw new Error('Ce rapport a changé. Rouvrez la dépense.');
+ if(row.source!=='report'||!['feed','vet','heating'].includes(row.category))throw new Error('Dépense du rapport introuvable.');
+ const pending=reportDrafts(b)[date],entry={...previous};
+ let patch=null;
+ const same=(a,c)=>JSON.stringify(a??null)===JSON.stringify(c??null);
+ const conflict=()=>{throw new Error('Cette ligne a un brouillon différent. Corrigez ou enregistrez le rapport avant de poursuivre.');};
+ if(row.category==='feed'){
+  if(previous.sacks==null)throw new Error('Consommation introuvable.');
+  if(pending){try{if(num(pending.sacks,'Aliment',{fraction:true})!==previous.sacks)conflict();}catch{conflict();}}
+  const sacks=input===null?null:num(input.quantity,'Quantité en sacs',{required:true,fraction:true});
+  if(sacks===previous.sacks)return b;
+  entry.sacks=sacks;
+  if(sacks===null)entry.feedStockId=null;
+  patch={sacks:sacks===null?'':String(sacks)};
+ }else if(row.category==='heating'){
+  if(previous.heating==null)throw new Error('Chauffage introuvable.');
+  if(input!==null)throw new Error('Utilisez la correction du chauffage.');
+  if(pending){const draftFuel=readFuel(pending.fuel);const draftHeat=draftFuel?Math.round(draftFuel.quantity*draftFuel.price):num(pending.heating,'Chauffage');
+   if(draftHeat!==previous.heating||!same(draftFuel,previous.fuel))conflict();}
+  entry.heating=null;entry.fuel=null;patch={heating:'',fuel:null};
+ }else{
+  const product=previous.products.find(x=>x.id===row.productId);
+  if(!product)throw new Error('Produit du rapport introuvable.');
+  if(pending){
+   const pd=(pending.products??[]).find(x=>x.id===product.id);
+   if(!pd||pd.name!==product.name||pd.catalogId!==product.catalogId||pd.unit!==product.unit||num(pd.quantity,'Quantité',{fraction:true})!==product.quantity)conflict();
+  }
+  const quantity=input===null?null:num(input.quantity,'Quantité',{required:true,fraction:true});
+  if(quantity===0)throw new Error('La quantité doit être supérieure à zéro ; utilisez Supprimer pour retirer la ligne.');
+  if(quantity===product.quantity)return b;
+  if(quantity!==null&&(!vet.measures.includes(product.unit)||product.price!=null&&!Number.isSafeInteger(vetAmount({...product,quantity}))))throw new Error('Vérifiez l’unité et le montant de ce produit.');
+  entry.products=previous.products.flatMap(x=>x.id!==product.id?[x]:quantity===null?[]:[{...x,quantity}]);
+  if(pending)patch={products:pending.products.flatMap(x=>x.id!==product.id?[x]:quantity===null?[]:[{...x,quantity:String(quantity)}])};
+ }
+ entry.rev=(previous.rev??0)+1;
+ return {...b,...(row.category==='feed'?{sacks:Math.round(((b.sacks??0)-(previous.sacks??0)+(entry.sacks??0))*1000)/1000}:{}),
+  ...(pending&&patch?{reportDrafts:{...reportDrafts(b),[date]:{...pending,...patch}}}:{}),
+  reports:{...records(b),[date]:entry},
+  localOutbox:[...queue(b),{id:mutationId,kind:'report',key:date,baseRevision:previous.serverRevision??null,payload:entry}]};
+}
 function priceProduct(b,d,productId,raw,mutationId,priceBasis,catalogId){
  const r=records(b)[d], row=r?.products.find(x=>x.id===productId);
  if(!r||!row)throw new Error('Produit du rapport introuvable.');
@@ -188,7 +249,7 @@ function journal(b){
  return entries.sort((a,b)=>(b.date??'').localeCompare(a.date??''));
 }
 // Veterinary expenses are a read-only aggregation of the original accounting rows.
-function vetExpenses(b){
+function vetExpenses(b,includeRows=false){
  const rows=journal(b).filter(x=>x.category==='vet');
  const nameKey=x=>String(x.label??'').trim().normalize('NFC').toLocaleLowerCase('fr-FR').replace(/\s+/g,' ');
  const idsByName=new Map();
@@ -201,6 +262,7 @@ function vetExpenses(b){
   const id=catalogId?'catalog:'+catalogId:'name:'+nameKey(x);
   let g=groups.get(id);
   if(!g){g={id,label:x.label,amount:0,pricedCount:0,missingCount:0,missingRowId:null};groups.set(id,g);}
+  if(includeRows)(g.rows??=[]).push(x);
   if(x.amount===null){g.missingCount++;g.missingRowId??=x.id;}
   else{g.amount+=x.amount;g.pricedCount++;}
  }
@@ -233,4 +295,4 @@ function feedPeriods(b){
  return periods;
 }
 const totalCharges=b=>journal(b).reduce((sum,x)=>sum+(x.amount??0),settings.effectiveAmount(b,'costs'));
-module.exports={heatingTotal,vetPreview,stamp,addDays,bandDay,period,scopeReportDay,records,reportDrafts,draftShape,saveDraft,saveReport,saveReportPeriod,reportEntered,cumulativeThroughDay,reportSummary,addExpense,priceProduct,heatingDays,heatingPosition,editHeating,journal,vetExpenses,feedPeriods,totalCharges};
+module.exports={heatingTotal,vetPreview,stamp,addDays,bandDay,period,scopeReportDay,records,reportDrafts,draftShape,saveDraft,saveReport,saveReportPeriod,reportEntered,cumulativeThroughDay,reportSummary,addExpense,changeManualExpense,changeReportExpense,priceProduct,heatingDays,heatingPosition,editHeating,journal,vetExpenses,feedPeriods,totalCharges};

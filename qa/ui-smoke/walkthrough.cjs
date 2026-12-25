@@ -1,7 +1,7 @@
 const {build}=require('esbuild'),R=require('react'),{create,act}=require('react-test-renderer'),assert=require('node:assert/strict'),path=require('node:path');
 globalThis.IS_REACT_ACT_ENVIRONMENT=true;
 const fake=(name)=>R.forwardRef((props,ref)=>R.createElement(name,{...props,ref}));
-let lastAlert=null, raw=null, frame=null, shared=null;
+let lastAlert=null, lastButtons=[], raw=null, frame=null, shared=null;
 global.requestAnimationFrame=fn=>(frame=fn,1);
 global.cancelAnimationFrame=()=>{frame=null;};
 const flatten=v=> Array.isArray(v)?Object.assign({},...v.map(flatten)):v||{};
@@ -9,7 +9,7 @@ const rn={
  ...Object.fromEntries(['View','Text','TextInput','Pressable','ScrollView','Image','Switch','StatusBar','SafeAreaView','SafeAreaProvider','KeyboardAvoidingView','ActivityIndicator','Modal'].map(n=>[n,fake(n)])),
  StyleSheet:{create:v=>v,flatten,hairlineWidth:1},Platform:{OS:'android',select:o=>o.android??o.default},useWindowDimensions:()=>({width:360,height:720,scale:2,fontScale:1}),
  Keyboard:{metrics:()=>undefined,addListener:()=>({remove(){}})},BackHandler:{addEventListener:()=>({remove(){}})},Linking:{openURL:async()=>{}},
- Alert:{alert:title=>{lastAlert=title;}},UIManager:{},findNodeHandle:()=>null,Dimensions:{get:()=>({width:360,height:720})}
+ Alert:{alert:(title,message,buttons)=>{lastAlert=title;lastButtons=buttons??[];}},UIManager:{},findNodeHandle:()=>null,Dimensions:{get:()=>({width:360,height:720})}
 };
 rn.TextInput.State={currentlyFocusedInput:()=>null};
 const mocks={'react-native':rn,'react-native-safe-area-context':rn,'expo-status-bar':rn,'expo-sqlite/kv-store':{getItem:async()=>raw,setItem:async(_,x)=>raw=x},'expo-updates':{isEnabled:false},
@@ -45,6 +45,8 @@ function insideBlueForm(label,color='#E3F2FD'){
  while(node){if(flatten(node.props.style).backgroundColor===color)return;node=node.parent;}
  assert.fail('Fond bleu clair absent autour de '+label);
 }
+async function hold(label){const n=choose(label);assert(n&&typeof n.props.onLongPress==='function','Appui long absent : '+label);await act(async()=>{n.props.onLongPress();await timeout();});}
+async function alertOption(label){const button=lastButtons.find(x=>x.text===label);assert(button,'Option absente : '+label);await act(async()=>{await button.onPress?.();await timeout();});}
 const back=()=>tap('Retour');
 async function toggle(label,value){const n=root.root.findAllByType('Switch').find(x=>x.props.accessibilityLabel===label);assert(n,'Interrupteur absent : '+label);await act(async()=>{await n.props.onValueChange(value);await timeout();});}
 async function follow(label,target){await tap(label);has(target); await back();}
@@ -247,6 +249,29 @@ async function follow(label,target){await tap(label);has(target); await back();}
  await tap('Jour 2 ›');has('5,5 sacs');has('6 morts');assert.equal(currentBand().reports[firstDate].sacks,2);
  await tap('Jour 3 ›');has('25,5 sacs');has('16 morts');await tap('‹ Jour 2');has('5,5 sacs');has('6 morts');
  await tap('‹ Jour 1');has('2,5 sacs');has('4 morts');
+ await act(async()=>root.unmount());
+ // Revenir aux dépenses et modifier/supprimer une dépense sans ressaisie du rapport.
+ const expenseState=JSON.parse(raw),expenseFarm=expenseState.organisations[0].farms[0];
+ let expenseBand=expenseFarm.bands[0];expenseBand.reportDrafts={};
+ expenseBand=reportModel.addExpense(expenseBand,{id:'test-expense',category:'misc',date:firstDate,label:'Transport test',amount:'1000'});
+ expenseFarm.bands[0]=expenseBand;raw=JSON.stringify(expenseState);await render();
+ await tap('Entreprise essai');await tap('Ferme essai');await tap('Bande essai');await tap('Dépenses');await tap('Dépenses diverses');
+ await hold('Transport test');await alertOption('Modifier');has('Modifier la dépense');await input('Libellé','Transport corrigé');await input('Montant en FCFA','1500');await tap('Enregistrer la modification');
+ assert.equal(currentBand().manualExpenses.find(x=>x.id==='test-expense').amount,1500);
+ await hold('Transport corrigé');await alertOption('Supprimer');assert.match(lastAlert,/Supprimer cette dépense/);await alertOption('Annuler');assert.equal(currentBand().manualExpenses.length,1);
+ await hold('Transport corrigé');await alertOption('Supprimer');await alertOption('Supprimer');assert.equal(currentBand().manualExpenses.length,0);
+ await back();await tap('Chauffage');const firstLabel=new Intl.DateTimeFormat('fr-FR',{dateStyle:'long',timeZone:'UTC'}).format(new Date(firstDate+'T00:00:00Z'));
+ await hold(firstLabel);await alertOption('Supprimer');await alertOption('Supprimer');
+ assert.equal(currentBand().reports[firstDate].heating,null);assert.equal(currentBand().reports[firstDate].sacks,2);assert.equal(currentBand().reports[firstDate].deaths,1);
+ await back();await tap('Produits vétérinaires');await hold('Produit liquide');await alertOption('Modifier');has('Choisir la dépense à modifier');await tap(firstLabel);has('Modifier la consommation');await input('Quantité consommée (ml)','50');await tap('Enregistrer la correction');
+ assert.equal(currentBand().reports[firstDate].products[0].quantity,50);assert.equal(currentBand().reports[firstDate].products[0].price,3);
+ await hold(firstLabel);await alertOption('Supprimer');await alertOption('Supprimer');assert.equal(currentBand().reports[firstDate].products.length,0);
+ assert.equal(currentBand().reports[nextDate].products.length,1);
+ await back();await back();await tap('Aliment');
+ const group=reportModel.feedPeriods(currentBand())[0];await hold(group.age+' · '+group.formula);await alertOption('Modifier');
+ if(choose(firstLabel))await tap(firstLabel);
+ has('Modifier la consommation');await input('Quantité consommée (sacs)','1,5');await tap('Enregistrer la correction');
+ assert.equal(currentBand().reports[firstDate].sacks,1.5);assert.equal(currentBand().reports[nextDate].sacks,3);
  await act(async()=>root.unmount());
  console.log('Parcours réel JSX simulé: Accueil, Paramètres, Retour de 44dp, persistance, Entreprise, Ferme, Bande, Rapports, Ventes, Dépenses, Résultat, annulation de l’archivage, achat et application du tarif Magasin, Pharmacie (achat, inventaire, prévision et partage PDF simulé).');
 })().catch(e=>{console.error(e);process.exitCode=1;});
