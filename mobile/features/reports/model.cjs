@@ -98,6 +98,28 @@ function saveReport(b,d,draft,mutationId,feedItems,state){
   sacks:Math.round((b.sacks+(sacks??0)-(previous?.sacks??0))*1000)/1000,reports:{...records(b),[d]:entry},reportDrafts:drafts,
   localOutbox:[...queue(b),{id:mutationId,kind:'report',key:d,baseRevision:previous?.serverRevision??null,payload:entry}]};
 }
+// Daily cumulative quantities are a preview, never a change to the band or its stock.
+function cumulativeThroughDay(b,d,currentDraft){
+ const saved=records(b), drafts=reportDrafts(b);
+ const dates=[...new Set([...Object.keys(saved),...Object.keys(drafts),d])].filter(date=>date>=b.arrivalDate&&date<=d);
+ const result={};
+ for(const field of ['deaths','sacks']){
+  let total=0,provisional=false,invalid=false;
+  for(const date of dates){
+   const entry=saved[date];
+   const pending=date===d&&currentDraft!==undefined?currentDraft:drafts[date];
+   const options={fraction:field==='sacks'};
+   try{
+    const original=num(entry?.[field],field,options);
+    const value=pending?num(pending[field],field,options):original;
+    if(pending&&value!==original)provisional=true;
+    total+=value??0;
+   }catch{invalid=true;provisional=true;}
+  }
+  result[field]={total:field==='sacks'?Math.round(total*1000)/1000:total,provisional,invalid};
+ }
+ return result;
+}
 function reportSummary(b,p){
  const list=Object.keys(records(b)).filter(d=>d>=p.start&&d<=p.end);
  const draft=Object.keys(reportDrafts(b)).filter(d=>d>=p.start&&d<=p.end).sort()[0];
@@ -211,4 +233,4 @@ function feedPeriods(b){
  return periods;
 }
 const totalCharges=b=>journal(b).reduce((sum,x)=>sum+(x.amount??0),settings.effectiveAmount(b,'costs'));
-module.exports={heatingTotal,vetPreview,stamp,addDays,bandDay,period,scopeReportDay,records,reportDrafts,draftShape,saveDraft,saveReport,saveReportPeriod,reportEntered,reportSummary,addExpense,priceProduct,heatingDays,heatingPosition,editHeating,journal,vetExpenses,feedPeriods,totalCharges};
+module.exports={heatingTotal,vetPreview,stamp,addDays,bandDay,period,scopeReportDay,records,reportDrafts,draftShape,saveDraft,saveReport,saveReportPeriod,reportEntered,cumulativeThroughDay,reportSummary,addExpense,priceProduct,heatingDays,heatingPosition,editHeating,journal,vetExpenses,feedPeriods,totalCharges};

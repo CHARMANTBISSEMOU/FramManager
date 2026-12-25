@@ -144,7 +144,8 @@ async function follow(label,target){await tap(label);has(target); await back();}
  const open=root.root.findAllByType('Pressable').find(n=>n.findAllByType('Text').some(t=>text(t).startsWith('Ouvrir les ')));assert(open);
  await act(async()=>{await open.props.onPress();await timeout();});
  assert(!root.root.findAllByType('TextInput').some(x=>x.props.accessibilityLabel==='Quantité'));
- await input('Aliment consommé (sacs)','2');
+ has('0 sacs');has('0 morts');
+ await input('Aliment consommé (sacs)','2');has('2 sacs');has('Provisoire');
  await tap('Chauffage');insideBlueForm('Quantité');await tap('Type de chauffage');await tap('Gaz');await input('Quantité','2');await input('Prix unitaire','2000');has('Total chauffage du jour');
  await tap('＋ Ajouter une ligne');insideBlueForm('Quantité consommée (g ou ml)');await tap('Créer dans la pharmacie');insideBlueForm('Nom du produit','#D6EBFA');await input('Nom du produit','Produit liquide');
  await tap('Catégorie (facultative)');await tap('Vitamines');await tap('Unité de mesure');await tap('L');await input('Quantité directe (L, facultatif)','2');
@@ -221,6 +222,31 @@ async function follow(label,target){await tap(label);has(target); await back();}
  assert(!choose('Enregistrer tous les brouillons'));
  assert.equal(currentBand().live,-4);assert.equal(Object.values(currentBand().salesRecords).reduce((n,v)=>n+v.quantity,0),opening+4);assert.equal(Object.keys(currentBand().saleDrafts).length,0);
  await act(async()=>root.unmount());await render();await tap('Entreprise essai');await tap('Ferme essai');await tap('Bande essai');has('Écart de stock');await tap('Résultat');has('Résultat de la bande');
+ // Rapport journalier : les valeurs des jours suivants ne contaminent jamais les cumuls.
+ await act(async()=>root.unmount());
+ const cumulativeState=JSON.parse(raw),cumulativeBand=cumulativeState.organisations[0].farms[0].bands[0];
+ const reportModel=require(dir+'/features/reports/model.cjs');
+ const thirdDate=reportModel.addDays(firstDate,2);
+ cumulativeBand.reportPeriod=reportModel.period(cumulativeBand,firstDate,'end',thirdDate);
+ cumulativeBand.reports[firstDate]={...cumulativeBand.reports[firstDate],sacks:2,deaths:1};
+ cumulativeBand.reports[nextDate]={...cumulativeBand.reports[nextDate],sacks:3,deaths:2};
+ cumulativeBand.reports[thirdDate]={...cumulativeBand.reports[nextDate],date:thirdDate,sacks:20,deaths:10};
+ cumulativeBand.reportDrafts={[firstDate]:reportModel.draftShape({...cumulativeBand,reportDrafts:{}},firstDate)};
+ raw=JSON.stringify(cumulativeState);await render();
+ await tap('Entreprise essai');await tap('Ferme essai');await tap('Bande essai');await tap('Rapports');await tap('Reprendre le rapport du jour 1');
+ has('2 sacs');has('1 mort');
+ function cumulativeBeside(label,expected){
+  let field=root.root.findAllByType('TextInput').find(x=>x.props.accessibilityLabel===label);
+  while(field&&!field.findAllByType('Text').some(t=>text(t)==='Cumul jusqu’à ce jour'))field=field.parent;
+  assert(field,'Cumul absent à côté du champ '+label);
+  assert.equal(flatten(field.props.style).flexDirection,'row');
+  assert(field.findAllByType('Text').some(t=>text(t)===expected));
+ }
+ cumulativeBeside('Aliment consommé (sacs)','2 sacs');cumulativeBeside('Mortalité','1 mort');
+ await input('Aliment consommé (sacs)','2,5');await input('Mortalité','4');has('2,5 sacs');has('4 morts');has('Provisoire');
+ await tap('Jour 2 ›');has('5,5 sacs');has('6 morts');assert.equal(currentBand().reports[firstDate].sacks,2);
+ await tap('Jour 3 ›');has('25,5 sacs');has('16 morts');await tap('‹ Jour 2');has('5,5 sacs');has('6 morts');
+ await tap('‹ Jour 1');has('2,5 sacs');has('4 morts');
  await act(async()=>root.unmount());
  console.log('Parcours réel JSX simulé: Accueil, Paramètres, Retour de 44dp, persistance, Entreprise, Ferme, Bande, Rapports, Ventes, Dépenses, Résultat, annulation de l’archivage, achat et application du tarif Magasin, Pharmacie (achat, inventaire, prévision et partage PDF simulé).');
 })().catch(e=>{console.error(e);process.exitCode=1;});

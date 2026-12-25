@@ -12,6 +12,15 @@ const m=require('./model.cjs'), a=require('../access/model.cjs'), pharmacy=requi
 const reportForm={backgroundColor:'#E3F2FD',borderColor:'#A5CBE8'};
 const nestedReportForm={backgroundColor:'#D6EBFA',borderColor:'#A5CBE8'};
 const n=new Intl.NumberFormat('fr-FR');
+function ReportCumulative({value,unit}){
+ const status=value.invalid?'Partiel · à vérifier':value.provisional?'Provisoire':null;
+ return <View style={{flex:1,minWidth:0,marginTop:7,gap:4,justifyContent:'center',paddingHorizontal:10,paddingVertical:6,borderRadius:12,borderWidth:1,borderColor:'#A5CBE8',backgroundColor:'#E3F2FD'}}>
+  <Text style={ui.muted}>Cumul jusqu’à ce jour</Text>
+  <Text style={ui.metricVal} accessibilityLiveRegion="polite">{n.format(value.total)+' '+(value.total===1?unit.slice(0,-1):unit)}</Text>
+  {!!status&&<Text style={ui.muted}>{status}</Text>}
+ </View>;
+}
+
 const cash=x=>x==null?'Non valorisé':n.format(x)+' FCFA';
 const key=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
 const fr=(d,options={dateStyle:'long'})=>new Intl.DateTimeFormat('fr-FR',{...options,timeZone:'UTC'}).format(new Date(m.stamp(d)));
@@ -122,6 +131,7 @@ export default function Reports({state,route,go,back,commit}){
    const nextTo=()=>reportTo(next,p,{replace:true});
    const feedCatalog=stock.enabled(org,'feed')?farm.inventory?.feed?.items??[]:[];
    const recorded=m.records(b)[d];
+   const cumulative=m.cumulativeThroughDay(b,d,draft);
    const rate=recorded?.sacks>0?recorded.feedRate:settings.bandReference(state,b,age,d,feedCatalog);
    const feedItem=feedCatalog.find(x=>x.id===(recorded?.sacks>0?recorded.feedStockId:rate?.itemId));
    const save=(advance)=>{
@@ -139,9 +149,10 @@ export default function Reports({state,route,go,back,commit}){
    };
    return <><Intro title={edit?'Saisir le rapport':'Consulter le rapport'} kicker={K} caption={fr(d)+(p.count>1?' · '+(m.bandDay(b,d)-m.bandDay(b,p.start)+1)+' sur '+p.count+' jours':'')}/>
     <View style={ui.pair}><View style={ui.fill}><Action compact label={'‹ Jour '+(age-1)} mode="quiet" disabled={prev<p.start||age<=1} onPress={()=>reportTo(prev,p,{replace:true})}/></View><View style={ui.fill}><Text style={[ui.note,{textAlign:'center'}]}>Jour {age}</Text></View><View style={ui.fill}><Action compact label={'Jour '+(age+1)+' ›'} mode="quiet" disabled={!hasNext} onPress={nextTo}/></View></View>
-    {!edit?<>{[['Mortalité',draft.deaths],['Ration (poulets consommés)',draft.consumed],['Aliment consommé en sacs',draft.sacks],['Chauffage',draft.fuel?.type?draft.fuel.type+' · '+draft.fuel.quantity+' × '+draft.fuel.price+' · '+cash(m.heatingTotal(draft)):draft.heating],['Observations',draft.observations]].map(([t,v])=><Tile key={t} title={t} detail={v||'Non saisi'}/>)}<Section>Produits vétérinaires</Section>{draft.products.map(x=><Tile key={x.id} title={x.name} detail={x.quantity+(x.unit?' '+x.unit:'')+' · '+(m.vetPreview(x)===null?'Prix à compléter':cash(m.vetPreview(x)))}/>)}</>:
-    <><View style={ui.pair}><View style={ui.fill}><Field label="Mortalité" value={draft.deaths} onChangeText={v=>update('deaths',v)} keyboardType="number-pad"/></View><View style={ui.fill}><Field label="Ration (poulets consommés)" value={draft.consumed} onChangeText={v=>update('consumed',v)} keyboardType="number-pad"/></View></View>
-     <Field label="Aliment consommé (sacs)" value={draft.sacks} onChangeText={v=>update('sacks',v)} keyboardType="decimal-pad"/>
+    {!edit?<><View style={ui.pair}><View style={[ui.fill,{minWidth:0}]}><Tile title="Mortalité" detail={draft.deaths||'Non saisi'}/></View><ReportCumulative value={cumulative.deaths} unit="morts"/></View><Tile title="Ration (poulets consommés)" detail={draft.consumed||'Non saisi'}/><View style={ui.pair}><View style={[ui.fill,{minWidth:0}]}><Tile title="Aliment consommé en sacs" detail={draft.sacks||'Non saisi'}/></View><ReportCumulative value={cumulative.sacks} unit="sacs"/></View>{[['Chauffage',draft.fuel?.type?draft.fuel.type+' · '+draft.fuel.quantity+' × '+draft.fuel.price+' · '+cash(m.heatingTotal(draft)):draft.heating],['Observations',draft.observations]].map(([t,v])=><Tile key={t} title={t} detail={v||'Non saisi'}/>)}<Section>Produits vétérinaires</Section>{draft.products.map(x=><Tile key={x.id} title={x.name} detail={x.quantity+(x.unit?' '+x.unit:'')+' · '+(m.vetPreview(x)===null?'Prix à compléter':cash(m.vetPreview(x)))}/>)}</>:
+    <><View style={ui.pair}><View style={[ui.fill,{minWidth:0}]}><Field label="Mortalité" value={draft.deaths} onChangeText={v=>update('deaths',v)} keyboardType="number-pad"/></View><ReportCumulative value={cumulative.deaths} unit="morts"/></View>
+     <Field label="Ration (poulets consommés)" value={draft.consumed} onChangeText={v=>update('consumed',v)} keyboardType="number-pad"/>
+     <View style={ui.pair}><View style={[ui.fill,{minWidth:0}]}><Field label="Aliment consommé (sacs)" value={draft.sacks} onChangeText={v=>update('sacks',v)} keyboardType="decimal-pad"/></View><ReportCumulative value={cumulative.sacks} unit="sacs"/></View>
      {!!draft.sacks&&<Text style={ui.muted}>{(feedItem?feedItem.name+' · ':'')+(rate?.price!=null?cash(rate.price)+' / sac':'Prix à compléter dans les paramètres de la bande')}</Text>}
      <Tile title="Chauffage" detail={[draft.fuel?.type,m.heatingTotal(draft)!==null?cash(m.heatingTotal(draft)):null].filter(Boolean).join(' · ')} onPress={()=>setHeatingOpen(!heatingOpen)}/>
      {heatingOpen&&<View style={[ui.box,reportForm]}><Choice label="Type de chauffage" value={draft.fuel?.type} items={['Bois','Charbon','Gaz']} onChange={type=>update('fuel',{...latest.current.fuel,type})}/>

@@ -16,7 +16,7 @@ jobs:
     params:
       platform: android
       channel: preview
-      message: "Tarifs Magasin contextualisés par bande ; prix du sac par âge et cumul journalier des ventes"
+      message: "Rapport journalier : cumuls des sacs consommés et mortalités jusqu’au jour affiché"
     hooks:
       before_update:
         - run: |
