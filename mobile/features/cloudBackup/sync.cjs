@@ -1,6 +1,7 @@
 'use strict';
 const {backupMeta,mutationOf}=require('./model.cjs');
 const resetModel=require('../workspaceReset/model.cjs');
+const conflicts=require('./conflict.cjs');
 const errorCode=e=>e?.code==='conflict'?'sync-conflict':
  ['invalid','unconfirmed'].includes(e?.code)?'sync-verification-failed':
  e?.code==='local-receipt'?'storage-write-failed':null;
@@ -31,7 +32,27 @@ function createBackupSync({auth,backup,onDiagnostic=()=>{},onVerified=()=>{}}){
    if(state.cloudResetPending){if(automatic)return null;throw Error('Réinitialisation interrompue. Terminez-la dans Paramètres avant de sauvegarder.');}
    if(automatic&&(state.cloudBackupPreference?.uid!==expectedUid||state.cloudBackupPreference?.enabled!==true||previous===null||
       state.cloudBackupMeta.localMutation===localMutation))return null;
-   const record=await backup.save(state,previous,expectedUid);
+   let record;
+   try{record=await backup.save(state,previous,expectedUid);}
+   catch(e){
+    if(e?.code!=='conflict'||typeof backup.read!=='function')throw e;
+    // A previous write may have succeeded without a local receipt. Adopt it
+    // only after reading and comparing the complete snapshot.
+    const copy=await backup.read(expectedUid);
+    if(auth.getCurrentUser()?.uid!==expectedUid||mutationOf(getState())!==localMutation)throw e;
+    if(!copy){
+     if(automatic)throw e;
+     // Confirmed absence: a creation guarded by exists:false cannot overwrite anything.
+     record=await backup.save(state,null,expectedUid);
+    }else{
+     if(!conflicts.compare(state,copy.state).same)throw e;
+     // The canonical comparison tolerates object-key ordering. A complete
+     // verification is still the source of the green confirmation.
+     const verified=await backup.verify(state,expectedUid);
+     if(verified.matched)record=verified.meta;
+     else throw e;
+    }
+   }
    await storeReceipt(commit,expectedUid,record,localMutation);
    try{onVerified();}catch{}
    return record;
@@ -56,6 +77,38 @@ function createBackupSync({auth,backup,onDiagnostic=()=>{},onVerified=()=>{}}){
     try{onDiagnostic({event:'sync-verification-failed',surface:'mobile',release:'unknown'});}catch{}
    }
    return result;
+  }));
+ }
+ function inspect({getState,expectedUid}){
+  return serial(async()=>{
+   const state=identity(getState,expectedUid),localMutation=mutationOf(state);
+   if(state.cloudResetPending)throw Error('Réinitialisation en attente.');
+   const copy=await backup.read(expectedUid);
+   if(auth.getCurrentUser()?.uid!==expectedUid||mutationOf(getState())!==localMutation)throw Error('Les données ont changé. Relancez la comparaison.');
+   return copy?{copy,localMutation,...conflicts.compare(state,copy.state),knownRevision:backupMeta(state,expectedUid)===copy.meta.revision}:null;
+  });
+ }
+ function replaceAfterArchive({getState,commit,expectedUid,inspection,saveArchive}){
+  return serial(()=>observed(async()=>{
+   const state=identity(getState,expectedUid);
+   const generation=auth.getSessionVersion?.();
+   const guard=()=>{
+    const current=identity(getState,expectedUid);
+    if(auth.getSessionVersion?.()!==generation||current.cloudResetPending||mutationOf(current)!==inspection.localMutation)
+     throw Error('Les données ou le compte ont changé. Relancez la comparaison.');
+   };
+   guard();
+   const copy=await backup.read(expectedUid);
+   if(!copy||copy.meta.revision!==inspection.copy.meta.revision||copy.meta.uid!==expectedUid||
+       !conflicts.equal(copy.state,inspection.copy.state))throw Error('La copie Firebase a changé. Relancez la comparaison.');
+   // User chooses a private folder. Never replace the only online copy
+   // without first confirming a complete, readable archive of that copy.
+   if(!await saveArchive(conflicts.archive(copy)))return null;
+   guard();
+   const record=await backup.save(state,copy.meta.revision,expectedUid);
+   await storeReceipt(commit,expectedUid,record,inspection.localMutation);
+   try{onVerified();}catch{}
+   return record;
   }));
  }
  function resetWorkspace({getState,commit,expectedUid,confirmation,operationId,newProfileId,expectedMutation}){
@@ -86,6 +139,6 @@ function createBackupSync({auth,backup,onDiagnostic=()=>{},onVerified=()=>{}}){
    });
   });
  }
- return {flush,verify,resetWorkspace};
+ return {flush,verify,inspect,replaceAfterArchive,resetWorkspace};
 }
 module.exports={createBackupSync,errorCode};

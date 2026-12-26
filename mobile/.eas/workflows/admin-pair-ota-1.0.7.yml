@@ -16,7 +16,7 @@ jobs:
     params:
       platform: android
       channel: preview
-      message: "Tarifs : date d’application libre pour chaque bande, y compris antérieure au tarif de référence"
+      message: "Sauvegarde : écarts détaillés, reprise sûre de la copie locale et archive de secours"
     hooks:
       before_update:
         - run: |

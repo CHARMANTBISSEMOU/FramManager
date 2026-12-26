@@ -1,14 +1,19 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {Alert,View} from 'react-native';
+import {Alert,Platform,View} from 'react-native';
+import {StorageAccessFramework as saf,getInfoAsync} from 'expo-file-system/legacy';
 import {Text} from '../layout/AppText';
 import {cloudServices} from './services';
 import {Action,Section,Tile,Toggle,colors,ui} from '../access/chrome';
 const {backupMeta,mutationOf,pristine,restoreOnEmpty}=require('./model.cjs');
+const {savePortable,listPortable}=require('../portableBackup/files.cjs');
+const archiveModel=require('./conflict.cjs');
 
 export default function CloudBackupPanel({auth,backup,sync,state,commit,onSignOut}){
  const user=auth.getCurrentUser();
  const [remote,setRemote]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [notice,setNotice]=useState(''),[available,setAvailable]=useState(false);
+ const [comparison,setComparison]=useState(null),[showMore,setShowMore]=useState(false);
+ const [archiveRows,setArchiveRows]=useState([]);
  const delivery=cloudServices?.diagnosticDelivery;
  const activity=cloudServices?.activityReporting;
  const [usage,U]=useState(()=>activity?.snapshot());
@@ -31,16 +36,23 @@ export default function CloudBackupPanel({auth,backup,sync,state,commit,onSignOu
  }
  if(!user)return null;
  const setStatus=value=>update(()=>{setRemote(value);setAvailable(true);});
+ const inspect=async()=>{
+  const result=await sync.inspect({getState:()=>latest.current,expectedUid:user.uid});
+  setStatus(result?.copy.meta??null);update(()=>{setComparison(result);setShowMore(false);});
+  return result;
+ };
  const status=()=>run(async()=>{
-  setStatus(null);
+  update(()=>setComparison(null));setStatus(null);
   if(pristine(latest.current)||!latest.current.localProfile){setStatus(await backup.status());return;}
   const checked=await sync.verify({getState:()=>latest.current,commit,expectedUid:user.uid,reconcile:true});
   if(checked.matched){
    setStatus(checked.meta);update(()=>setNotice('Copie Firebase complète et identique aux données métier de cet appareil.'));
   }else{
-   setStatus(await backup.status());
-   if(checked.reason==='missing')throw Error('Aucune copie en ligne. Vous pouvez lancer une sauvegarde.');
-   throw Error('Les données de cet appareil diffèrent de la copie en ligne. Aucune donnée n’a été remplacée. Vérifiez le compte et conservez vos données locales.');
+   if(checked.reason==='local-changed'){update(()=>setNotice('De nouvelles saisies ont été faites pendant la vérification. Sauvegardez-les.'));return;}
+   const result=await inspect();
+   if(!result){update(()=>setNotice('Aucune copie en ligne. Vous pouvez lancer une sauvegarde.'));return;}
+   if(result.knownRevision)update(()=>setNotice('Des écarts sont présents. Vous pouvez sauvegarder vos changements depuis ce téléphone.'));
+   else update(()=>setNotice('La copie en ligne a une autre révision. Comparez les écarts avant de choisir.'));
   }
  });
  const save=()=>{
@@ -48,10 +60,43 @@ export default function CloudBackupPanel({auth,backup,sync,state,commit,onSignOu
   return run(async()=>{
    setRemote(null);setAvailable(false);
    const started=mutationOf(latest.current);
-   const written=await sync.flush({getState:()=>latest.current,commit,expectedUid:user.uid});
-   setStatus(written);update(()=>setNotice(mutationOf(latest.current)===started?'Sauvegarde complète, relue et vérifiée sur Firebase.':'Copie précédente vérifiée sur Firebase ; des modifications plus récentes peuvent rester à sauvegarder.'));
+   try{
+    const written=await sync.flush({getState:()=>latest.current,commit,expectedUid:user.uid});
+    setStatus(written);update(()=>{setComparison(null);setNotice(mutationOf(latest.current)===started?'Sauvegarde complète, relue et vérifiée sur Firebase.':'Copie précédente vérifiée sur Firebase ; des modifications plus récentes peuvent rester à sauvegarder.');});
+   }catch(e){
+    if(e?.code!=='conflict')throw e;
+    const result=await inspect();
+    if(!result)throw e;
+    update(()=>setNotice('La copie en ligne a une autre révision. Les différences sont affichées ci-dessous.'));
+   }
   });
  };
+ const replace=()=>Alert.alert('Conserver les données de ce téléphone ?', 'La copie Firebase actuelle sera d’abord enregistrée dans un fichier JSON privé que vous choisirez. Dans ce compte, seule la copie de ce téléphone deviendra la sauvegarde active. Aucune fusion automatique.',[
+  {text:'Annuler',style:'cancel'},
+  {text:'Conserver ce téléphone',onPress:()=>run(async()=>{
+   const receipt=await sync.replaceAfterArchive({getState:()=>latest.current,commit,expectedUid:user.uid,inspection:comparison,saveArchive:file=>savePortable(saf,file)});
+   if(!receipt){update(()=>setNotice('Annulé : la sauvegarde Firebase n’a pas été remplacée.'));return;}
+   setStatus(receipt);update(()=>{setComparison(null);setNotice('Sauvegarde vérifiée sur Firebase. La copie précédente est conservée dans le fichier JSON choisi.');});
+  })}
+ ]);
+ const chooseArchive=()=>run(async()=>{
+  const rows=(await listPortable(saf)).filter(row=>row.name.startsWith('FramManager-copie-Firebase-'));
+  update(()=>{setArchiveRows(rows);if(!rows.length)setNotice('Aucune archive de secours Firebase trouvée dans ce dossier.');});
+ });
+ const readArchive=uri=>run(async()=>{
+  const info=await getInfoAsync(uri);
+  if(!info?.exists||info.isDirectory||!Number.isSafeInteger(info.size)||info.size<1||info.size>12*1024*1024)throw Error('Archive inaccessible.');
+  const raw=await saf.readAsStringAsync(uri),preview=archiveModel.readArchive(raw,user.uid);
+  if(!live.current)return;
+  Alert.alert('Récupérer la copie précédente ?', 'Archive n° '+preview.revision+' du '+new Date(preview.savedAt).toLocaleString('fr-FR')+'. Utilisez uniquement une archive que vous avez créée. Uniquement sur cet appareil vide. La sauvegarde en ligne ne sera pas modifiée.',[
+   {text:'Annuler',style:'cancel'},
+   {text:'Récupérer',onPress:()=>run(async()=>{
+    if(!live.current||auth.getCurrentUser()?.uid!==user.uid)throw Error('Le compte ou l’écran a changé.');
+    await commit(current=>{if(!live.current||auth.getCurrentUser()?.uid!==user.uid)throw Error('Le compte ou l’écran a changé.');return archiveModel.recoverArchive(current,raw,user.uid);});
+    update(()=>{setArchiveRows([]);setNotice('Archive récupérée localement. Elle n’est pas encore synchronisée avec Firebase.');});
+   })}
+  ]);
+ });
  const restore=()=>run(async()=>{
   const copy=await backup.read(user.uid);
   if(!copy)throw Error('Ce compte n’a pas encore de sauvegarde.');
@@ -79,7 +124,7 @@ export default function CloudBackupPanel({auth,backup,sync,state,commit,onSignOu
    <Text style={ui.muted}>Les données métier sont sauvegardées dans ce compte. Les photos et les PDF locaux ne sont pas inclus.</Text>
    {remote?<Tile title={'Sauvegarde n° '+remote.revision} detail={new Date(remote.savedAt).toLocaleString('fr-FR')}/>:available?<Text style={ui.muted}>Aucune sauvegarde disponible.</Text>:null}
    <Action label="Vérifier ma sauvegarde" mode="outline" disabled={busy||!!state.cloudResetPending} onPress={status}/>
-   {!pristine(state)&&state.localProfile&&<Action label="Sauvegarder maintenant" disabled={busy||!!state.cloudResetPending} onPress={()=>Alert.alert('Sauvegarder dans ce compte ?',user.email+' recevra une copie des données métier de cet appareil.',[
+   {!pristine(state)&&state.localProfile&&!comparison&&<Action label="Sauvegarder maintenant" disabled={busy||!!state.cloudResetPending} onPress={()=>Alert.alert('Sauvegarder dans ce compte ?',user.email+' recevra une copie des données métier de cet appareil.',[
     {text:'Annuler',style:'cancel'},{text:'Sauvegarder',onPress:save},
    ])}/>}
    {!state.cloudResetPending&&backupMeta(state,user.uid)!==null&&<Toggle title="Sauvegarder mes changements automatiquement"
@@ -100,7 +145,22 @@ export default function CloudBackupPanel({auth,backup,sync,state,commit,onSignOu
    </>}
    {backupMeta(state,user.uid)!==null&&state.cloudBackupMeta.localMutation!==mutationOf(state)&&
     <Text accessibilityLiveRegion="polite" style={ui.muted}>Des modifications locales ne sont pas encore sauvegardées. Utilisez Sauvegarder maintenant si le retard persiste.</Text>}
+   {comparison&&<View style={ui.box}>
+    <Text style={ui.tileTitle}>Écarts avec la sauvegarde n° {comparison.copy.meta.revision}</Text>
+    <Text style={ui.muted}>{new Date(comparison.copy.meta.savedAt).toLocaleString('fr-FR')} · {comparison.summary.local} seulement ici · {comparison.summary.online} seulement en ligne · {comparison.summary.changed} différent(s)</Text>
+    {comparison.same&&<Text style={ui.muted}>Données identiques, seul le repère de synchronisation diffère.</Text>}
+    {comparison.rows.slice(0,showMore?comparison.rows.length:8).map((row,index)=><Text key={index} style={ui.muted}>{row.kind==='local'?'+' : row.kind==='online'?'En ligne uniquement :':'Modifié :'} {row.label}{row.details?' · '+row.details:''}</Text>)}
+    {comparison.rows.length>8&&<Action compact mode="quiet" label={showMore?'Réduire les détails':'Afficher tous les écarts ('+comparison.rows.length+')'} onPress={()=>setShowMore(old=>!old)}/>}
+    {comparison.knownRevision?<Action label="Sauvegarder les changements" disabled={busy} onPress={save}/>:
+     <><Text style={ui.muted}>Une copie différente existe. Conservez d’abord son fichier JSON complet dans un dossier privé si vous souhaitez la remplacer. Ce fichier est une archive de secours Firebase, pas un export métier ordinaire.</Text>
+      {Platform.OS==='android'&&<Action label="Sauvegarder cet appareil" disabled={busy||mutationOf(state)!==comparison.localMutation} onPress={replace}/>}</>}
+    {mutationOf(state)!==comparison.localMutation&&<Text style={ui.muted}>Les données ont changé. Vérifiez à nouveau la sauvegarde.</Text>}
+   </View>}
    <Action label="Récupérer sur ce téléphone" mode="outline" disabled={busy||!pristine(state)} onPress={restore}/>
+   {pristine(state)&&Platform.OS==='android'&&<>
+    <Action mode="outline" label="Récupérer une archive Firebase" disabled={busy} onPress={chooseArchive}/>
+    {archiveRows.map(row=><Tile key={row.uri} title={row.name} detail="Archive précédente" onPress={()=>readArchive(row.uri)}/>)}
+   </>}
    {!pristine(state)&&<Text style={ui.muted}>La récupération est possible sur un appareil sans espace local, pour ne jamais écraser les données présentes.</Text>}
   </>}
   {!!busy&&<Text style={ui.muted} accessibilityLiveRegion="polite">Opération en cours…</Text>}

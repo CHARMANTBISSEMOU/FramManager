@@ -1,5 +1,6 @@
 'use strict';
 const m=require('./model.cjs');
+const {equal}=require('./conflict.cjs');
 const str=x=>({stringValue:x}), num=x=>({integerValue:String(x)});
 const message=(code)=>({
  offline:'Internet est nécessaire. Vos données locales sont conservées.',
@@ -93,7 +94,7 @@ function createFirestoreBackup({projectId,auth,fetchImpl=globalThis.fetch,now=()
  async function verify(state,expectedUid){
   const s=await who(expectedUid),local=m.pack(state),remote=await readSnapshot(s);
   if(!remote)return {matched:false,reason:'missing'};
-  if(!sameParts(remote.parts,local.parts))return {matched:false,reason:'different',revision:remote.meta.revision};
+  if(!sameParts(remote.parts,local.parts)&&!equal(remote.state,m.unpack({format:local.format,count:local.parts.length},local.parts)))return {matched:false,reason:'different',revision:remote.meta.revision};
   return {matched:true,meta:remote.meta};
  }
  async function clearWorkspace(blank,expectedRevision,expectedUid){
