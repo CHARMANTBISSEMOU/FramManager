@@ -5,7 +5,7 @@ const {journal,totalCharges}=require('../reports/model.cjs');
 const participantsOf=b=>b.participants??[];
 const pm=require('../partners/movements.cjs');
 function withMovements(person,result){
- const moves=person.capitalMovements??[];if(!moves.length)return result;
+ const moves=pm.effective(person.capitalMovements??[]);if(!moves.length)return result;
  const t=pm.totals(moves),retrait=pm.add(result.retrait,t.out);
  return {...result,apports:t.in,retrait,soldeRestant:pm.add(pm.add(result.soldeRestant,t.in),-t.out),capitalMovements:moves};
 }

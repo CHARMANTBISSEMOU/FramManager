@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),a=require('node:assert/strict'),access=require('../access/model.cjs'),profile=require('../access/local-profile.cjs'),p=require('./model.cjs'),bs=require('../bandSettings/model.cjs'),sales=require('../sales/model.cjs'),result=require('../sales/result.cjs'),portable=require('../portableBackup/model.cjs'),backup=require('../cloudBackup/model.cjs'),conflict=require('../cloudBackup/conflict.cjs');
-const date='2026-12-01',day='2026-12-03',when='2026-12-31T00:00:00.000Z';
+const date='2026-12-01',day='2026-12-03',when='2026-12-04T00:00:00.000Z';
 const org=s=>s.organisations[0],band=(s,f='f1',b='b1')=>org(s).farms.find(x=>x.id===f).bands.find(x=>x.id===b);
 const account=s=>p.ledger(org(s),'p1');
 const create=()=>{let s=profile.createLocalProfile(access.initialState(),'local-qa-partners','Test propriétaire');
@@ -74,4 +74,57 @@ test('Firebase and portable snapshots retain accounts and exact links; conflict 
  const file=portable.exportFile(s,when), imported=portable.readFile(file.content).state;a.equal(account(imported).balance,1010000);
  const differences=conflict.compare(s,base);a(!differences.same);a(differences.rows.some(x=>x.label.includes('Apport personnalisé')));a(differences.rows.some(x=>x.label.includes('Construction')));
  const invalid=structuredClone(s);band(invalid).participants[0].partnerLink.accountId='missing';a.throws(()=>backup.pack(invalid),/incompatible/);
+});
+
+test('only participants without an opening amount or recorded movements can copy a global balance',()=>{
+ let s=create();s=access.updateBand(s,'org','f1','b1',b=>sales.participantFinance(b,'participant-b1',{capital:'1000000',withdrawn:'0'}),'band.result.finance');
+ s=p.changeBand(s,'org','f1','b1','participant-b1',move('build','out',100000,'Construction'));
+ a.equal(p.canSnapshot(band(s).participants[0]),false);
+ s=link(s,'f1','b1',{includePrevious:true,useBalance:true});
+ a.equal(band(s).participants[0].capital,1000000);
+ a.equal(account(s).balance,900000);
+ a.equal(result.getResult(band(s)).participants[0].soldeRestant,900000);
+ s=link(s,'f2','b2',{date:require('./movements.cjs').today()});
+ a.equal(band(s,'f2','b2').participants[0].capital,900000);
+});
+test('dated future entries are visible but excluded from current balances, snapshots and PDFs until effective',()=>{
+ const today=require('./movements.cjs').today(),future=new Date(Date.parse(today+'T00:00:00Z')+7*86400000).toISOString().slice(0,10);
+ let s=link(create());
+ s=p.changeGlobal(s,'org','p1',{...move('planned-global','out',200000,'Prêt prévu'),date:future});
+ s=p.changeBand(s,'org','f1','b1','participant-b1',{...move('planned-band','out',100000,'Construction prévue'),date:future});
+ a.equal(account(s).balance,1000000);a.equal(account(s).future,2);
+ a(account(s).rows.every(x=>x.scheduled));
+ a.equal(result.getResult(band(s)).participants[0].soldeRestant,1000000);
+ a.equal(result.pdfSource(band(s),'part','participant-b1').participants[0].capitalMovements,undefined);
+ s=link(s,'f2','b2',{date:today});a.equal(band(s,'f2','b2').participants[0].capital,1000000);
+ a.equal(p.ledger(org(s),'p1',future).balance,700000);
+ a.throws(()=>p.changeGlobal(s,'org','p1',{id:'too-early',date:today,note:'Erreur'},'planned-global'),/précéder/);
+ s=p.changeGlobal(s,'org','p1',{id:'planned-reversal',date:future,note:'Annulation du projet'},'planned-global');
+ a.equal(account(s).balance,1000000);a.equal(p.ledger(org(s),'p1',future).balance,900000);
+});
+
+test('correcting opening preserves original values and all movements across farms, without treating correction as cash flow',()=>{
+ let s=link(create());
+ s=p.changeGlobal(s,'org','p1',move('withdraw','out',100000,'Retrait'));
+ s=p.correctOpening(s,'org','p1',{id:'correction1',expected:1000000,opening:'1200000',note:'Erreur de saisie'});
+ a.equal(account(s).balance,1100000);a.equal(account(s).outgoing,100000);a.equal(account(s).income,0);
+ a.equal(band(s).participants[0].capital,1000000);a.equal(account(s).account.openingHistory[0].before,1000000);
+ a.throws(()=>p.correctOpening(s,'org','p1',{id:'correction2',expected:1000000,opening:'900000',note:'Erreur'}),/changé/);
+ s=p.correctOpening(s,'org','p1',{id:'correction2',expected:1200000,opening:'900000',note:'Rectification'});
+ a.equal(account(s).balance,800000);
+ const packed=backup.pack(s),restored=backup.unpack({format:packed.format,count:packed.parts.length},packed.parts);
+ a.deepEqual(account(restored).account.openingHistory,account(s).account.openingHistory);
+ s=link(s,'f2','b2');a.equal(band(s,'f2','b2').participants[0].capital,800000);
+ a.throws(()=>p.correctOpening({...s,session:'intrus'},'org','p1',{id:'x',expected:900000,opening:'0',note:'Test'}),/non autorisée/);
+});
+test('existing band participant creates a global account atomically, preserves capital and counts existing withdrawals once',()=>{
+ let s=create();s=access.updateBand(s,'org','f1','b1',b=>sales.participantFinance(b,'participant-b1',{capital:'700000',withdrawn:'50000'}),'band.result.finance');
+ const input={id:'p2',name:'Compte issu de la bande',opening:'700000',openingDate:date,includePrevious:true};
+ a.throws(()=>p.createAndLink(s,'org','f1','b1','participant-b1',{...input,name:'Partenaire fictif'}),/nom existe/);
+ a.equal(p.accounts(org(s)).length,1);a.equal(band(s).participants[0].partnerLink,undefined);
+ s=p.createAndLink(s,'org','f1','b1','participant-b1',input);
+ a.equal(p.accounts(org(s)).length,2);a.equal(band(s).participants[0].capital,700000);
+ a.equal(p.ledger(org(s),'p2').balance,650000);
+ a.equal(band(s).participants[0].partnerLink.accountId,'p2');
+ a.throws(()=>p.createAndLink(s,'org','f1','b1','participant-b1',{...input,id:'another',name:'Autre'}),/déjà/);
 });

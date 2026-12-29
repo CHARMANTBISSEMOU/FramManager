@@ -54,6 +54,7 @@ export default function BandSettings({state,route,go,back,commit}){
     {(b.participants??[]).map(p=><View key={p.id} style={[ui.moneyRow,{borderTopWidth:1,borderTopColor:colors.line}]}><Text style={{flex:1,color:colors.ink}}>{p.name}</Text><Text style={{width:73,textAlign:'right',color:colors.navy,fontWeight:'800'}}>{n.format(p.subjects)}</Text><Text style={{width:65,textAlign:'right',color:colors.navy,fontWeight:'800'}}>{m.percentage(p.subjects,b.received)}</Text></View>)}
     <Text style={ui.note}>{n.format(total)} / {n.format(b.received)} sujets attribués · {m.percentage(total,b.received)}</Text>
     {total!==b.received&&<Text accessibilityRole="alert" style={ui.error}>La répartition ne correspond pas à l’effectif initial.</Text>}
+    {mayLink&&(b.participants??[]).map(p=><Tile key={'account/'+p.id} title={p.partnerLink?'Compte global · '+p.name:'Associer le compte · '+p.name} detail={p.partnerLink?'Voir ou corriger le capital global':'Choisir un compte ou le créer à partir de la bande'} onPress={()=>go(p.partnerLink?{name:'partners-detail',orgId:o.id,accountId:p.partnerLink.accountId}:{name:'partners-link',orgId:o.id,farmId:f.id,bandId:b.id,person:p.id})}/>)}
     <Text style={ui.muted}>Les PDF individuels et collectifs sont dans Résultat.</Text>
    </View>
    <Section>Autres réglages</Section>

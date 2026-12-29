@@ -45,7 +45,7 @@ async function follow(label,target){await tap(label);has(target); await back();}
  const access=require('../../mobile/features/access/model.cjs'),profile=require('../../mobile/features/access/local-profile.cjs'),partners=require('../../mobile/features/partners/model.cjs');
  let state=profile.createLocalProfile(access.initialState(),'local-qa-partners-ui','Recette comptes');
  state=access.createCompany(state,{id:'org',name:'Entreprise partenaires'});
- for(const [fid,bid,name] of [['f1','b1','Nord'],['f2','b2','Sud']]){
+ for(const [fid,bid,name] of [['f1','b1','Nord'],['f2','b2','Sud'],['f3','b3','Est']]){
   state=access.createFarm(state,'org',{id:fid,name:'Ferme '+name});
   state=access.createBand(state,'org',fid,{id:bid,name:'Bande '+name,type:'Chair',arrivalDate:'2026-12-01',received:100});
  }
@@ -62,10 +62,20 @@ async function follow(label,target){await tap(label);has(target); await back();}
  current=JSON.parse(raw);assert.equal(current.organisations[0].farms[0].bands[0].participants[0].capital,1100000);
  await back();await tap('Résultat');await tap('Résultat par participant');has('Compte global');await tap('Mouvements du participant');await tap('− Sortie');await tap('Libellé');await tap('Prêt accordé');await input('Montant (FCFA)','50000');await tap('Enregistrer le mouvement');has('Prêt accordé');
  current=JSON.parse(raw);assert.equal(partners.ledger(current.organisations[0],acct.id).balance,1050000);
- await back();await back();await back();await back();await back();has('Ferme Sud');
+ await back();await tap('Modifier le capital et les retraits');has('Information uniquement');assert(!choose('Capital global actualisé'),'Le capital global ne doit plus écraser le capital initial');
+ assert.equal(root.root.findAllByType('TextInput').find(x=>x.props.accessibilityLabel==='Capital initial (FCFA)').props.value,'1100000');
+ await tap('Enregistrer');current=JSON.parse(raw);assert.equal(current.organisations[0].farms[0].bands[0].participants[0].capital,1100000);
+ const result=require('../../mobile/features/sales/result.cjs');assert.equal(result.getResult(current.organisations[0].farms[0].bands[0]).participants[0].soldeRestant,1050000);
+ assert.equal(result.pdfSource(current.organisations[0].farms[0].bands[0],'part',current.organisations[0].farms[0].bands[0].participants[0].id).participants[0].soldeRestant,1050000);
+ await back();await back();await back();await back();has('Ferme Sud');
  await tap('Ferme Sud');await tap('Bande Sud');await tap('Paramètres de la bande');await tap('Modifier');await tap('Choisir un partenaire existant');await tap('Partenaire Test');await input('Sujets du participant 1','100');await tap('Enregistrer la répartition');
  current=JSON.parse(raw);assert.equal(current.organisations[0].farms[1].bands[0].participants[0].capital,1050000);
  assert.equal(partners.ledger(current.organisations[0],acct.id).balance,1050000);
  await act(async()=>root.unmount());await render();await tap('Paramètres');await tap('Comptes des partenaires');await tap('Entreprise partenaires');await tap('Partenaire Test');has('Prêt accordé');has('Construction de bâtiment');
+ await tap('Corriger le capital de départ');await input('Capital de départ corrigé (FCFA)','1200000');await input('Motif de la correction','Erreur de saisie');await tap('Enregistrer la correction');has('Corrections du capital de départ');
+ current=JSON.parse(raw);assert.equal(partners.ledger(current.organisations[0],acct.id).balance,1250000);
+ await back();await back();await back();await tap('Accueil');await tap('Entreprise partenaires');await tap('Ferme Est');await tap('Bande Est');await tap('Paramètres de la bande');await tap('Modifier');await tap('＋ Ajouter un participant');await input('Nom du participant 1','Nouveau partenaire');await input('Sujets du participant 1','100');await tap('Enregistrer la répartition');
+ await tap('Associer le compte · Nouveau partenaire');await tap('Créer un compte pour ce participant');await input('Capital de départ (FCFA)','700000');await tap('Créer et associer');has('Compte global · Nouveau partenaire');
+ current=JSON.parse(raw);const newAccount=current.organisations[0].partnerAccounts.find(x=>x.name==='Nouveau partenaire');assert(newAccount);assert.equal(partners.ledger(current.organisations[0],newAccount.id).balance,700000);assert.equal(current.organisations[0].farms[2].bands[0].participants[0].partnerLink.accountId,newAccount.id);
  await act(async()=>root.unmount());console.log('Parcours comptes partenaires Android simulé : solde, mouvements, deux fermes et réouverture vérifiés.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

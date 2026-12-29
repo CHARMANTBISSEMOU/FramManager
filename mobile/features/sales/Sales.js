@@ -239,7 +239,7 @@ const Sales=forwardRef(function Sales({state,route,go,back,commit},ref){
    let global=null;try{if(account)global=partners.ledger(o,account.id).balance;}catch{};
    return <><Intro kicker={K} title={'Capital et retraits · '+entry.name}/>
     <Field label="Capital initial (FCFA)" value={capital} onChangeText={setCapital} keyboardType="number-pad" maxLength={15}/>
-    {account&&global!==null&&<Tile tint title="Capital global actualisé" detail={cash(global)} onPress={global>=0?()=>Alert.alert('Reprendre le capital global ?', 'Le capital initial de cette bande sera prérempli avec '+cash(global)+'. Aucun nouvel apport ne sera créé.',[{text:'Annuler',style:'cancel'},{text:'Reprendre',onPress:()=>setCapital(String(global))}]):undefined}/>}
+    {account&&global!==null&&<Tile tint title="Capital global actualisé" detail={cash(global)+' · Information uniquement. Le capital initial de cette bande est conservé.'}/>}
     <Field label="Montant retiré (hors mouvements détaillés, FCFA)" value={withdrawn} onChangeText={setWithdrawn} keyboardType="number-pad" maxLength={15}/>
     {p&&<Tile tint title="Part du résultat" detail={signed(p.resultat)}/>}
     <Text style={ui.note}>Solde de la bande = capital initial + apports complémentaires + résultat individuel − retraits. Le capital initial reste distinct du compte global.</Text>{err}
