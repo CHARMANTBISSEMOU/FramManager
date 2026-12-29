@@ -1,5 +1,5 @@
 'use strict';
-const all = ['farm.create','farm.access','farm.settings','farm.inventory.view','farm.inventory.manage','band.create','band.manage','band.delete','company.evolution','company.invite','company.members','band.reports','band.reports.write','band.sales','band.sales.write','band.expenses','band.expenses.write','band.result','band.result.finance','band.result.export'];
+const all = ['farm.create','farm.access','farm.settings','farm.inventory.view','farm.inventory.manage','band.create','band.manage','band.delete','company.evolution','company.invite','company.members','company.partners.view','company.partners.manage','band.reports','band.reports.write','band.sales','band.sales.write','band.expenses','band.expenses.write','band.result','band.result.finance','band.result.export'];
 const baseRoles = () => [{id:'director',label:'Directeur',rights:['company.evolution','band.result']},{id:'accountant',label:'Comptable',rights:['band.expenses','band.expenses.write','band.result','band.result.export','band.sales']},{id:'manager',label:'Gestionnaire',rights:['band.reports','band.reports.write','band.sales','band.sales.write']}];
 const exampleBand = (id,name,day,extra={}) => ({id,name,day,type:'Poulets de chair',arrivalDate:'2026-03-01',received:0,live:0,deaths:0,sacks:0,consumed:0,costs:0,sales:0,archived:false,...extra});
 const exampleFarm = (id,name,bands=[]) => ({id,name,bands,preferences:{feedLabels:'Démarrage, Croissance, Finition',notes:''}});
@@ -76,6 +76,16 @@ function updateBand(s,id,fid,bid,edit,right='band.manage') {
  check(canBand(o,s.session,f,b)&&!b.archived,'Bande non modifiable.');
  const next=edit(b);
  check(next?.id===b.id&&!next.archived,'Modification de bande non autorisée.');
+ // Financial changes to a linked account need the company-wide permission as well.
+ if((b.participants??[]).some(p=>(p.partnerLink||p.capitalMovements?.length)&&!(next.participants??[]).some(x=>x.id===p.id)))throw Error('Un participant avec un compte ou des mouvements doit conserver son historique.');
+ if(!can(o,s.session,'company.partners.manage')){
+  for(const p of next.participants??[]){
+   const previous=(b.participants??[]).find(x=>x.id===p.id);
+   if(p.partnerLink||previous?.partnerLink)check(JSON.stringify(p.partnerLink)===JSON.stringify(previous?.partnerLink)&&
+    (p.withdrawn??0)===(previous?.withdrawn??0)&&JSON.stringify(p.capitalMovements??[])===JSON.stringify(previous?.capitalMovements??[]),
+    'Cette modification affecte un compte partenaire. Droit de gestion requis.');
+  }
+ }
  return patchFarm(s,id,fid,old=>({...old,bands:old.bands.map(x=>x.id===bid?next:x)}));
 }
 function archiveBand(s,id,fid,bid,at) {

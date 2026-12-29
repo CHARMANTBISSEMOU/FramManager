@@ -73,11 +73,11 @@ function buildDocument(band,kind,personId,{orgName,farmName,issuedDate,exportedB
  }else if(kind==='part'){
    const p=source.participants[0];
    areas.push({title:p.name,detail:f(p.sujets)+' sujets sur '+f(r.sujetsRecus)+' · Quote-part de '+percent(p.pourcentage),rows:[row('Part des ventes nettes',cash(p.recettes)),row('Part des charges confirmées',cash(p.charges)),row((p.resultat<0?'Perte':'Bénéfice')+(r.provisoire?' provisoire':''),cash(p.resultat),true,tone(p.resultat))]});
-   areas.push({title:'Capital et retraits',rows:[row('Capital initial',cash(p.capitalInitial)),row('Montant retiré',cash(p.retrait)),row('Solde restant',cash(p.soldeRestant),true)]});
+   areas.push({title:'Capital et retraits',rows:[row('Capital initial',cash(p.capitalInitial)),...(p.apports!==undefined?[row('Apports complémentaires',cash(p.apports))]:[]),row('Montant retiré',cash(p.retrait)),row('Solde restant',cash(p.soldeRestant),true),...(p.capitalMovements??[]).map(m=>row(m.date+' · '+m.label,signed(m.direction==='in'?m.amount:-m.amount)))]});
    notice.unshift('Capital + résultat − retrait. Aucun report automatique.');
  }else{
    areas.push({title:'Parts calculées selon les sujets attribués',detail:'FCFA · Capital, retrait et solde séparés du résultat.'});
-   for(const p of source.participants)areas.push({title:p.name,detail:f(p.sujets)+' sujets · '+percent(p.pourcentage),rows:[row('Capital initial',cash(p.capitalInitial)),row('Résultat individuel',signed(p.resultat),true,tone(p.resultat)),row('Retrait',cash(p.retrait)),row('Solde restant',cash(p.soldeRestant),true)]});
+   for(const p of source.participants)areas.push({title:p.name,detail:f(p.sujets)+' sujets · '+percent(p.pourcentage),rows:[row('Capital initial',cash(p.capitalInitial)),...(p.apports!==undefined?[row('Apports complémentaires',cash(p.apports))]:[]),row('Résultat individuel',signed(p.resultat),true,tone(p.resultat)),row('Retrait',cash(p.retrait)),row('Solde restant',cash(p.soldeRestant),true),...(p.capitalMovements??[]).map(m=>row(m.date+' · '+m.label,signed(m.direction==='in'?m.amount:-m.amount)))]});
    areas.push({title:r.resultat<0?'Perte répartie':'Bénéfice réparti',summary:cash(r.resultat),tone:tone(r.resultat),detail:'Solde restant total : '+cash(source.participants.reduce((sum,p)=>sum+p.soldeRestant,0))});
  }
  return {title,brand,bandName:band.name,exportedBy:exportName(exportedBy),sourceText,ledger,kicker:orgName+' / '+farmName,period:'Du '+toDate(band.arrivalDate)+' au '+toDate(asOf),label:kind==='band'?'Toute la bande':kind==='part'?'Un participant':'Tous les participants',

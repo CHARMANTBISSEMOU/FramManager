@@ -16,7 +16,7 @@ function compare(local,remote){
  const a=comparable(local),b=comparable(remote),rows=[];
  function entry(label,left,right,kind){
   if(equal(left,right))return;
-  const fields={deaths:'morts',sacks:'sacs',consumed:'ration',quantity:'quantité',net:'recettes nettes',gross:'montant brut',amount:'montant',name:'nom'};
+  const fields={deaths:'morts',sacks:'sacs',consumed:'ration',quantity:'quantité',net:'recettes nettes',gross:'montant brut',amount:'montant',opening:'capital de départ',capital:'capital initial',withdrawn:'retraits',name:'nom',direction:'sens'};
   const details=left&&right&&typeof left==='object'&&typeof right==='object'&&!Array.isArray(left)&&!Array.isArray(right)?
    Object.entries(fields).filter(([key])=>!equal(left[key],right[key])&&[left[key],right[key]].every(v=>v==null||typeof v==='number'||typeof v==='string'))
     .map(([key,name])=>name+' : '+(left[key]??'—')+' ici / '+(right[key]??'—')+' en ligne').join(' · '):'';
@@ -25,7 +25,7 @@ function compare(local,remote){
  function list(label,left=[],right=[],walk){
   const l=new Map((Array.isArray(left)?left:[]).map(v=>[v.id,v])),r=new Map((Array.isArray(right)?right:[]).map(v=>[v.id,v]));
   for(const id of new Set([...l.keys(),...r.keys()])){
-   const x=l.get(id),y=r.get(id),title=label+' : '+(x?.name??y?.name??id);
+   const x=l.get(id),y=r.get(id),title=label+' : '+(x?.name??y?.name??x?.label??y?.label??id);
    if(x&&y&&walk)walk(title,x,y);else entry(title,x,y);
   }
  }
@@ -35,17 +35,25 @@ function compare(local,remote){
  }
  entry('Profil local',a.localProfile,b.localProfile);
  list('Entreprise',a.organisations,b.organisations,(label,x,y)=>{
-  entry(label+' — paramètres',omit(x,['farms']),omit(y,['farms']));
+  entry(label+' — paramètres',omit(x,['farms','partnerAccounts']),omit(y,['farms','partnerAccounts']));
+  list(label+' / compte partenaire',x.partnerAccounts,y.partnerAccounts,(account,l,r)=>{
+   entry(account+' — capital de départ et identité',omit(l,['movements']),omit(r,['movements']));
+   list(account+' — mouvement',l.movements,r.movements,(movement,u,v)=>entry(movement+' : '+(u.label??v.label),u,v));
+  });
   list(label+' / ferme',x.farms,y.farms,(name,f,g)=>{
    entry(name+' — paramètres, stock, pharmacie ou archives',omit(f,['bands']),omit(g,['bands']));
    list(name+' / bande',f.bands,g.bands,(band,p,q)=>{
-    const details=['reports','salesRecords','saleDrafts','reportDrafts','manualExpenses'];
+    const details=['reports','salesRecords','saleDrafts','reportDrafts','manualExpenses','participants'];
     entry(band+' — bilan et paramètres',omit(p,details),omit(q,details));
     dates(band+' — rapport',p.reports,q.reports);
     dates(band+' — vente',p.salesRecords,q.salesRecords);
     dates(band+' — brouillon de rapport',p.reportDrafts,q.reportDrafts);
     dates(band+' — brouillon de vente',p.saleDrafts,q.saleDrafts);
     list(band+' — dépense',p.manualExpenses,q.manualExpenses);
+    list(band+' — participant',p.participants,q.participants,(person,l,r)=>{
+     entry(person+' — capital et association',omit(l,['capitalMovements']),omit(r,['capitalMovements']));
+     list(person+' — mouvement',l.capitalMovements,r.capitalMovements,(movement,u,v)=>entry(movement+' : '+(u.label??v.label),u,v));
+    });
    });
   });
  });

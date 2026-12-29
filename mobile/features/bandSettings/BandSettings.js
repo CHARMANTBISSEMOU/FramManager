@@ -3,6 +3,8 @@ import { View } from 'react-native';
 import { Text, TextInput } from '../layout/AppText';
 import {Action,Tile,Intro,Section,Field,ui,colors} from '../access/chrome';
 const m=require('./model.cjs'), access=require('../access/model.cjs'), stock=require('../inventory/model.cjs');
+const partners=require('../partners/model.cjs');
+const today=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
 const feedItems=(org,farm)=>stock.enabled(org,'feed')?farm?.inventory?.feed?.items??[]:[];
 const formulaName=x=>x?.name??m.formulas[x?.formulaId]?.name??'Aucune formule';
 const n=new Intl.NumberFormat('fr-FR');
@@ -23,6 +25,8 @@ export default function BandSettings({state,route,go,back,commit}){
  const o=access.orgOf(state,route.orgId),f=o?.farms.find(x=>x.id===route.farmId),b=f?.bands.find(x=>x.id===route.bandId);
  const edit=!!(b&&!b.archived&&access.can(o,state.session,'band.manage')&&access.canBand(o,state.session,f,b));
  const [error,setError]=useState(''),[preview,setPreview]=useState(null),[done,setDone]=useState(false);
+ const [partnerPicker,setPartnerPicker]=useState(false);
+ const mayLink=edit&&partners.canManage(o,state.session)&&access.can(o,state.session,'band.result')&&access.can(o,state.session,'band.result.finance');
  const [rows,setRows]=useState(()=>b?.participants?.map(x=>({...x,subjects:String(x.subjects)}))??[]);
  const [count,setCount]=useState(String(b?.received??'')),[type,setType]=useState(b?.type??types[0]);
  const [name,setName]=useState(''),[day,setDay]=useState('1');
@@ -62,13 +66,25 @@ export default function BandSettings({state,route,go,back,commit}){
  if(route.name==='band-participants'){
   return <><Intro title="Modifier les participants" kicker={short} caption="Saisissez le nombre de sujets de chaque participant."/>
    <View style={ui.box}>{headers}{rows.map((row,i)=><View key={row.id} style={{borderTopWidth:1,borderTopColor:colors.line}}><View style={ui.moneyRow}>
-    <TextInput accessibilityLabel={'Nom du participant '+(i+1)} placeholder="Nom du participant" maxLength={70} editable={edit} value={row.name} onChangeText={name=>setRows(old=>old.map(x=>x.id===row.id?{...x,name}:x))} style={{flex:1,color:colors.ink,paddingVertical:6}}/>
+    <TextInput accessibilityLabel={'Nom du participant '+(i+1)} placeholder="Nom du participant" maxLength={70} editable={edit&&!row.selectedAccountId} value={row.name} onChangeText={name=>setRows(old=>old.map(x=>x.id===row.id?{...x,name}:x))} style={{flex:1,color:colors.ink,paddingVertical:6}}/>
     <TextInput accessibilityLabel={'Sujets du participant '+(i+1)} keyboardType="number-pad" maxLength={9} editable={edit} value={row.subjects} onChangeText={v=>setRows(old=>old.map(x=>x.id===row.id?{...x,subjects:v.replace(/\D/g,'')}:x))} style={[ui.input,{width:70,minHeight:40,textAlign:'right',paddingHorizontal:8}]}/>
     <Text style={{width:55,textAlign:'right',fontWeight:'800',color:colors.navy}}>{m.percentage(Number(row.subjects),b.received)}</Text>
-   </View>{edit&&<View style={{alignSelf:'flex-start'}}><Action compact label="Supprimer" mode="danger" onPress={()=>setRows(old=>old.filter(x=>x.id!==row.id))}/></View>}</View>)}{edit&&<Action label="＋ Ajouter un participant" mode="quiet" onPress={()=>setRows(old=>[...old,{...identity(),name:'',subjects:''}])}/>}</View>
+   </View>{edit&&!row.partnerLink&&!row.capitalMovements?.length&&<View style={{alignSelf:'flex-start'}}><Action compact label="Supprimer" mode="danger" onPress={()=>setRows(old=>old.filter(x=>x.id!==row.id))}/></View>}</View>)}{edit&&<Action label="＋ Ajouter un participant" mode="quiet" onPress={()=>setRows(old=>[...old,{...identity(),name:'',subjects:''}])}/>}</View>
+   {mayLink&&<Action label="Choisir un partenaire existant" mode="outline" onPress={()=>setPartnerPicker(v=>!v)}/>}
+   {mayLink&&partnerPicker&&<View style={[ui.box,{backgroundColor:colors.soft}]}>
+    {partners.accounts(o).filter(a=>!rows.some(row=>row.partnerLink?.accountId===a.id||row.selectedAccountId===a.id)).map(a=><Tile key={a.id} title={a.name} detail={'Capital actuel : '+cash(partners.ledger(o,a.id).balance)} onPress={()=>{setRows(old=>[...old,{...identity(),name:a.name,subjects:'',selectedAccountId:a.id}]);setPartnerPicker(false);}}/>)}
+    {!partners.accounts(o).length&&<Text style={ui.muted}>Créez d’abord un compte partenaire dans les paramètres de l’entreprise.</Text>}
+   </View>}
    <Text style={ui.note}>{n.format(attached)} / {n.format(b.received)} sujets attribués. La part se calcule automatiquement ; aucun pourcentage à saisir.</Text>
    {attached!==b.received&&<Text style={ui.error}>La répartition ne correspond pas à l’effectif initial.</Text>}{err}
-   {edit&&<Action label="Enregistrer la répartition" onPress={()=>changeBand(x=>m.changeParticipants(x,rows),back)}/>}
+   {edit&&<Action label="Enregistrer la répartition" onPress={async()=>{
+    setError('');try{
+     await commit(s=>{let next=access.updateBand(s,route.orgId,route.farmId,route.bandId,x=>m.changeParticipants(x,rows));
+      for(const row of rows.filter(x=>x.selectedAccountId))next=partners.link(next,route.orgId,route.farmId,route.bandId,row.id,{accountId:row.selectedAccountId,date:today(),useBalance:true});
+      return next;
+     });back();
+    }catch(e){setError(e.message);}
+   }}/>}
   </>;
  }
  if(route.name==='band-initial'){

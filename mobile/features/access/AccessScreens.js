@@ -27,7 +27,8 @@ const today=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+
 const fc=n=>new Intl.NumberFormat('fr-FR').format(n)+' FCFA';
 const date=v=>new Intl.DateTimeFormat('fr-FR',{dateStyle:'long',timeZone:'UTC'}).format(new Date(v+'T00:00:00Z'));
 const codeCaption=code=>code.slice(0,3)+' '+code.slice(3);
-const rightLabels={'farm.create':'Créer une ferme','farm.access':'Gérer l’accès à la ferme','farm.settings':'Modifier les paramètres de la ferme','farm.inventory.view':'Consulter le stock de la ferme','farm.inventory.manage':'Gérer les articles, prix et mouvements de la ferme','band.create':'Créer une bande','band.manage':'Paramétrer ou archiver une bande','band.delete':'Mettre une bande à la corbeille ou la restaurer','company.evolution':'Consulter l’évolution','company.invite':'Gérer les codes d’invitation','company.members':'Gérer les membres et les rôles','band.reports':'Consulter les rapports','band.reports.write':'Saisir les rapports','band.sales':'Consulter les ventes','band.sales.write':'Saisir les ventes','band.expenses':'Consulter les dépenses','band.expenses.write':'Saisir les dépenses et les prix','band.result':'Consulter le résultat','band.result.finance':'Modifier le capital et les retraits','band.result.export':'Exporter le résultat en PDF'};
+const rightLabels={'farm.create':'Créer une ferme','farm.access':'Gérer l’accès à la ferme','farm.settings':'Modifier les paramètres de la ferme','farm.inventory.view':'Consulter le stock de la ferme','farm.inventory.manage':'Gérer les articles, prix et mouvements de la ferme','band.create':'Créer une bande','band.manage':'Paramétrer ou archiver une bande','band.delete':'Mettre une bande à la corbeille ou la restaurer','company.evolution':'Consulter l’évolution','company.invite':'Gérer les codes d’invitation','company.members':'Gérer les membres et les rôles','company.partners.view':'Consulter les comptes partenaires de toute l’entreprise','company.partners.manage':'Gérer les comptes partenaires de toute l’entreprise','band.reports':'Consulter les rapports','band.reports.write':'Saisir les rapports','band.sales':'Consulter les ventes','band.sales.write':'Saisir les ventes','band.expenses':'Consulter les dépenses','band.expenses.write':'Saisir les dépenses et les prix','band.result':'Consulter le résultat','band.result.finance':'Modifier le capital et les retraits','band.result.export':'Exporter le résultat en PDF'};
+const partners=require('../partners/model.cjs');
 export default function AccessScreens({state,route,go,back,reset,commit}) {
  const {name,orgId,farmId,bandId,requestId,memberId,roleId}=route;
  const o=m.orgOf(state,orgId), member=m.memberOf(o,state.session);
@@ -114,6 +115,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
    <Section>Profil</Section>
    <Tile title="Mon profil" detail={state.session&&state.localProfile?.id===state.session?'Espace local : '+state.localProfile.name:cloudUser?'Compte en ligne connecté':'Consulter le profil de cet appareil'} onPress={()=>go({name:'account'})}/>
    {!cloudUser&&cloudAccountReady?<Action mode="outline" label="Connexion" onPress={()=>go({name:'cloud-account'})}/>:null}
+   {partners.organisations(state).length>0&&<><Section>Finances</Section><Tile title="Comptes des partenaires" detail="Capitaux, apports, retraits et historique" onPress={()=>go({name:'partners-organisations'})}/></>}
    <Section>Aide</Section>
    <Action mode="outline" label="Suivre le guide" onPress={()=>go({name:'guide-demo'})}/>
    <Action mode="outline" label="Mes signalements" onPress={()=>go({name:'support-home',from:'parametres'})}/>
@@ -208,6 +210,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
     <Tile title={o.name} detail={owner?'Votre entreprise':'Nom de l’entreprise'}>{o.photo&&avatar(o.photo)}</Tile>
     {owner&&<><Action compact mode="outline" label="Modifier l’entreprise" onPress={()=>orgTarget('company-edit')}/>
      <View style={ui.row}><Action compact mode="outline" label={o.photo?'Changer la photo de profil':'Ajouter une photo de profil'} onPress={companyPhoto}/>{o.photo&&<Action compact mode="quiet" label="Retirer la photo" onPress={()=>run(s=>m.updateCompanyPhoto(s,orgId,null))}/>}</View></>}
+    {partners.canRead(o,state.session)&&<><Section>Finances</Section><Tile title="Comptes des partenaires" detail="Comptes communs à toutes les fermes" onPress={()=>go({name:'partners-home',orgId})}/></>}
     {allowed('company.invite')&&<><Section>Équipe et accès</Section><Tile title="Invitations" detail="Codes, membres et rôles selon vos droits" onPress={()=>orgTarget('company-invitations')}/></>}
     {stock.isOwner(o,state.session)&&<><Section>Modules et liaisons</Section>
      <Tile title="Modules" detail="Activer le Magasin ou la Pharmacie" onPress={()=>orgTarget('company-modules')}/>
@@ -305,9 +308,10 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
   </>;
  }
  if(name==='farm-settings-menu'){
-   if(!allowed('farm.settings')&&!allowed('farm.access'))return <Intro title="Paramètres de la ferme indisponibles"/>;
+   if(!allowed('farm.settings')&&!allowed('farm.access')&&!partners.canRead(o,state.session))return <Intro title="Paramètres de la ferme indisponibles"/>;
    return <><Intro title="Paramètres de la ferme" kicker={f.name}/>
     {allowed('farm.settings')&&<Tile title="Modifier les paramètres" detail="Nom, listes de saisie et préférences" onPress={()=>orgTarget('farm-settings')}/>}
+    {partners.canRead(o,state.session)&&<Tile title="Comptes des partenaires" detail="Capitaux et mouvements de l’entreprise" onPress={()=>go({name:'partners-home',orgId})}/>}
     {allowed('farm.access')&&<Tile title="Accès à la ferme" detail="Personnes autorisées et retrait d’accès" onPress={()=>orgTarget('farm-access')}/>}
    </>;
  }

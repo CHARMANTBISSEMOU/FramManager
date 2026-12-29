@@ -19,6 +19,7 @@ const list=b=>b.participants??[];
 function changeParticipants(b,draft){
  assertEditable(b);
  const seen=new Set(),ids=new Set();
+ if(list(b).some(p=>(p.partnerLink||p.capitalMovements?.length)&&!draft.some(x=>x.id===p.id)))throw new Error('Un participant avec un compte lié ou des mouvements ne peut pas être supprimé. Conservez son historique.');
  const next=draft.map(row=>{
   const name=String(row.name??'').trim(),id=row.id;
   if(!name||name.length>70||!id||seen.has(name.toLocaleLowerCase())||ids.has(id))throw new Error('Indiquez un nom différent pour chaque participant.');

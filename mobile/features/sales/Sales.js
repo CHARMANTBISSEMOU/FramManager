@@ -8,6 +8,7 @@ import {File as PdfFile,Paths} from 'expo-file-system';
 import {Action,Tile,Intro,Section,Field,ui,colors} from '../access/chrome';
 import {PeriodFields} from '../PeriodFields';
 const access=require('../access/model.cjs'),sales=require('./model.cjs'),result=require('./result.cjs'),pdf=require('./pdf.cjs');
+const partners=require('../partners/model.cjs');
 const {effectiveAmount,adjustments}=require('../bandSettings/model.cjs');
 const {journal}=require('../reports/model.cjs');
 const {addDays,period,bandDay}=require('../reports/model.cjs');
@@ -55,6 +56,7 @@ const Sales=forwardRef(function Sales({state,route,go,back,commit},ref){
  const isResult=route.name.startsWith('result'),right=isResult?'band.result':'band.sales';
  const writeRight=isResult?'band.result.finance':'band.sales.write';
  const authorized=access.can(o,state.session,right)&&access.canBand(o,state.session,farm,b), canEdit=!!(authorized&&!b?.archived&&access.can(o,state.session,writeRight));
+ const managePartners=partners.canManage(o,state.session),readPartners=partners.canRead(o,state.session);
  const canExport=authorized&&access.can(o,state.session,'band.result.export');
  const nav=(name,extra={},opts={})=>go({name,orgId:route.orgId,farmId:route.farmId,bandId:route.bandId,...extra},opts);
  const when=route.saleDate??localToday();
@@ -212,24 +214,35 @@ const Sales=forwardRef(function Sales({state,route,go,back,commit},ref){
  }
  if(route.name==='result-people'){
    const who=r.participants.find(p=>p.id===person)??r.participants[0];
+   const linked=b.participants?.find(x=>x.id===who?.id)?.partnerLink;
+   const account=readPartners&&linked?partners.accountOf(o,linked.accountId):null;
+   let global=null;try{if(account)global=partners.ledger(o,account.id).balance;}catch{};
    return <><Intro kicker={K} title="Résultat par participant" caption="Les parts viennent des sujets attribués."/>
     {card(r.resultat<0?'Perte répartie':'Bénéfice réparti',fmt(b.received-(r.ecartAttribution??b.received))+' / '+fmt(b.received)+' sujets attribués'+(r.ecartAttribution===0?' · Écart 0 FCFA':''),r.ecartAttribution===0?cash(r.resultat):'Répartition à vérifier')}
     {r.participants.map(p=><Tile key={p.id} title={p.name+' · '+fmt(p.sujets)+' sujets · '+fmt(p.pourcentage)+' %'} detail={(p.resultat<0?'Perte : ':'Bénéfice : ')+cash(p.resultat)} onPress={()=>setPerson(p.id)}/>)}
     {!who&&<Text style={ui.note}>La répartition doit correspondre à l’effectif initial. Aucune part n’est calculée tant que l’écart subsiste.</Text>}
-    {who&&<View style={ui.box}><Text style={ui.tileTitle}>Capital et retraits · {who.name}</Text><Text style={ui.muted}>Capital initial et retrait renseignés en FCFA.</Text><Rows items={[[ 'Capital initial',cash(who.capitalInitial)],['Part de résultat',signed(who.resultat)],['Montant retiré',cash(who.retrait)],['Solde restant',cash(who.soldeRestant),true]]}/>
-     {canEdit&&<Action compact mode="quiet" label="Modifier le capital et les retraits" onPress={()=>nav('result-finance',{person:who.id})}/>}
+    {who&&<View style={ui.box}><Text style={ui.tileTitle}>Capital et retraits · {who.name}</Text><Text style={ui.muted}>Capital et résultat de cette bande.</Text><Rows items={[[ 'Capital initial',cash(who.capitalInitial)],...(who.apports!==undefined?[['Apports complémentaires',cash(who.apports)]]:[]),['Part de résultat',signed(who.resultat)],['Montant retiré',cash(who.retrait)],['Solde restant',cash(who.soldeRestant),true]]}/>
+     {canEdit&&(!linked||managePartners)&&<Action compact mode="quiet" label="Modifier le capital et les retraits" onPress={()=>nav('result-finance',{person:who.id})}/>}
+     <Tile title="Mouvements du participant" detail="Apports, retraits, prêts, construction et autres libellés" onPress={()=>nav('partners-band-detail',{person:who.id})}/>
+     {account&&<Tile tint title={'Compte global · '+account.name} detail={global===null?'Solde à vérifier':cash(global)} onPress={()=>nav('partners-detail',{accountId:account.id})}/>}
+     {!linked&&canEdit&&managePartners&&<Action compact mode="outline" label="Associer un compte partenaire" onPress={()=>nav('partners-link',{person:who.id})}/>}
+     {linked&&canEdit&&managePartners&&<Action compact mode="quiet" label="Corriger l’association" onPress={()=>Alert.alert('Dissocier ce compte ?', 'La bande et le capital initial sont conservés. La liaison ne peut être retirée que si aucun mouvement n’y a été reporté.',[{text:'Annuler',style:'cancel'},{text:'Dissocier',onPress:()=>commit(s=>partners.unlink(s,o.id,farm.id,b.id,who.id)).catch(e=>Alert.alert('Association conservée',e.message))}])}/>}
+
     </View>}
     {canExport&&!!r.participants.length&&<Action label="Exporter le récapitulatif" mode="outline" onPress={()=>nav('result-preview',{kind:'all'})}/>}
    </>;
  }
  if(route.name==='result-finance'){
-   if(!canEdit||!entry)return <Intro title="Modification non autorisée"/>;
+   if(!canEdit||!entry||(entry.partnerLink&&!managePartners))return <Intro title="Modification non autorisée"/>;
    const p=r.participants.find(x=>x.id===entry.id);
+   const account=entry.partnerLink?partners.accountOf(o,entry.partnerLink.accountId):null;
+   let global=null;try{if(account)global=partners.ledger(o,account.id).balance;}catch{};
    return <><Intro kicker={K} title={'Capital et retraits · '+entry.name}/>
     <Field label="Capital initial (FCFA)" value={capital} onChangeText={setCapital} keyboardType="number-pad" maxLength={15}/>
-    <Field label="Montant retiré (FCFA)" value={withdrawn} onChangeText={setWithdrawn} keyboardType="number-pad" maxLength={15}/>
+    {account&&global!==null&&<Tile tint title="Capital global actualisé" detail={cash(global)} onPress={global>=0?()=>Alert.alert('Reprendre le capital global ?', 'Le capital initial de cette bande sera prérempli avec '+cash(global)+'. Aucun nouvel apport ne sera créé.',[{text:'Annuler',style:'cancel'},{text:'Reprendre',onPress:()=>setCapital(String(global))}]):undefined}/>}
+    <Field label="Montant retiré (hors mouvements détaillés, FCFA)" value={withdrawn} onChangeText={setWithdrawn} keyboardType="number-pad" maxLength={15}/>
     {p&&<Tile tint title="Part du résultat" detail={signed(p.resultat)}/>}
-    <Text style={ui.note}>Solde restant = capital initial + résultat individuel − montant retiré. Aucun report automatique.</Text>{err}
+    <Text style={ui.note}>Solde de la bande = capital initial + apports complémentaires + résultat individuel − retraits. Le capital initial reste distinct du compte global.</Text>{err}
     <Action label="Enregistrer" onPress={()=>persist(x=>sales.participantFinance(x,entry.id,{capital,withdrawn}),back).catch(()=>{})}/>
    </>;
  }

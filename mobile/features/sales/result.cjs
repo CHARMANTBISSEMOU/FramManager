@@ -3,6 +3,12 @@ const {bilanBande}=require('../../core/bilan.cjs');
 const {effectiveAmount}=require('../bandSettings/model.cjs');
 const {journal,totalCharges}=require('../reports/model.cjs');
 const participantsOf=b=>b.participants??[];
+const pm=require('../partners/movements.cjs');
+function withMovements(person,result){
+ const moves=person.capitalMovements??[];if(!moves.length)return result;
+ const t=pm.totals(moves),retrait=pm.add(result.retrait,t.out);
+ return {...result,apports:t.in,retrait,soldeRestant:pm.add(pm.add(result.soldeRestant,t.in),-t.out),capitalMovements:moves};
+}
 function getResult(band){
  const b=band;
  const people=participantsOf(b), byId=new Map(people.map(x=>[x.id,x]));
@@ -14,7 +20,7 @@ function getResult(band){
  const shares=new Map(base.participants.map(x=>[x.id,x]));
  return {...base,archived:!!b.archived,ecartAttribution:allocated,participants:allocated===0?people.map(person=>{
    const x=shares.get(person.id);
-   return x?{...x,name:byId.get(x.id).name}:{id:person.id,name:person.name,sujets:0,pourcentage:0,recettes:0,charges:0,resultat:0,capitalInitial:person.capital??0,retrait:person.withdrawn??0,soldeRestant:(person.capital??0)-(person.withdrawn??0)};
+   return withMovements(person,x?{...x,name:byId.get(x.id).name}:{id:person.id,name:person.name,sujets:0,pourcentage:0,recettes:0,charges:0,resultat:0,capitalInitial:person.capital??0,retrait:person.withdrawn??0,soldeRestant:(person.capital??0)-(person.withdrawn??0)});
  }):[]};
 }
 function pdfSource(band,kind,personId=null){

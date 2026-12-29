@@ -12,6 +12,7 @@ import AccessScreens from './features/access/AccessScreens';
 import BandSettings from './features/bandSettings/BandSettings';
 import Reports from './features/reports/Reports';
 import Sales from './features/sales/Sales';
+import Partners from './features/partners/Partners';
 import Inventory from './features/inventory/Inventory';
 import FeedStores from './features/feed/FeedStores';
 import ModuleHub from './features/navigation/ModuleHub';
@@ -36,7 +37,7 @@ const home={name:'home'};
 const navigation=require('./features/navigation/modules.cjs');
 const {alertSummary}=require('./features/alerts/model.cjs');
 const {getLevel}=require('./features/layout/text-size.cjs');
-const idOf=(route)=>[route.name,route.orgId,route.farmId,route.bandId,route.requestId,route.memberId,route.roleId,route.saleDate,route.date,route.rowId,route.person,route.kind,route.itemId,route.storeId,route.subject,route.price].join('/');
+const idOf=(route)=>[route.name,route.orgId,route.farmId,route.bandId,route.requestId,route.memberId,route.roleId,route.saleDate,route.date,route.rowId,route.person,route.accountId,route.kind,route.itemId,route.storeId,route.subject,route.price].join('/');
 function useLocalState() {
  const [state,setState]=useState(initialState),[storageMessage,setStorageMessage]=useState(null);
  const [storageLoading,setStorageLoading]=useState(true);
@@ -84,7 +85,7 @@ function Parcours({updateReady}) {
  const headerOrg=access.orgOf(state,route.orgId);
  const headerFarm=headerOrg?.farms.find(f=>f.id===route.farmId);
  const farmSettingsAvailable=route.name==='farm'&&access.canFarm(headerOrg,state.session,headerFarm)&&
-  (access.can(headerOrg,state.session,'farm.settings')||access.can(headerOrg,state.session,'farm.access'));
+  (access.can(headerOrg,state.session,'farm.settings')||access.can(headerOrg,state.session,'farm.access')||access.can(headerOrg,state.session,'company.partners.view')||access.can(headerOrg,state.session,'company.partners.manage'));
  const companySettingsAvailable=route.name==='company'&&access.memberOf(headerOrg,state.session);
  const settingsLabel=companySettingsAvailable?'Paramètres de l’entreprise':farmSettingsAvailable?'Paramètres de la ferme':null;
 
@@ -114,7 +115,7 @@ function Parcours({updateReady}) {
   {storageMessage&&<Text accessibilityRole="alert" style={ui.note}>{storageMessage}</Text>}
   <ScrollView key={idOf(route)} keyboardShouldPersistTaps="handled" contentContainerStyle={[ui.body,isHome&&ui.homeBody]}>
    <Extensions key={'extensions/'+idOf(route)} state={state} route={route} commit={commit} go={go} back={back} GuideNarration={GuideNarration}>
-   {route.name==='module-hub'?<ModuleHub state={state} route={route} go={go}/>:route.name==='alerts'?<Alerts state={state} go={go}/>:route.name.startsWith('company-chat')?<CompanyChat key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:route.name.startsWith('module-link')?<LinkScreens key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:route.name.startsWith('store-ops-')?<StoreOps key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:route.name.startsWith('feed-forecast')?<FeedForecast key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:route.name.startsWith('vet-forecast')?<VetForecast key={idOf(route)} state={state} route={route} go={go} back={back}/>:route.name.startsWith('feed-')?<FeedStores key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:route.name.startsWith('inventory-')?<Inventory key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:salesRoute?<Sales key={idOf(route)} ref={salesRef} state={state} route={route} go={go} back={back} commit={commit}/>:(route.name.startsWith('report')||route.name.startsWith('expense'))?<Reports key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:['band-settings','band-participants','band-formula','band-initial','band-adjustment'].includes(route.name)?<BandSettings key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:<AccessScreens key={idOf(route)} state={state} route={route} go={go} back={back} reset={reset} commit={commit}/>}
+   {route.name.startsWith('partners-')?<Partners key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:route.name==='module-hub'?<ModuleHub state={state} route={route} go={go}/>:route.name==='alerts'?<Alerts state={state} go={go}/>:route.name.startsWith('company-chat')?<CompanyChat key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:route.name.startsWith('module-link')?<LinkScreens key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:route.name.startsWith('store-ops-')?<StoreOps key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:route.name.startsWith('feed-forecast')?<FeedForecast key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:route.name.startsWith('vet-forecast')?<VetForecast key={idOf(route)} state={state} route={route} go={go} back={back}/>:route.name.startsWith('feed-')?<FeedStores key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:route.name.startsWith('inventory-')?<Inventory key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:salesRoute?<Sales key={idOf(route)} ref={salesRef} state={state} route={route} go={go} back={back} commit={commit}/>:(route.name.startsWith('report')||route.name.startsWith('expense'))?<Reports key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:['band-settings','band-participants','band-formula','band-initial','band-adjustment'].includes(route.name)?<BandSettings key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:<AccessScreens key={idOf(route)} state={state} route={route} go={go} back={back} reset={reset} commit={commit}/>}
    </Extensions>
   </ScrollView>
   {showTabs&&<View accessibilityRole="tablist" style={{flexDirection:'row',flexWrap:'wrap',backgroundColor:colors.white,borderTopColor:colors.line,borderTopWidth:1}}>

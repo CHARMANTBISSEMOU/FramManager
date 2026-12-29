@@ -1,6 +1,7 @@
 'use strict';
 const {pristine}=require('../cloudBackup/model.cjs');
 const {memberOf}=require('../access/model.cjs');
+const {validateOrganisation}=require('../partners/model.cjs');
 const FORMAT='frammanager-portable-backup', VERSION=1, LIMIT_BYTES=12*1024*1024;
 const plain=x=>x!==null&&typeof x==='object'&&!Array.isArray(x)&&Object.getPrototypeOf(x)===Object.prototype;
 const safeId=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(x);
@@ -47,6 +48,7 @@ function validate(s){
  for(const o of s.organisations){
   requireThat(named(o)&&o.owner===s.session&&unique(o.farms)&&unique(o.roles)&&Array.isArray(o.invitations)&&!o.invitations.length&&Array.isArray(o.members)&&o.members.length===1&&o.members[0].id===s.session&&o.members[0].active===true&&o.members[0].role==='owner'&&Array.isArray(o.members[0].farms)&&Array.isArray(o.members[0].bands)&&o.published===false&&!o.companyChat);
   requireThat(o.roles.every(r=>typeof r.label==='string'&&Array.isArray(r.rights)&&r.rights.every(x=>typeof x==='string')));
+  requireThat(validateOrganisation(o),'Comptes partenaires invalides ou liens incohérents.');
   for(const f of o.farms){
    requireThat(named(f)&&plain(f.preferences)&&inventoryValid(f.inventory)&&unique(f.bands)&&f.bands.every(bandValid));
    if(f.trashedBands!==undefined)requireThat(Array.isArray(f.trashedBands)&&f.trashedBands.every(x=>plain(x)&&bandValid(x.band)&&Number.isFinite(Date.parse(x.deletedAt))&&safeId(x.deletedBy))&&

@@ -16,7 +16,7 @@ jobs:
     params:
       platform: android
       channel: preview
-      message: "Sauvegarde : écarts détaillés, reprise sûre de la copie locale et archive de secours"
+      message: "Comptes partenaires : capital global, mouvements entre fermes, historique et droits"
     hooks:
       before_update:
         - run: |

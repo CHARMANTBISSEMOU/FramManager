@@ -1,4 +1,5 @@
 'use strict';
+const {validateOrganisation}=require('../partners/model.cjs');
 const pieceLimit=100000, maxPieces=12, schema=1;
 const keys=['schema','session','localProfile','organisations','requests','feedStores',
  'moduleLinkRequests','devicePreferences','extensionPrefs'];
@@ -13,7 +14,7 @@ const validate=(s)=>{
     !Array.isArray(s.organisations)||!Array.isArray(s.requests))throw Error('Sauvegarde locale non valide.');
  for(const k of ['feedStores','moduleLinkRequests'])if(own(s,k)&&!Array.isArray(s[k]))throw Error('Format de sauvegarde incompatible.');
  for(const o of s.organisations)if(!plain(o)||typeof o.id!=='string'||!Array.isArray(o.farms)||
-   !Array.isArray(o.members)||!Array.isArray(o.roles)||o.farms.some(f=>!plain(f)||typeof f.id!=='string'||!Array.isArray(f.bands)))
+   !Array.isArray(o.members)||!Array.isArray(o.roles)||!validateOrganisation(o)||o.farms.some(f=>!plain(f)||typeof f.id!=='string'||!Array.isArray(f.bands)))
      throw Error('Format des entreprises incompatible.');
  return s;
 };
