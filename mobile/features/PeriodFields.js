@@ -4,14 +4,14 @@ import { Text } from './layout/AppText';
 import {Action,Field,Tile,ui,colors} from './access/chrome';
 const m=require('./reports/model.cjs');
 const fr=(d,options={dateStyle:'long'})=>new Intl.DateTimeFormat('fr-FR',{...options,timeZone:'UTC'}).format(new Date(m.stamp(d)));
-function Calendar({month,increment,onPick,selected,existing,b}){
+export function Calendar({month,increment,onPick,selected,existing,b,onlyMarked=false,markLabel="saisie enregistrée"}){
  const first=month+'-01',epoch=new Date(m.stamp(first));
  const blank=(epoch.getUTCDay()+6)%7;
  const last=m.addDays(new Date(Date.UTC(epoch.getUTCFullYear(),epoch.getUTCMonth()+1,1)).toISOString().slice(0,10),-1);
  const cells=[...Array.from({length:blank},()=>null),...Array.from({length:Number(last.slice(-2))},(_,i)=>m.addDays(first,i))];
  return <View style={ui.box}><View style={ui.topRow}><Text style={ui.tileTitle}>{fr(first,{month:'long',year:'numeric'})}</Text><View style={ui.row}><Action compact mode="quiet" label="‹" onPress={()=>increment(-1)}/><Action compact mode="quiet" label="›" onPress={()=>increment(1)}/></View></View>
  <View style={{flexDirection:'row'}}>{['L','M','M','J','V','S','D'].map((d,i)=><Text key={i} style={{width:'14.285%',textAlign:'center',color:colors.quiet}}>{d}</Text>)}</View>
- <View style={{flexDirection:'row',flexWrap:'wrap'}}>{cells.map((d,i)=>d?<Pressable key={d} accessibilityRole="button" accessibilityLabel={fr(d)+(existing[d]?', saisie enregistrée':'')} disabled={m.bandDay(b,d)<1} onPress={()=>onPick(d)} style={{width:'14.285%',alignItems:'center',paddingVertical:7,opacity:m.bandDay(b,d)<1?0.35:1}}>
+ <View style={{flexDirection:'row',flexWrap:'wrap'}}>{cells.map((d,i)=>d?<Pressable key={d} accessibilityRole="button" accessibilityLabel={fr(d)+(existing[d]?', '+markLabel:'')} disabled={m.bandDay(b,d)<1||(onlyMarked&&!existing[d])} onPress={()=>onPick(d)} style={{width:'14.285%',alignItems:'center',paddingVertical:7,opacity:m.bandDay(b,d)<1||(onlyMarked&&!existing[d])?0.35:1}}>
    <Text style={{width:31,textAlign:'center',borderRadius:7,paddingVertical:3,backgroundColor:d===selected?colors.navy:existing[d]?colors.soft:undefined,color:d===selected?'#FFF':colors.ink,fontWeight:existing[d]?'800':'500'}}>{Number(d.slice(-2))}</Text><Text style={{fontSize:7,color:colors.navy}}>{existing[d]?'●':' '}</Text>
   </Pressable>:<View key={'empty-'+i} style={{width:'14.285%'}}/>)}</View></View>;
 }

@@ -4,8 +4,10 @@ const {encodePayload,rightFor}=require('./records.cjs');
 function getBand(state,scope){return access.orgOf(state,scope.orgId)?.farms.find(f=>f.id===scope.farmId)?.bands.find(b=>b.id===scope.bandId);}
 const localExpense=(band,key)=>(band.manualExpenses??[]).find(x=>x.id===key);
 const lastExpenseOperation=(band,key)=>(band.localOutbox??[]).filter(x=>x.kind==='expense'&&x.key===key).at(-1);
-const localRecord=(band,kind,date)=>kind==='report'?band.reports?.[date]:kind==='sale'?band.salesRecords?.[date]:localExpense(band,date)??(lastExpenseOperation(band,date)?.payload?.deleted?lastExpenseOperation(band,date).payload:undefined);
-const localKeys=(band,kind)=>kind==='expense'?[...new Set([...(band.manualExpenses??[]).map(x=>x.id),...(band.localOutbox??[]).filter(x=>x.kind==='expense'&&x.payload?.deleted).map(x=>x.key)])]:Object.keys(kind==='report'?band.reports??{}:band.salesRecords??{});
+const lastOperation=(band,kind,date)=>(band.localOutbox??[]).filter(x=>x.kind===kind&&x.key===date).at(-1);
+const tombstone=(band,kind,date)=>lastOperation(band,kind,date)?.payload?.deleted?lastOperation(band,kind,date).payload:undefined;
+const localRecord=(band,kind,date)=>(kind==='report'?band.reports?.[date]:kind==='sale'?band.salesRecords?.[date]:localExpense(band,date))??tombstone(band,kind,date);
+const localKeys=(band,kind)=>kind==='expense'?[...new Set([...(band.manualExpenses??[]).map(x=>x.id),...(band.localOutbox??[]).filter(x=>x.kind==='expense'&&x.payload?.deleted).map(x=>x.key)])]:[...new Set([...Object.keys(kind==='report'?band.reports??{}:band.salesRecords??{}),...(band.localOutbox??[]).filter(x=>x.kind===kind&&x.payload?.deleted).map(x=>x.key)])];
 function localCanonical(band,kind,date){const r=localRecord(band,kind,date);return r?encodePayload(kind,date,r):null;}
 const keyOf=(kind,date)=>kind+'/'+date;
 function noteSynced(state,scope,remote){
@@ -28,7 +30,26 @@ function receiveRecord(state,scope,remote,{force=false}={}){
  if(!force&&(draft||current!==null&&current!==meta?.localValue))throw Object.assign(Error('Une saisie locale existe pour cette date. Comparez les deux versions.'),{code:'conflict'});
  const mutationId='remote-'+remote.writerUid+'-'+remote.mutationId;
  let next;
- if(remote.kind==='report'){
+ if(remote.kind==='report'&&remote.payload.deleted){
+  const previous=b.reports?.[remote.date];
+  next=state;
+  if(previous){
+   next=access.updateBand(next,scope.orgId,scope.farmId,scope.bandId,band=>reports.saveDraft(band,remote.date,{deaths:0,consumed:0,sacks:0,products:[],ration:'',observations:'',heating:''}),'band.reports.write');
+   next=pharmacy.save(next,scope,remote.date,()=>mutationId,true);
+  }
+  next=access.updateBand(next,scope.orgId,scope.farmId,scope.bandId,band=>{
+   const {[remote.date]:removed,...remaining}=band.reports??{}, {[remote.date]:unused,...drafts}=band.reportDrafts??{};
+   const payload={deleted:true,rev:removed?.rev??previous?.rev??0};
+   return {...band,reports:remaining,reportDrafts:drafts,localOutbox:[...(band.localOutbox??[]),{id:mutationId+'-void',kind:'report',key:remote.date,payload}]};
+  },'band.reports.write');
+ }else if(remote.kind==='sale'&&remote.payload.deleted){
+  next=access.updateBand(state,scope.orgId,scope.farmId,scope.bandId,band=>{
+   const {[remote.date]:removed,...remaining}=band.salesRecords??{}, {[remote.date]:unused,...drafts}=band.saleDrafts??{};
+   const stock=band.live+(removed?.quantity??0),saleDelta=Object.values(remaining).reduce((n,x)=>n+x.net,0);
+   if(!Number.isSafeInteger(stock)||!Number.isSafeInteger(saleDelta))throw Error('Solde non représentable.');
+   return {...band,live:stock,saleDelta,salesRecords:remaining,saleDrafts:drafts,localOutbox:[...(band.localOutbox??[]),{id:mutationId+'-void',kind:'sale',key:remote.date,payload:{deleted:true,revision:(removed?.revision??0)+1}}]};
+  },'band.sales.write');
+ }else if(remote.kind==='report'){
   next=access.updateBand(state,scope.orgId,scope.farmId,scope.bandId,band=>reports.saveDraft(band,remote.date,remote.payload),'band.reports.write');
   next=pharmacy.save(next,scope,remote.date,()=>mutationId,true);
  }else if(remote.kind==='expense'){

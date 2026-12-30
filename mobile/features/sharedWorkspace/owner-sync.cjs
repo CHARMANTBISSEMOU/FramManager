@@ -3,6 +3,7 @@ const access=require('../access/model.cjs');
 const {getBand,localRecord,localKeys,localCanonical,keyOf,noteSynced,receiveRecord,revisedLocally}=require('./reconcile.cjs');
 const {collectPages}=require('../publicDirectory/alerts.cjs');
 const {rightFor,encodePayload}=require('./records.cjs');
+const {auditVersions}=require('./audit.cjs');
 const encodeRemote=row=>encodePayload(row.kind,row.date,row.payload);
 // Limit shared data strictly to the explicit grants. This scope is derived from
 // confirmed owner-side requests and never inferred from the public directory.
@@ -80,7 +81,7 @@ async function loadScope(api,scope,kind,uid,cache){
  }
  throw Error('Trop de changements à synchroniser en une fois.');
 }
-async function syncOwnerScope({api,scope,kind,uid,getState,commit,alive=()=>true,cache}){
+async function syncOwnerScope({api,scope,kind,uid,getState,commit,alive=()=>true,cache,requests=[]}){
 
  const result={received:0,sent:0,conflicts:[]};
  // list remote data before attempting outgoing changes. No last-write-wins.
@@ -98,6 +99,12 @@ async function syncOwnerScope({api,scope,kind,uid,getState,commit,alive=()=>true
  for(const record of received){
   if(!alive())return result;
   try{
+   const known=getBand(getState(),scope)?.sharedRevisions?.[keyOf(kind,record.date)]?.revision??0;
+   if(record.revision>known&&api.listVersions){
+    const start=Math.max(1,known),versions=await collectPages(c=>api.listVersions(scope,kind,record.date,start,record.revision,c,uid));
+    if(versions.length!==record.revision-start+1||versions.some((v,i)=>v.revision!==start+i)||versions.at(-1)?.mutationId!==record.mutationId)throw Error('Historique distant incomplet : déclaration conservée en ligne.');
+    await commit(s=>{if(!alive())throw Error('Compte changé');return auditVersions(s,scope,versions,uid,requests,known);});
+   }
    await commit(s=>{if(!alive())throw Error('Compte changé');const next=receiveRecord(s,scope,record);if(next!==s)result.received++;return next;});
   }catch(e){if(e.code==='conflict')result.conflicts.push({scope,kind,date:record.date,error:e.message});else throw e;}
  }

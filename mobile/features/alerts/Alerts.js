@@ -4,11 +4,12 @@ import {remoteLinksEnabled} from '../moduleLinks/remote-services';
 import {Intro,Section,Tile,ui} from '../access/chrome';
 const model=require('./model.cjs'),links=require('../moduleLinks/model.cjs');
 export default function Alerts({state,go,directoryAlerts={pending:[],unread:[],count:0},ownerSync={conflicts:[]}}){
- const {access,incoming,count}=model.alertSummary(state);
+ const {access,incoming,changes,count}=model.alertSummary(state);
  if(!state.session)return <><Intro title="Alertes"/><Tile title="Demandes d’intégration en ligne" detail={directoryAlerts.count?directoryAlerts.count+' nouvelle(s) alerte(s)':'Suivre les réponses des entreprises'} onPress={()=>go({name:'directory-join-hub'})}/></>;
  const sent=links.outbox(state);
  return <><Intro title="Alertes" caption={remoteLinksEnabled?'Consultez les demandes en ligne et les alertes locales.':'Demandes et réponses enregistrées sur cet appareil. Les notifications entre téléphones seront disponibles après le raccordement en ligne.'}/>
   <Tile title="Demandes d’intégration en ligne" detail={directoryAlerts.count?directoryAlerts.count+' nouvelle(s) alerte(s)':'Demandes reçues et envoyées'} onPress={()=>go({name:'directory-join-hub'})}/>
+  {changes.length>0&&<Tile tint={changes.some(g=>g.unreadDays.length)} title="Modifications des collaborateurs" detail={changes.filter(g=>g.unreadDays.length).length+' nouvelle(s) alerte(s)'} onPress={()=>go({name:'owner-audit'})}/>}
   {access.length>0&&<><Section>Demandes d’accès à vos entreprises</Section>
    {access.map(o=><Tile key={o.id} title={o.name} detail={o.count+' demande(s) à traiter'} onPress={()=>go({name:'requests',orgId:o.id})}/>)}
   </>}

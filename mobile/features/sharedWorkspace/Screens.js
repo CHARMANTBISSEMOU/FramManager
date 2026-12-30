@@ -381,7 +381,7 @@ function Entry({uid,route,writable,title,band,back,go,manageInventory}){
    R(row);
    if(dirty.current&&working.current)return;
    if(pending&&writable){dirty.current=true;working.current=pending;D(pending);M('Brouillon conservé sur cet appareil.');}
-   else{const next={payload:row?.payload??blank(kind),baseRevision:row?.revision??null,mutationId:id()};working.current=next;D(next);}
+   else{const next={payload:row?.payload?.deleted&&kind!=='expense'?blank(kind):row?.payload??blank(kind),baseRevision:row?.revision??null,mutationId:id()};working.current=next;D(next);}
   }catch(e){if(alive.current)E(e.message);}
  }
  useEffect(()=>{alive.current=true;void load();void refreshHistory();const timer=setInterval(()=>{if(!lock.current&&!dirty.current&&AppState.currentState==='active')void load();},6000);const historyTimer=setInterval(()=>{if(AppState.currentState==='active')void refreshHistory();},30000);return()=>{alive.current=false;clearInterval(timer);clearInterval(historyTimer);};},[]);

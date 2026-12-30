@@ -3,7 +3,7 @@ const reports=require('../reports/model.cjs');
 const {validDate,normalize}=require('./records.cjs');
 const draftPrefix=(uid,scope,kind)=>'frammanager.shared.draft.'+[uid,scope.orgId,scope.farmId,scope.bandId,kind,''].join('.');
 const dateKey=(prefix,date)=>prefix+date;
-const recordedDates=rows=>Object.fromEntries(rows.filter(x=>x&&validDate(x.date)).map(x=>[x.date,true]));
+const recordedDates=rows=>Object.fromEntries(rows.filter(x=>x&&validDate(x.date)&&!x.payload?.deleted).map(x=>[x.date,true]));
 function selectedPeriod(band,start,end){
  return reports.period(band,start,'end',end);
 }
