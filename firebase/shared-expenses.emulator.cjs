@@ -142,6 +142,39 @@ test('Comptable distant : dépenses multiples, correction, suppression immuable,
  await assert.rejects(memberApi.get(scope,'report',d.date,mid),/Droits/);
  await assert.rejects(memberApi.save(scope,'sale',d.date,{lines:[{id:'line-1',label:'Client',quantity:10,unitPrice:3500,discount:0}]},'expense-op-006',null,mid),/Droits/);
  await assert.rejects(records(outsider).get(scope,'expense','expense-first',outsider.getCurrentUser().uid),/Droits/);
+
+ // Two immutable saved tariffs; a member with expense-write selects the newer
+ // tariff for an earlier band date. Only this band's scoped shop is exposed.
+ const feed=require('../mobile/features/feed/model.cjs'),recipes=require('../mobile/features/feed/recipes.cjs');
+ const tariffLogic=require('../mobile/features/sharedWorkspace/tariffs.cjs');
+ state=feed.create(state,{id:'tariff-qa-store',name:'Magasin tarif QA'});
+ state=recipes.saveRecipe(state,'tariff-qa-store',{id:'tariff-formula',name:'Formule QA',ingredients:[{id:'maize',name:'Maïs',packKg:1}],stages:[{id:'start',name:'Démarrage',from:1,to:'',quantities:{maize:100}}]});
+ state=recipes.saveTariff(state,'tariff-qa-store',{id:'tariff-old',formulaId:'tariff-formula',prices:{maize:'100'},effectiveDate:'2026-12-01',targets:[scope]});
+ state=recipes.saveTariff(state,'tariff-qa-store',{id:'tariff-new',formulaId:'tariff-formula',prices:{maize:'120'},effectiveDate:'2026-12-20',targets:[]});
+ state=access.updateBand(state,scope.orgId,scope.farmId,scope.bandId,b=>reports.saveReport(b,'2026-12-04',{sacks:2},'tariff-report-qa',[],state),'band.reports.write');
+ const catalog=tariffLogic.bandTariffCatalog(state,scope);await api.publishTariffs(scope,catalog,oid);
+ const tariffView=await memberApi.getTariffs(scope,mid);
+ assert.equal(tariffView.tariffs.find(t=>t.tariffId==='tariff-new').stages[0].amount,6000);
+ assert.equal(tariffView.tariffs[0].inputs,undefined);
+ await assert.rejects(records(outsider).getTariffs(scope,outsider.getCurrentUser().uid),/Droits/);
+ await assert.rejects(memberApi.getTariffs({...scope,bandId:'notGranted'},mid),/Droits/);
+ await assert.rejects(memberApi.publishTariffs(scope,{...catalog,tariffs:[]},mid),/Droits/);
+ const association={storeId:'tariff-qa-store',tariffId:'tariff-new',date:'2026-12-03'};
+ const command=await memberApi.submitTariffCommand(scope,'tariff-command-001',association,mid);
+ const syncTariff=()=>tariffLogic.syncTariffRequests({api,scope,uid:oid,getState:()=>state,commit:async fn=>state=fn(state),authorized:writer=>writer===mid});
+ assert.equal((await syncTariff()).applied,1);
+ assert.equal((await memberApi.getTariffCommand(scope,command.id,mid)).status,'applied');
+ assert.equal(getBand(state,scope).reports['2026-12-04'].feedRate.price,6000);
+ const afterTariff=summarizeCosts(getBand(state,scope));await api.publishBandCosts(scope,afterTariff,oid);
+ assert.equal((await memberApi.getBandCosts(scope,mid)).feed[0].amount,12000);
+ assert.equal((await memberApi.submitTariffCommand(scope,command.id,association,mid)).status,'applied');
+ assert.equal((await syncTariff()).applied,0);
+ const denied=await memberApi.submitTariffCommand(scope,'tariff-command-002',{...association,storeId:'unlinked-store'},mid);
+ assert.equal((await syncTariff()).needsReview,1);assert.equal((await memberApi.getTariffCommand(scope,denied.id,mid)).status,'needs_review');
+ await assert.rejects(records(outsider).submitTariffCommand(scope,'tariff-command-003',association,outsider.getCurrentUser().uid),/Droits/);
+ await joins(owner).respond(row.id,'accepted','Lecture des dépenses',oid,{...grant,rights:grant.rights.filter(x=>x!=='band.expenses.write')});
+ await assert.rejects(memberApi.getTariffs(scope,mid),/Droits/);
+ await assert.rejects(memberApi.submitTariffCommand(scope,'tariff-command-004',association,mid),/Droits/);
  await joins(owner).respond(row.id,'accepted','Lecture des stocks',oid,{...grant,rights:grant.rights.filter(x=>x!=='farm.inventory.manage')});
  assert.equal((await memberApi.getFarmStock(scope,mid)).feed.items[0].stockMilli,-5000);
  await assert.rejects(memberApi.submitStockCommand(scope,'stock-command-003',movement,mid),/Droits/);

@@ -11,6 +11,7 @@ const {validDate,rightFor}=require('./records.cjs');
 const {collectPages}=require('../publicDirectory/alerts.cjs');
 const {dailyTotals}=require('./totals.cjs');
 const {normalizeMovement}=require('./stock-command.cjs');
+const {normalizeTariffRequest}=require('./tariffs.cjs');
 const {heatingTotal}=require('../reports/model.cjs');
 const id=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
 const today=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
@@ -79,7 +80,9 @@ export default function SharedScreens({route,go,back}){
  if(route.name==='shared-period')return <><Intro title={kindTitle[route.kind]} kicker={band.name}/><Field label="Date de consultation ou de saisie" value={date} onChangeText={D} placeholder="AAAA-MM-JJ"/>
   <Action label="Ouvrir cette journée" disabled={!validDate(date)||date<band.arrivalDate} onPress={()=>go({...route,name:'shared-entry',date})}/></>;
  const writable=bandStatus.status==='active'&&hasRight(grant,route.farmId,route.bandId,right(route.kind)+'.write');
- if(route.name==='shared-expense-hub'||route.name==='shared-expense-costs')return <CostOverview uid={uid} route={route} title={band.name} go={go}/>;
+ const mayManageTariff=bandStatus.status==='active'&&hasRight(grant,route.farmId,route.bandId,'band.expenses.write');
+ if(['shared-tariff-catalog','shared-tariff-detail'].includes(route.name))return mayManageTariff?<TariffSelection uid={uid} route={route} title={band.name} go={go} back={back}/>:<Intro title="Gestion des tarifs non autorisée"/>;
+ if(route.name==='shared-expense-hub'||route.name==='shared-expense-costs')return <CostOverview uid={uid} route={route} title={band.name} go={go} manageTariff={mayManageTariff}/>;
  if(route.name==='shared-expenses')return <ExpenseList uid={uid} route={route} title={band.name} writable={writable} go={go}/>;
  return <Entry key={[uid,route.orgId,route.farmId,route.bandId,route.kind,route.date].join('/')} uid={uid} route={route} writable={writable} title={band.name} band={band} back={back} go={go} manageInventory={grant.rights.includes('farm.inventory.manage')}/>;
 }
@@ -199,7 +202,68 @@ export function StockHistory({uid,route,title,go}){
  {next?<Action mode="outline" label="Afficher la suite" disabled={busy} onPress={()=>load(true)}/>:null}
  <Action mode="quiet" label="Actualiser" disabled={busy} onPress={()=>load()}/></>;
 }
-function CostOverview({uid,route,title,go}){
+function TariffSelection({uid,route,title,go,back}){
+ const scope={orgId:route.orgId,farmId:route.farmId,bandId:route.bandId},detail=route.name==='shared-tariff-detail';
+ const [catalog,C]=useState(null),[draft,D]=useState(null),[row,R]=useState(null),[err,E]=useState(''),[busy,B]=useState(false);
+ const alive=useRef(true),lock=useRef(false),working=useRef(null),tail=useRef(Promise.resolve());
+ const key='frammanager.tariff.draft.'+[uid,scope.orgId,scope.farmId,scope.bandId,route.storeId,route.itemId].join('.');
+ const fmt=n=>n==null?'Prix à compléter':new Intl.NumberFormat('fr-FR').format(n)+' FCFA / sac';
+ function persist(next){working.current=next;D(next);const task=tail.current.catch(()=>{}).then(()=>Storage.setItem(key,JSON.stringify(next)));tail.current=task;task.catch(()=>{if(alive.current)E('Brouillon non confirmé. Réessayez.');});return task;}
+ useEffect(()=>{
+  alive.current=true;let fetching=false;
+  async function load(){
+   if(!alive.current||fetching)return;fetching=true;
+   try{
+    const data=await cloudServices.sharedRecords.getTariffs(scope,uid);
+    if(!alive.current)return;C(data);
+    if(detail&&!working.current){
+     const raw=await Storage.getItem(key),selected=data?.tariffs.find(t=>t.storeId===route.storeId&&t.tariffId===route.itemId);
+     if(!alive.current)return;
+     const value=raw?JSON.parse(raw):selected?{id:id(),payload:{storeId:selected.storeId,tariffId:selected.tariffId,date:selected.referenceDate}}:null;
+     if(value){working.current=value;D(value);}
+    }
+    if(detail&&working.current?.attempted){const value=await cloudServices.sharedRecords.getTariffCommand(scope,working.current.id,uid);if(alive.current&&value)R(value);}
+   }catch(e){if(alive.current)E(e.message);}finally{fetching=false;}
+  }
+  void load();const timer=setInterval(()=>{if(!lock.current&&AppState.currentState==='active')void load();},6000);return()=>{alive.current=false;clearInterval(timer);};
+ },[key]);
+ async function submit(){
+  if(lock.current||!working.current||catalog?.manual||!catalog?.active)return;
+  lock.current=true;B(true);E('');
+  try{
+   normalizeTariffRequest(working.current.payload);
+   const next={...working.current,attempted:true};await persist(next);
+   const confirmed=await cloudServices.sharedRecords.submitTariffCommand(scope,next.id,next.payload,uid);
+   if(alive.current)R(confirmed);
+  }catch(e){
+   if(working.current?.attempted)try{
+    const confirmed=await cloudServices.sharedRecords.getTariffCommand(scope,working.current.id,uid);
+    if(confirmed&&confirmed.writerUid===uid&&JSON.stringify(confirmed.payload)===JSON.stringify(normalizeTariffRequest(working.current.payload))){if(alive.current)R(confirmed);return;}
+    if(!confirmed)await persist({...working.current,attempted:false});
+   }catch{}
+   if(alive.current)E(e.message);
+  }finally{lock.current=false;if(alive.current)B(false);}
+ }
+ if(!detail)return <><Intro title="Associer un tarif existant" kicker={title} caption="Tarifs des magasins liés à cette bande. Aucun prix d’ingrédient n’est partagé."/>
+  {catalog?.manual?<Text style={ui.note}>La bande utilise les dépenses d’aliment manuelles. Aucun tarif ne sera appliqué.</Text>:catalog?.tariffs.map(t=><Tile key={t.storeId+'/'+t.tariffId} title={'Tarif '+t.code+' · '+t.formulaName} detail={t.storeName+' · '+t.referenceDate} onPress={()=>go({...route,name:'shared-tariff-detail',storeId:t.storeId,itemId:t.tariffId})}/>)}
+  {catalog&&!catalog.manual&&!catalog.tariffs.length?<Text style={ui.muted}>Aucun magasin lié à cette bande. Le PDG peut d’abord associer un tarif ou autoriser un magasin.</Text>:null}
+  {(!catalog||err)?<Text style={ui.muted}>{err||'Chargement des tarifs…'}</Text>:null}
+ </>;
+ const t=catalog?.tariffs.find(x=>x.storeId===route.storeId&&x.tariffId===route.itemId);
+ const startNew=()=>{if(!t)return;R(null);E('');void persist({id:id(),payload:{storeId:t.storeId,tariffId:t.tariffId,date:t.referenceDate}}).catch(()=>{});};
+ return <><Intro title={t?'Tarif '+t.code+' · '+t.formulaName:'Tarif'} kicker={title} caption={t?.storeName}/>
+  {row?<><Tile tint title={row.status==='applied'?'Tarif appliqué':row.status==='pending'?'En attente d’intégration':'À vérifier par le PDG'} detail={row.message||'Demande conservée en ligne.'}/><Tile title="Date d’effet demandée" detail={row.payload.date}/>
+   <Action label="Retour aux dépenses" onPress={()=>go({...route,name:'shared-expense-costs',costKind:'feed'},{replace:true})}/>
+   {row.status!=='pending'&&t?<Action mode="quiet" label="Nouvelle application" onPress={startNew}/>:null}</>:t&&draft?<><Section>Prix du sac par âge</Section>
+   {t.stages.map(s=><Tile key={s.id} title={s.name+' · '+fmt(s.amount)} detail={'J'+s.from+(s.to===null?' et plus':' à J'+s.to)}/>)}
+   <Field label="Date d’effet pour cette bande" value={draft.payload.date} onChangeText={v=>{if(!working.current?.attempted)void persist({...working.current,payload:{...working.current.payload,date:v}}).catch(()=>{});}} maxLength={10}/>
+   <Text style={ui.note}>Date libre, y compris antérieure au tarif. Seule cette bande est concernée jusqu’au tarif suivant. Les corrections manuelles restent prioritaires.</Text>
+   {draft.attempted?<Text style={ui.muted}>Transmission à vérifier. La date reste conservée pour éviter les doublons.</Text>:null}
+   <Action label={busy?'Transmission…':draft.attempted?'Vérifier et réessayer':'Appliquer ce tarif à cette bande'} disabled={busy||!catalog?.active||catalog.manual} onPress={submit}/></>:<Text style={ui.muted}>{catalog?'Tarif indisponible ou magasin retiré.':'Chargement…'}</Text>}
+  {err?<Text accessibilityRole="alert" style={ui.error}>{err}</Text>:null}
+ </>;
+}
+function CostOverview({uid,route,title,go,manageTariff}){
  const scope={orgId:route.orgId,farmId:route.farmId,bandId:route.bandId},[summary,S]=useState(null),[error,E]=useState('');
  useEffect(()=>{
   let active=true,busy=false;
@@ -216,6 +280,7 @@ function CostOverview({uid,route,title,go}){
  <Tile title="Dépenses manuelles" detail={summary?cash(summary.manual):undefined} onPress={()=>go({...route,name:'shared-expenses'})}/></>;
  const kind=route.costKind,rows=summary?.[kind]??[];
  return <><Intro title={groups[kind]} kicker={title} caption="Détails regroupés, sans répétition quotidienne."/>
+ {kind==='feed'&&manageTariff?<Action label="Associer un tarif" onPress={()=>go({...route,name:'shared-tariff-catalog'})}/>:null}
  {summary?<><Tile tint title="Total valorisé" detail={cash(rows.reduce((n,x)=>n+x.amount,0))}/>
  {kind==='feed'?rows.map((r,i)=><View key={i} style={ui.box}><Text style={ui.tileTitle}>{r.age} · {r.formula}</Text><Text style={ui.muted}>{r.from} au {r.to} · {r.days} jour(s)</Text><Text>{fmt(r.quantity)} sacs · {r.price===null?'Prix à compléter':cash(r.price)+' / sac'}{r.code!==null?' · Tarif '+r.code:''}</Text><Text style={ui.metricVal}>{cash(r.amount)}</Text>{r.missingQuantity>0?<Text style={ui.note}>{fmt(r.missingQuantity)} sacs à valoriser</Text>:null}</View>):kind==='vet'?rows.map((r,i)=><Tile key={i} title={r.label} detail={cash(r.amount)+(r.missingCount?' · '+r.missingCount+' saisie(s) sans prix':'')}/>):rows.map((r,i)=><Tile key={i} title={r.label} detail={cash(r.amount)+' · '+r.days+' jour(s)'}/>)}
  {!rows.length?<Text style={ui.muted}>Aucune charge enregistrée dans cette rubrique.</Text>:null}</>:<Text style={ui.muted}>{error||'Résumé en cours de synchronisation.'}</Text>}</>;

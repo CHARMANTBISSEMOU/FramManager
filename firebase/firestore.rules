@@ -267,6 +267,37 @@ service cloud.firestore {
     // Minimal report product catalogue; never publishes purchase prices or stock levels.
     // The result is a read-only projection of the owner's calculated totals,
     // not a copy of the farm's underlying private accounting or counterparties.
+    // Only scoped members with both accounting visibility and expense-write
+    // rights receive the price catalogue. Ingredient prices are never projected.
+    function sharedTariffRight(org,farm,band) {
+      return sharedRight(org,farm,band,'band.expenses.write') && sharedRight(org,farm,band,'band.expenses');
+    }
+    match /frammanagerSharedWorkspacesV1/{org}/farms/{farm}/bands/{band}/meta/tariffs {
+      allow get: if sharedTariffRight(org,farm,band);
+      allow create, update: if directoryIsOwner(org)
+        && request.resource.data.keys().hasOnly(['catalog','updatedAt'])
+        && request.resource.data.catalog is string && request.resource.data.catalog.size() <= 65000
+        && request.resource.data.updatedAt == request.time;
+      allow list, delete: if false;
+    }
+    match /frammanagerSharedWorkspacesV1/{org}/farms/{farm}/bands/{band}/tariffCommands/{id} {
+      allow get: if sharedTariffRight(org,farm,band);
+      allow list: if directoryIsOwner(org) && request.query.limit <= 30;
+      allow create: if sharedTariffRight(org,farm,band) && sharedWritable(org,farm,band)
+        && id.matches('^[A-Za-z0-9_-]{8,60}$')
+        && request.resource.data.keys().hasOnly(['storeId','tariffId','date','writerUid','status','createdAt'])
+        && directoryId(request.resource.data.storeId) && directoryId(request.resource.data.tariffId)
+        && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.writerUid == request.auth.uid
+        && request.resource.data.status == 'pending' && request.resource.data.createdAt == request.time;
+      allow update: if directoryIsOwner(org)
+        && resource.data.status == 'pending'
+        && request.resource.data.status in ['applied','needs_review']
+        && request.resource.data.message is string && request.resource.data.message.size() <= 200
+        && request.resource.data.handledAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','message','handledAt']);
+      allow delete: if false;
+    }
     match /frammanagerSharedWorkspacesV1/{org}/farms/{farm}/bands/{band}/meta/cost-summary {
       allow get: if sharedRight(org,farm,band,'band.expenses');
       allow create, update: if directoryIsOwner(org)

@@ -8,11 +8,12 @@ const {summarizeCosts}=require('./cost-summary.cjs');
 const {farmStock}=require('./inventory-view.cjs');
 const {ownedStockScopes,syncStockCommands}=require('./stock-sync.cjs');
 const {getBand}=require('./reconcile.cjs');
+const {tariffScopesFor,tariffWriterAllowed,bandTariffCatalog,syncTariffRequests}=require('./tariffs.cjs');
 export default function useOwnerSync(state,commit,directory,ready){
  const latest=useRef({state,commit,directory}),running=useRef(false),[status,S]=useState({conflicts:[],error:null,checkedAt:null});
  latest.current={state,commit,directory};
  const uid=cloudServices?.auth.getCurrentUser()?.uid;
- const scopeKey=JSON.stringify([scopesFor(state,directory.received??[],uid),statusScopesFor(state,directory.received??[],uid),stockScopesFor(state,directory.received??[],uid),ownedStockScopes(state,uid)]);
+ const scopeKey=JSON.stringify([scopesFor(state,directory.received??[],uid),statusScopesFor(state,directory.received??[],uid),stockScopesFor(state,directory.received??[],uid),ownedStockScopes(state,uid),tariffScopesFor(state,directory.received??[],uid)]);
  useEffect(()=>{
   if(!cloudServices)return;
   let active=true;const catalogs=new Map(),records=new Map();
@@ -28,6 +29,15 @@ export default function useOwnerSync(state,commit,directory,ready){
      if(!alive())return;
      const key='status:'+JSON.stringify(scope),prior=catalogs.get(key);
      try{if(prior?.signature!==status||Date.now()-prior.checkedAt>300000){await cloudServices.sharedRecords.publishBandStatus(scope,status,uid);catalogs.set(key,{signature:status,checkedAt:Date.now()});}}catch(e){error=e.message;}
+    }
+    for(const scope of tariffScopesFor(latest.current.state,latest.current.directory.received??[],uid)){
+     if(!alive())return;
+     try{
+      const result=await syncTariffRequests({api:cloudServices.sharedRecords,scope,uid,getState:()=>latest.current.state,commit:async f=>{const next=await latest.current.commit(f);latest.current.state=next;return next;},alive,authorized:writer=>tariffWriterAllowed(latest.current.directory.received??[],scope,writer)});
+      if(result.needsReview||result.invalid)error='Des demandes de tarif nécessitent une vérification.';
+      const value=bandTariffCatalog(latest.current.state,scope),key='tariffs:'+JSON.stringify(scope),signature=JSON.stringify(value),prior=catalogs.get(key);
+      if(prior?.signature!==signature||Date.now()-prior.checkedAt>300000){await cloudServices.sharedRecords.publishTariffs(scope,value,uid);catalogs.set(key,{signature,checkedAt:Date.now()});}
+     }catch(e){error=e.message;}
     }
     const scopes=scopesFor(latest.current.state,latest.current.directory.received??[],uid);
     for(const {scope,kinds} of scopes)for(const kind of kinds){

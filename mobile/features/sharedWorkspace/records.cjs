@@ -5,6 +5,7 @@ const {validatedCatalog}=require('./catalog.cjs');
 const {validateResult}=require('./result.cjs');
 const {validateCostSummary}=require('./cost-summary.cjs');
 const {cleanStock}=require('./inventory-view.cjs');
+const tariffLogic=require('./tariffs.cjs');
 const {normalizeMovement,fromMilli,validCommandId}=require('./stock-command.cjs');
 const MAX_BYTES=18000,LIMIT=30;
 const validDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
@@ -232,6 +233,57 @@ function createSharedRecords({projectId,auth,fetchImpl=globalThis.fetch,emulator
   if(parseStatus(await request(s,p,'GET',undefined,true))!==status)throw Error('Statut de bande non confirmé.');
   return {published:true};
  }
+ function tariffPath(scope){return path(scope,'report')+'/meta/tariffs';}
+ function parseTariffs(doc){
+  if(!doc)return null;
+  const raw=doc.fields?.catalog?.stringValue;
+  if(typeof raw!=='string'||raw.length>65000)throw Error('Catalogue des tarifs illisible.');
+  return {...tariffLogic.cleanCatalog(JSON.parse(raw)),updatedAt:doc.fields?.updatedAt?.timestampValue??null};
+ }
+ async function getTariffs(scope,uid){const s=await identity(uid);return parseTariffs(await request(s,tariffPath(scope),'GET',undefined,true));}
+ async function publishTariffs(scope,value,uid){
+  const raw=JSON.stringify(tariffLogic.cleanCatalog(value)),s=await identity(uid),p=tariffPath(scope);
+  if(raw.length>65000)throw Error('Catalogue des tarifs trop volumineux.');
+  const current=await request(s,p,'GET',undefined,true);
+  if(current&&JSON.stringify(tariffLogic.cleanCatalog(parseTariffs(current)))===raw)return {unchanged:true};
+  await request(s,':commit','POST',{writes:[{update:{name:root+p,fields:{catalog:stringValue(raw)}},currentDocument:current?{updateTime:current.updateTime}:{exists:false},updateTransforms:[{fieldPath:'updatedAt',setToServerValue:'REQUEST_TIME'}]}]});
+  if(JSON.stringify(tariffLogic.cleanCatalog(parseTariffs(await request(s,p,'GET',undefined,true))))!==raw)throw Error('Catalogue non confirmé.');
+  return {published:true};
+ }
+ function tariffCommandPath(scope,id){if(!validCommandId(id))throw Error('Identifiant de tarif invalide.');return path(scope,'report')+'/tariffCommands/'+id;}
+ function parseTariffCommand(doc){
+  if(!doc)return null;
+  const f=doc.fields??{},id=doc.name?.split('/').at(-1),status=f.status?.stringValue,writerUid=f.writerUid?.stringValue;
+  if(!validCommandId(id)||!['pending','applied','needs_review'].includes(status)||typeof writerUid!=='string'||!writerUid)throw Error('Demande de tarif illisible.');
+  return {id,payload:tariffLogic.normalizeTariffRequest({storeId:f.storeId?.stringValue,tariffId:f.tariffId?.stringValue,date:f.date?.stringValue}),status,writerUid,createdAt:f.createdAt?.timestampValue,message:f.message?.stringValue??''};
+ }
+ async function getTariffCommand(scope,id,uid){const s=await identity(uid);return parseTariffCommand(await request(s,tariffCommandPath(scope,id),'GET',undefined,true));}
+ async function submitTariffCommand(scope,id,input,uid){
+  const payload=tariffLogic.normalizeTariffRequest(input),p=tariffCommandPath(scope,id),s=await identity(uid);
+  const same=row=>row?.writerUid===s.uid&&JSON.stringify(row.payload)===JSON.stringify(payload);
+  const previous=parseTariffCommand(await request(s,p,'GET',undefined,true));
+  if(previous){if(same(previous))return previous;throw Error('Identifiant déjà utilisé pour un autre tarif.');}
+  const fields=Object.fromEntries(Object.entries(payload).map(([k,v])=>[k,stringValue(v)]));
+  Object.assign(fields,{writerUid:stringValue(s.uid),status:stringValue('pending')});
+  try{await request(s,':commit','POST',{writes:[{update:{name:root+p,fields},currentDocument:{exists:false},updateTransforms:[{fieldPath:'createdAt',setToServerValue:'REQUEST_TIME'}]}]});}
+  catch(e){const existing=parseTariffCommand(await request(s,p,'GET',undefined,true).catch(()=>null));if(same(existing))return existing;throw e;}
+  const confirmed=parseTariffCommand(await request(s,p,'GET',undefined,true));if(!same(confirmed))throw Error('Tarif non confirmé.');
+  return confirmed;
+ }
+ async function listTariffCommands(scope,uid){
+  const s=await identity(uid),query={from:[{collectionId:'tariffCommands'}],orderBy:[{field:{fieldPath:'__name__'},direction:'ASCENDING'}],limit:LIMIT,where:{fieldFilter:{field:{fieldPath:'status'},op:'EQUAL',value:stringValue('pending')}}};
+  const rows=await request(s,path(scope,'report')+':runQuery','POST',{structuredQuery:query});if(!Array.isArray(rows))throw Error('Demandes de tarif indisponibles.');
+  const items=[],invalid=[];for(const doc of rows.flatMap(r=>r.document?[r.document]:[]))try{items.push(parseTariffCommand(doc));}catch{invalid.push({id:doc.name?.split('/').at(-1)});}
+  return {items,invalid};
+ }
+ async function acknowledgeTariffCommand(scope,id,status,message,uid){
+  if(!['applied','needs_review'].includes(status)||typeof message!=='string'||message.length>200)throw Error('Validation de tarif invalide.');
+  const s=await identity(uid),p=tariffCommandPath(scope,id),doc=await request(s,p,'GET',undefined,true),existing=parseTariffCommand(doc);
+  if(!existing)throw Error('Tarif introuvable.');if(existing.status===status)return existing;if(existing.status!=='pending')throw Error('Tarif déjà traité.');
+  await request(s,':commit','POST',{writes:[{update:{name:root+p,fields:{status:stringValue(status),message:stringValue(message)}},updateMask:{fieldPaths:['status','message']},currentDocument:{updateTime:doc.updateTime},updateTransforms:[{fieldPath:'handledAt',setToServerValue:'REQUEST_TIME'}]}]});
+  const confirmed=parseTariffCommand(await request(s,p,'GET',undefined,true));if(confirmed?.status!==status)throw Error('Traitement non confirmé.');
+  return confirmed;
+ }
  function costPath(scope){return path(scope,'report')+'/meta/cost-summary';}
  function parseCosts(doc){
   if(!doc)return null;
@@ -275,6 +327,6 @@ function createSharedRecords({projectId,auth,fetchImpl=globalThis.fetch,emulator
   if(!confirmed||JSON.stringify(validateResult(confirmed))!==JSON.stringify(value))throw Error('Bilan non confirmé.');
   return {published:true};
  }
- return {get,list,listChanges,save,getCatalog,publishCatalog,getResult,publishResult,getBandCosts,publishBandCosts,getBandStatus,publishBandStatus,getFarmStock,publishFarmStock,getStockCommand,submitStockCommand,listStockCommands,acknowledgeStockCommand};
+ return {get,list,listChanges,save,getCatalog,publishCatalog,getResult,publishResult,getBandCosts,publishBandCosts,getBandStatus,publishBandStatus,getFarmStock,publishFarmStock,getStockCommand,submitStockCommand,listStockCommands,acknowledgeStockCommand,getTariffs,publishTariffs,getTariffCommand,submitTariffCommand,listTariffCommands,acknowledgeTariffCommand};
 }
 module.exports={createSharedRecords,normalize,encodePayload,parse,validDate,validKey,rightFor,MAX_BYTES};

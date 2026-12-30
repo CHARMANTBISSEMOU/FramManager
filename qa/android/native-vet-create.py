@@ -8,7 +8,7 @@ owner,member=recipe.owner,recipe.member
 member.tap(r"Ajouter un produit vétérinaire")
 member.fill(r"Nom du produit","Solution QA")
 member.tap(r"Catégorie \(facultative\)");member.tap(r"^Vitamines$")
-member.tap(r"^Unité.*g$");member.tap(r"^ml$")
+member.tap(r"^Unité$");member.tap(r"^ml$")
 member.fill(r"Quantité achetée \(ml, facultatif\)","200")
 member.screenshot("29-create-vet-product")
 member.tap_at_bottom(r"Créer le produit")
