@@ -2,7 +2,8 @@
 const access=require('../access/model.cjs');
 const {getBand,localRecord,localKeys,localCanonical,keyOf,noteSynced,receiveRecord,revisedLocally}=require('./reconcile.cjs');
 const {collectPages}=require('../publicDirectory/alerts.cjs');
-const {rightFor}=require('./records.cjs');
+const {rightFor,encodePayload}=require('./records.cjs');
+const encodeRemote=row=>encodePayload(row.kind,row.date,row.payload);
 // Limit shared data strictly to the explicit grants. This scope is derived from
 // confirmed owner-side requests and never inferred from the public directory.
 function scopesFor(state,requests,uid){
@@ -14,7 +15,7 @@ function scopesFor(state,requests,uid){
    const local=org.farms.find(x=>x.id===farmId);
    if(!local)continue;
    for(const bandId of Object.keys(f.bands)){
-    if(!local.bands.some(b=>b.id===bandId&&!b.archived))continue;
+    const b=local.bands.find(b=>b.id===bandId);if(!b)continue;
     const scope={orgId:org.id,farmId,bandId},key=Object.values(scope).join('/');
     const found=byKey.get(key)??{scope,kinds:new Set()};
     for(const kind of ['report','sale','expense'])if(row.grant.rights.includes(rightFor(kind)))found.kinds.add(kind);
@@ -24,6 +25,23 @@ function scopesFor(state,requests,uid){
   }
  }
  return [...byKey.values()].map(x=>({...x,kinds:['report','sale','expense','result'].filter(k=>x.kinds.has(k))}));
+}
+function statusScopesFor(state,requests,uid){
+ const statuses=new Map();
+ for(const row of requests){
+  const org=access.orgOf(state,row.orgId);
+  if(row.status!=='accepted'||!row.grant||org?.owner!==state.session||org.directoryOnlineUid!==uid)continue;
+  for(const [farmId,f] of Object.entries(row.grant.farms)){
+   const local=org.farms.find(x=>x.id===farmId);if(!local)continue;
+   for(const bandId of Object.keys(f.bands)){
+    const band=local.bands.find(b=>b.id===bandId),trashed=local.trashedBands?.some(t=>t.band.id===bandId);
+    if(!band&&!trashed)continue; // absence on an incomplete device is not proof of removal.
+    const scope={orgId:org.id,farmId,bandId};
+    statuses.set(Object.values(scope).join('/'),{scope,status:trashed?'removed':band.archived?'archived':'active'});
+   }
+  }
+ }
+ return [...statuses.values()];
 }
 function stableOperation(b,kind,date,encoded){
  const mutation=(b.localOutbox??[]).filter(x=>x.kind===kind&&x.key===date).at(-1)?.id;
@@ -59,6 +77,14 @@ async function syncOwnerScope({api,scope,kind,uid,getState,commit,alive=()=>true
  // list remote data before attempting outgoing changes. No last-write-wins.
  const page=await loadScope(api,scope,kind,uid,cache),received=page.items;
  for(const x of page.invalid)result.conflicts.push({scope,kind,...x});
+ const initialBand=getBand(getState(),scope);
+ if(initialBand?.archived){
+  for(const record of received){
+   const meta=initialBand.sharedRevisions?.[keyOf(kind,record.date)];
+   if((meta?.revision??0)<record.revision&&localCanonical(initialBand,kind,record.date)!==encodeRemote(record))result.conflicts.push({scope,kind,date:record.date,error:'Déclaration reçue avant la clôture, conservée en ligne : vérification nécessaire.'});
+  }
+  return result;
+ }
  const remoteByDate=new Map(received.map(x=>[x.date,x]));
  for(const record of received){
   if(!alive())return result;
@@ -86,4 +112,4 @@ async function syncOwnerScope({api,scope,kind,uid,getState,commit,alive=()=>true
  }
  return result;
 }
-module.exports={scopesFor,syncOwnerScope,stableOperation,loadScope};
+module.exports={scopesFor,statusScopesFor,syncOwnerScope,stableOperation,loadScope};

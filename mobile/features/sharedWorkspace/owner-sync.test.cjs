@@ -45,3 +45,13 @@ test('incremental cache keeps unchanged rows, rereads only last timestamp, and p
  phase=2;const next=await loadScope(api,scope,'report','owner',cache);
  assert.equal(next.items.length,2);assert.equal(next.items.find(r=>r.date===rows[0].date).revision,2);assert.equal(cache.watermark,'2026-12-03T00:00:00Z');assert.equal(calls.at(-1).since,'2026-12-02T00:00:00Z');
 });
+test('status closes only explicit archived or trashed bands, never missing data on a device',()=>{
+ const {statusScopesFor}=require('./owner-sync.cjs');let s=fixture();
+ const r={orgId:'org',status:'accepted',grant:{role:'Gestionnaire',rights:['band.reports'],farms:{farm:{name:'Ferme',bands:{band:{name:'Bande',arrivalDate:'2026-12-01'}}}}}};
+ assert.deepEqual(statusScopesFor(s,[r],'owner'),[{scope,status:'active'}]);
+ s=a.archiveBand(s,'org','farm','band','2026-12-03T00:00:00Z');
+ assert.deepEqual(statusScopesFor(s,[r],'owner'),[{scope,status:'archived'}]);
+ s=a.trashBand(s,'org','farm','band','Bande','2026-12-03T00:00:00Z');
+ assert.deepEqual(statusScopesFor(s,[r],'owner'),[{scope,status:'removed'}]);
+ assert.deepEqual(statusScopesFor({...s,organisations:[]},[r],'owner'),[]);
+});

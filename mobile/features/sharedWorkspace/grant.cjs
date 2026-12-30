@@ -28,7 +28,7 @@ function buildGrant(org,session,roleId,selectedFarms,selectedBands){
  const farms={};
  for(const f of org.farms.filter(f=>selectedFarms.includes(f.id))){
   const bands={};
-  for(const b of f.bands.filter(b=>!b.archived&&selectedBands.includes(f.id+'/'+b.id)))bands[b.id]={name:b.name,arrivalDate:b.arrivalDate,...(normalized.includes('band.expenses')&&b.feedCostMode==='manual'?{feedCostMode:'manual'}:{})};
+  for(const b of f.bands.filter(b=>selectedBands.includes(f.id+'/'+b.id)))bands[b.id]={name:b.name,arrivalDate:b.arrivalDate,...(normalized.includes('band.expenses')&&b.feedCostMode==='manual'?{feedCostMode:'manual'}:{})};
   farms[f.id]={name:f.name,bands};
  }
  return validateGrant({role:role.label,rights:normalized,farms});

@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {AppState} from 'react-native';
 import {cloudServices} from '../cloudBackup/services';
-const {scopesFor,syncOwnerScope}=require('./owner-sync.cjs');
+const {scopesFor,statusScopesFor,syncOwnerScope}=require('./owner-sync.cjs');
 const {reportCatalog}=require('./catalog.cjs');
 const {bandResult}=require('./result.cjs');
 const {getBand}=require('./reconcile.cjs');
@@ -9,7 +9,7 @@ export default function useOwnerSync(state,commit,directory,ready){
  const latest=useRef({state,commit,directory}),running=useRef(false),[status,S]=useState({conflicts:[],error:null,checkedAt:null});
  latest.current={state,commit,directory};
  const uid=cloudServices?.auth.getCurrentUser()?.uid;
- const scopeKey=JSON.stringify(scopesFor(state,directory.received??[],uid));
+ const scopeKey=JSON.stringify([scopesFor(state,directory.received??[],uid),statusScopesFor(state,directory.received??[],uid)]);
  useEffect(()=>{
   if(!cloudServices)return;
   let active=true;const catalogs=new Map(),records=new Map();
@@ -20,13 +20,19 @@ export default function useOwnerSync(state,commit,directory,ready){
    const alive=()=>active&&cloudServices.auth.getCurrentUser()?.uid===uid;
    let conflicts=[],error=null;
    try{
+    const statuses=statusScopesFor(latest.current.state,latest.current.directory.received??[],uid);
+    for(const {scope,status} of statuses){
+     if(!alive())return;
+     const key='status:'+JSON.stringify(scope),prior=catalogs.get(key);
+     try{if(prior?.signature!==status||Date.now()-prior.checkedAt>300000){await cloudServices.sharedRecords.publishBandStatus(scope,status,uid);catalogs.set(key,{signature:status,checkedAt:Date.now()});}}catch(e){error=e.message;}
+    }
     const scopes=scopesFor(latest.current.state,latest.current.directory.received??[],uid);
     for(const {scope,kinds} of scopes)for(const kind of kinds){
      if(!alive())return;
      try{
       if(kind==='result'){
        const b=getBand(latest.current.state,scope);if(!b)continue;
-       const value=bandResult(b),key='result:'+JSON.stringify(scope),signature=JSON.stringify(value),prior=catalogs.get(key);
+       const result=bandResult(b),value={...result,provisional:result.provisional||conflicts.some(c=>c.scope.orgId===scope.orgId&&c.scope.farmId===scope.farmId&&c.scope.bandId===scope.bandId)},key='result:'+JSON.stringify(scope),signature=JSON.stringify(value),prior=catalogs.get(key);
        if(prior?.signature!==signature||Date.now()-prior.checkedAt>300000){await cloudServices.sharedRecords.publishResult(scope,value,uid);catalogs.set(key,{signature,checkedAt:Date.now()});}
        continue;
       }

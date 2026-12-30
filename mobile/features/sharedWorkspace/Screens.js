@@ -33,8 +33,24 @@ function useMembership(orgId){
  },[orgId,uid,services]);
  return {member:member?.requesterUid===uid?member:null,error:err,uid};
 }
+function useBandStatus(route,uid){
+ const [status,S]=useState(null),[error,E]=useState('');
+ useEffect(()=>{
+  let active=true,busy=false;S(null);E('');
+  if(!uid||!route.orgId||!route.farmId||!route.bandId)return;
+  async function load(){
+   if(!active||busy)return;busy=true;
+   try{const value=await cloudServices.sharedRecords.getBandStatus({orgId:route.orgId,farmId:route.farmId,bandId:route.bandId},uid);if(active){S(value);E('');}}
+   catch(e){if(active){S(null);E(e.message);}}finally{busy=false;}
+  }
+  void load();const timer=setInterval(()=>{if(AppState.currentState==='active')void load();},6000);
+  return()=>{active=false;clearInterval(timer);};
+ },[uid,route.orgId,route.farmId,route.bandId]);
+ return {status,error};
+}
 export default function SharedScreens({route,go,back}){
  const {member,error,uid}=useMembership(route.orgId);
+ const bandStatus=useBandStatus(route,uid);
  const grant=member?.status==='accepted'?member.grant:null;
  const farm=grant?.farms?.[route.farmId],band=farm?.bands?.[route.bandId];
  const [date,D]=useState(today);
@@ -47,12 +63,14 @@ export default function SharedScreens({route,go,back}){
   {Object.entries(farm.bands).map(([bid,b])=><Tile key={bid} title={b.name} onPress={()=>go({...route,name:'shared-band',bandId:bid})}/>)}
   {!Object.keys(farm.bands).length?<Text style={ui.muted}>Aucune bande attribuée.</Text>:null}</>;
  if(!band)return <Intro title="Bande non autorisée"/>;
- if(route.name==='shared-band')return <><Intro title={band.name} kicker={farm.name}/>{Object.entries(kindTitle).filter(([k])=>hasRight(grant,route.farmId,route.bandId,right(k))).map(([k,t])=><Tile key={k} title={t} onPress={()=>go({...route,name:k==='result'?'shared-result':k==='expense'?'shared-expenses':'shared-period',kind:k})}/>)}</>;
+ if(bandStatus.status==='removed')return <Intro title="Bande retirée" caption="La bande a été placée dans la corbeille par le PDG."/>;
+ if(!bandStatus.status)return <Intro title="Vérification de la bande…" caption={bandStatus.error||'Le statut doit être confirmé par le PDG.'}/>;
+ if(route.name==='shared-band')return <><Intro title={band.name} kicker={farm.name} caption={bandStatus.status==='archived'?'Archivée · Consultation uniquement':undefined}/>{Object.entries(kindTitle).filter(([k])=>hasRight(grant,route.farmId,route.bandId,right(k))).map(([k,t])=><Tile key={k} title={t} onPress={()=>go({...route,name:k==='result'?'shared-result':k==='expense'?'shared-expenses':'shared-period',kind:k})}/>)}</>;
  if(!hasRight(grant,route.farmId,route.bandId,right(route.kind)))return <Intro title="Droit de consultation absent"/>;
  if(route.name==='shared-result')return <Result uid={uid} route={route} title={band.name}/>;
  if(route.name==='shared-period')return <><Intro title={kindTitle[route.kind]} kicker={band.name}/><Field label="Date de consultation ou de saisie" value={date} onChangeText={D} placeholder="AAAA-MM-JJ"/>
   <Action label="Ouvrir cette journée" disabled={!validDate(date)||date<band.arrivalDate} onPress={()=>go({...route,name:'shared-entry',date})}/></>;
- const writable=hasRight(grant,route.farmId,route.bandId,right(route.kind)+'.write');
+ const writable=bandStatus.status==='active'&&hasRight(grant,route.farmId,route.bandId,right(route.kind)+'.write');
  if(route.name==='shared-expenses')return <ExpenseList uid={uid} route={route} title={band.name} writable={writable} go={go}/>;
  return <Entry key={[uid,route.orgId,route.farmId,route.bandId,route.kind,route.date].join('/')} uid={uid} route={route} writable={writable} title={band.name} band={band} back={back}/>;
 }

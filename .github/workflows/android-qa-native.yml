@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: frammanager-qa-native
+  group: frammanager-qa-native-v2-boot
   cancel-in-progress: true
 jobs:
   test-android:

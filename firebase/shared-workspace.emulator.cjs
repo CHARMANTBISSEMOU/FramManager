@@ -35,6 +35,7 @@ test('two independent accounts: invite, explicit scoped grant, submit report and
  await assert.rejects(records(member).save(scope,'report',date,draft,'test-op-00001',null,mid),/Droits/);
  const grant=buildGrant(access.orgOf(state,card.id),state.session,'manager',[scope.farmId],[scope.farmId+'/'+scope.bandId]);
  await assert.rejects(joins(member).respond(row.id,'accepted','Auto',mid,grant),/accès/);
+ await records(owner).publishBandStatus(scope,'active',oid);
  await joins(owner).respond(row.id,'accepted','Droits définis',oid,grant);
  const membership=(await joins(member).listMine()).items.find(x=>x.id===row.id);
  assert.equal(membership.status,'accepted');assert.deepEqual(membership.grant,grant);
@@ -65,6 +66,17 @@ test('two independent accounts: invite, explicit scoped grant, submit report and
  assert.equal((await records(member).get(scope,'report',date,mid)).revision,2);assert.equal(corrected.payload.deaths,3);
  const history=F+'/v1/projects/'+projectId+'/databases/(default)/documents/frammanagerSharedWorkspacesV1/'+scope.orgId+'/farms/'+scope.farmId+'/bands/'+scope.bandId+'/reports/'+date+'/versions/test-op-00001';
  const historical=await fetch(history,{headers:{Authorization:'Bearer '+await member.getIdToken()}});assert.equal(historical.status,200);assert.equal(JSON.parse((await historical.json()).fields.payload.stringValue).deaths,2);
+ assert.equal(await records(member).getBandStatus(scope,mid),'active');
+ await assert.rejects(records(member).publishBandStatus(scope,'removed',mid),/Droits/);
+ await records(owner).publishBandStatus(scope,'archived',oid);
+ assert.equal(await records(member).getBandStatus(scope,mid),'archived');
+ assert.equal((await records(member).get(scope,'report',date,mid)).revision,2);
+ await assert.rejects(records(member).save(scope,'report',date,{...draft,deaths:9},'test-archive-01',2,mid),/Droits/);
+ await records(owner).publishBandStatus(scope,'removed',oid);
+ assert.equal(await records(member).getBandStatus(scope,mid),'removed');
+ await assert.rejects(records(member).get(scope,'report',date,mid),/Droits/);
+ await records(owner).publishBandStatus(scope,'active',oid);
+ assert.equal((await records(member).get(scope,'report',date,mid)).revision,2);
  await joins(owner).respond(row.id,'accepted','Lecture uniquement',oid,{...grant,rights:['band.reports']});
  assert.equal((await records(member).get(scope,'report',date,mid)).revision,2);
  await assert.rejects(records(member).save(scope,'report',date,{...draft,deaths:8},'test-op-00006',2,mid),/Droits/);

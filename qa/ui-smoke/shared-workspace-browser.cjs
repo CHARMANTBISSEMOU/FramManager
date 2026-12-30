@@ -132,8 +132,15 @@ export const cloudServices={auth,publicDirectory:createPublicDirectory(options),
   await mp.getByText(/35[\s\u202f]000 FCFA · Provisoire/).waitFor({timeout:35000});
   await mp.getByText('0 FCFA',{exact:true}).waitFor({timeout:35000});
   await mp.getByText('88',{exact:true}).waitFor({timeout:35000});await snap(mp,'17-bilan-distant');
+  await op.bringToFront();await op.getByRole('button',{name:'Terminer et archiver la bande'}).click();
+  await op.waitForFunction(()=>JSON.parse(localStorage.getItem('frammanager-v2-local-state-v1')).organisations[0].farms[0].bands[0].archived===true);
+  await mp.bringToFront();await mp.getByRole('button',{name:'Retour'}).click();
+  await mp.getByText('Archivée · Consultation uniquement',{exact:true}).waitFor({timeout:35000});
+  await mp.getByRole('button',{name:/^Rapports/}).click();await mp.getByLabel('Date de consultation ou de saisie').fill('2026-12-02');await mp.getByRole('button',{name:'Ouvrir cette journée'}).click();
+  await mp.getByText('Consultation',{exact:false}).first().waitFor();
+  assert.equal(await mp.getByRole('button',{name:'Enregistrer la journée'}).count(),0);await snap(mp,'18-archive-lecture-seule');
   await mp.reload();await mp.waitForFunction(()=>window.fixtureSessionRestored===true);await mp.getByRole('button',{name:/Entreprise visuelle Membre · Gestionnaire/}).waitFor({timeout:30000});await snap(mp,'10-apres-redemarrage');
   await op.reload();await op.waitForFunction(()=>window.fixtureSessionRestored===true);assert.equal(await op.evaluate(()=>JSON.parse(localStorage.getItem('frammanager-v2-local-state-v1')).organisations[0].farms[0].bands[0].live),88);
-  console.log('VISUAL_BROWSER_OK: eighteen captured screens; two browser contexts, actual Firebase Auth/Firestore emulators, remote report, sale, manual expense creation/correction/deletion received, local stock updated, session restored.');
+  console.log('VISUAL_BROWSER_OK: nineteen captured screens; two browser contexts, actual Firebase Auth/Firestore emulators, remote report, sale, manual expense creation/correction/deletion received, local stock updated, session restored.');
  }finally{await browser?.close();await new Promise(r=>server.close(r));}
 })().catch(e=>{console.error(e);process.exitCode=1;});

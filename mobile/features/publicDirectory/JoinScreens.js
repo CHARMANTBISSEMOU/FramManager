@@ -103,7 +103,9 @@ export function JoinDetail({state,route,go}){
  useEffect(()=>{if(route.received||!uid||!row||!user?.emailVerified)return;let active=true;const timer=setInterval(async()=>{if(!active||AppState.currentState!=='active')return;try{const updated=await api().get(route.requestId);if(active&&updated&&auth()?.getCurrentUser()?.uid===uid){R(updated);void markDirectoryResponseRead(uid,updated).catch(()=>{});}}catch{}},6000);return()=>{active=false;clearInterval(timer);};},[route.requestId,route.received,uid,user?.emailVerified,!!row]);
  async function respond(decision,expectedUid){
   if(lock.current||!owner)return;lock.current=true;B(true);E('');
-  try{const grant=decision==='accepted'?buildGrant(org,state.session,role,farms,bands):undefined;const result=await api().respond(row.id,decision,answer,expectedUid,grant);if(live.current&&auth()?.getCurrentUser()?.uid===expectedUid)R(result);}
+  try{const grant=decision==='accepted'?buildGrant(org,state.session,role,farms,bands):undefined;
+   if(grant){for(const [farmId,farm] of Object.entries(grant.farms))for(const bandId of Object.keys(farm.bands))await cloudServices.sharedRecords.publishBandStatus({orgId:org.id,farmId,bandId},org.farms.find(f=>f.id===farmId)?.bands.find(b=>b.id===bandId)?.archived?'archived':'active',expectedUid);}
+   const result=await api().respond(row.id,decision,answer,expectedUid,grant);if(live.current&&auth()?.getCurrentUser()?.uid===expectedUid)R(result);}
   catch(e){if(live.current)E(e.message);}finally{lock.current=false;if(live.current)B(false);}
  }
  if(route.received&&!owner)return <Intro title="Demande non autorisée"/>;
@@ -116,7 +118,7 @@ export function JoinDetail({state,route,go}){
     <Section>Rôle et accès</Section><Text style={ui.muted}>Sélectionnez les fermes et bandes accessibles. Aucun accès aux données non sélectionnées. Les droits actuellement pris en charge concernent les rapports, les ventes, les dépenses manuelles et le résultat.</Text>
     {[{id:'guest',label:'Invité · consultation de la fiche',rights:[]},...(org.roles??[])].map(r=><Tile key={r.id} title={(role===r.id?'✓ ':'')+r.label} detail={(r.rights??[]).filter(x=>sharedRights.includes(x)).map(x=>rightsLabel[x]).join(' · ')||'Entreprise uniquement'} onPress={()=>Role(r.id)}/>)}
     {org.farms.map(f=><React.Fragment key={f.id}><Toggle title={f.name} value={farms.includes(f.id)} onChange={v=>{Farms(old=>v?[...new Set([...old,f.id])]:old.filter(x=>x!==f.id));if(!v)Bands(old=>old.filter(x=>!x.startsWith(f.id+'/')));}}/>
-     {farms.includes(f.id)?f.bands.filter(b=>!b.archived).map(b=><Toggle key={b.id} title={b.name} value={bands.includes(f.id+'/'+b.id)} onChange={v=>Bands(old=>v?[...new Set([...old,f.id+'/'+b.id])]:old.filter(x=>x!==f.id+'/'+b.id))}/>):null}</React.Fragment>)}
+     {farms.includes(f.id)?f.bands.map(b=><Toggle key={b.id} title={b.name+(b.archived?' · Archivée':'')} value={bands.includes(f.id+'/'+b.id)} onChange={v=>Bands(old=>v?[...new Set([...old,f.id+'/'+b.id])]:old.filter(x=>x!==f.id+'/'+b.id))}/>):null}</React.Fragment>)}
     <Field label="Réponse facultative au demandeur" value={answer} onChangeText={A} multiline maxLength={500}/>
     <Action label={row.status==='accepted'?'Mettre à jour les droits':'Accepter et attribuer les droits'} disabled={busy} onPress={()=>Alert.alert('Confirmer les droits ?', 'Seuls les droits et bandes choisis seront accessibles sur l’autre appareil.',[{text:'Annuler',style:'cancel'},{text:'Confirmer',onPress:()=>respond('accepted',uid)}])}/>
     <Action mode="outline" label={row.status==='accepted'?'Retirer l’accès':'Refuser la demande'} disabled={busy} onPress={()=>Alert.alert(row.status==='accepted'?'Retirer l’accès ?':'Refuser la demande ?', 'La réponse sera transmise au demandeur.',[{text:'Annuler',style:'cancel'},{text:'Confirmer',style:'destructive',onPress:()=>respond(row.status==='accepted'?'revoked':'refused',uid)}])}/></>:null}</>:null}

@@ -36,6 +36,7 @@ test('Comptable distant : dépenses multiples, correction, suppression immuable,
  const row=await joins(member).send({orgId:card.id,companyName:card.name,name:'Comptable fictif',message:'Accès aux dépenses'},mid);
  const grant=buildGrant(access.orgOf(state,card.id),state.session,'accountant',[scope.farmId],[scope.farmId+'/'+scope.bandId]);
  assert.deepEqual(grant.rights,['band.sales','band.expenses','band.expenses.write','band.result']);
+ await records(owner).publishBandStatus(scope,'active',oid);
  await joins(owner).respond(row.id,'accepted','Accès comptable',oid,grant);
  const cache={};
  const api=records(owner),memberApi=records(member),sync=()=>syncOwnerScope({api,scope,kind:'expense',uid:oid,cache,getState:()=>state,commit:async f=>state=f(state)});

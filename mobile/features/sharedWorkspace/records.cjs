@@ -141,6 +141,25 @@ function createSharedRecords({projectId,auth,fetchImpl=globalThis.fetch,emulator
   const saved=parseCatalog(await request(s,p,'GET',undefined,true));if(JSON.stringify(saved)!==raw)throw Error('Catalogue non confirmé.');
   return {published:true};
  }
+ function statusPath(scope){return path(scope,'report')+'/meta/band-status';}
+ function parseStatus(doc){
+  if(!doc)return null;
+  const value=doc.fields?.status?.stringValue;
+  if(!['active','archived','removed'].includes(value))throw Error('Statut de bande illisible.');
+  return value;
+ }
+ async function getBandStatus(scope,expectedUid){
+  const s=await identity(expectedUid);return parseStatus(await request(s,statusPath(scope),'GET',undefined,true));
+ }
+ async function publishBandStatus(scope,status,expectedUid){
+  if(!['active','archived','removed'].includes(status))throw Error('Statut de bande invalide.');
+  const s=await identity(expectedUid),p=statusPath(scope),current=await request(s,p,'GET',undefined,true);
+  if(parseStatus(current)===status)return {unchanged:true};
+  const writes=[{update:{name:root+p,fields:{status:stringValue(status)}},currentDocument:current?{updateTime:current.updateTime}:{exists:false},updateTransforms:[{fieldPath:'updatedAt',setToServerValue:'REQUEST_TIME'}]}];
+  await request(s,':commit','POST',{writes});
+  if(parseStatus(await request(s,p,'GET',undefined,true))!==status)throw Error('Statut de bande non confirmé.');
+  return {published:true};
+ }
  function resultPath(scope){return path(scope,'report')+'/meta/band-result';}
  function parseResult(doc){
   if(!doc)return null;
@@ -167,6 +186,6 @@ function createSharedRecords({projectId,auth,fetchImpl=globalThis.fetch,emulator
   if(!confirmed||JSON.stringify(validateResult(confirmed))!==JSON.stringify(value))throw Error('Bilan non confirmé.');
   return {published:true};
  }
- return {get,list,listChanges,save,getCatalog,publishCatalog,getResult,publishResult};
+ return {get,list,listChanges,save,getCatalog,publishCatalog,getResult,publishResult,getBandStatus,publishBandStatus};
 }
 module.exports={createSharedRecords,normalize,encodePayload,parse,validDate,validKey,rightFor,MAX_BYTES};
