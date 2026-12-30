@@ -49,7 +49,9 @@ service cloud.firestore {
     }
     function directoryValidCard(d) {
       return d.keys().hasAll(['name','description','registered','published'])
-        && d.keys().hasOnly(['name','description','registered','published'])
+        && d.keys().hasOnly(['name','description','registered','published','photoB64'])
+        && (!('photoB64' in d) || (d.photoB64 is string && d.photoB64.size() <= 48000
+          && d.photoB64.size() >= 100 && d.photoB64.matches('^/9j/[A-Za-z0-9+/]*={0,2}$')))
         && d.name is string && d.name.size() >= 2 && d.name.size() <= 70
         && d.description is string && d.description.size() <= 240
         && d.registered is string && d.registered.size() >= 1 && d.registered.size() <= 80
@@ -70,6 +72,44 @@ service cloud.firestore {
         && getAfter(directoryOwnerPath(id)).data.ownerUid == request.auth.uid
         && directoryValidCard(request.resource.data);
       allow delete: if directoryIsOwner(id);
+    }
+    // Private channel for integration requests, independent from farm membership rights.
+    function directoryJoinPath(id) {
+      return /databases/$(database)/documents/frammanagerPublicJoinRequestsV1/$(id);
+    }
+    function directoryJoinParty(d) {
+      return directoryVerified() && (d.requesterUid == request.auth.uid || directoryIsOwner(d.orgId));
+    }
+    function directoryJoinValid(d) {
+      return d.keys().hasAll(['orgId','requesterUid','companyName','name','message','status','answer','createdAt','updatedAt'])
+        && d.keys().hasOnly(['orgId','requesterUid','companyName','name','message','status','answer','createdAt','updatedAt'])
+        && d.orgId is string && directoryId(d.orgId)
+        && d.requesterUid is string && d.requesterUid.matches('^[a-zA-Z0-9_-]{1,128}$')
+        && d.companyName is string && d.companyName.size() >= 2 && d.companyName.size() <= 70
+        && d.name is string && d.name.size() >= 2 && d.name.size() <= 70
+        && d.message is string && d.message.size() >= 2 && d.message.size() <= 500
+        && d.answer is string && d.answer.size() <= 500
+        && d.status in ['pending','accepted','refused']
+        && d.createdAt is timestamp && d.updatedAt is timestamp;
+    }
+    match /frammanagerPublicJoinRequestsV1/{id} {
+      allow get: if directoryVerified() && (!exists(directoryJoinPath(id)) || directoryJoinParty(resource.data));
+      allow list: if directoryJoinParty(resource.data) && request.query.limit <= 30;
+      allow create: if directoryVerified() && directoryJoinValid(request.resource.data)
+        && id == request.resource.data.orgId + '~' + request.auth.uid
+        && request.resource.data.requesterUid == request.auth.uid
+        && request.resource.data.status == 'pending' && request.resource.data.answer == ''
+        && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time
+        && get(directoryPublicPath(request.resource.data.orgId)).data.published == true
+        && request.resource.data.companyName == get(directoryPublicPath(request.resource.data.orgId)).data.name
+        && !directoryIsOwner(request.resource.data.orgId);
+      allow update: if directoryIsOwner(resource.data.orgId)
+        && resource.data.status == 'pending'
+        && directoryJoinValid(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','answer','updatedAt'])
+        && request.resource.data.status in ['accepted','refused']
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
     }
     match /{document=**} { allow read, write: if false; }
   }

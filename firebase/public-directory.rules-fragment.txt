@@ -14,7 +14,9 @@
     }
     function directoryValidCard(d) {
       return d.keys().hasAll(['name','description','registered','published'])
-        && d.keys().hasOnly(['name','description','registered','published'])
+        && d.keys().hasOnly(['name','description','registered','published','photoB64'])
+        && (!('photoB64' in d) || (d.photoB64 is string && d.photoB64.size() <= 48000
+          && d.photoB64.size() >= 100 && d.photoB64.matches('^/9j/[A-Za-z0-9+/]*={0,2}$')))
         && d.name is string && d.name.size() >= 2 && d.name.size() <= 70
         && d.description is string && d.description.size() <= 240
         && d.registered is string && d.registered.size() >= 1 && d.registered.size() <= 80

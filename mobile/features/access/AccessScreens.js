@@ -18,6 +18,7 @@ const profiles=require('./local-profile.cjs');
 const textSize=require('../layout/text-size.cjs');
 import SyncStatus from '../cloudBackup/SyncStatus';
 import {DirectoryList,RemotePublicCard,DirectoryPublish} from '../publicDirectory/Screens';
+import {JoinForm,JoinHub,JoinList,JoinDetail,JoinInboxTile} from '../publicDirectory/JoinScreens';
 const {safeConsoleUrl}=require('./admin-console-url.cjs');
 const adminConsoleUrl=safeConsoleUrl(process.env.EXPO_PUBLIC_ADMIN_CONSOLE_URL);
 const {effectiveAmount}=require('../bandSettings/model.cjs');
@@ -67,7 +68,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
    if(res.canceled)return;
    const asset=res.assets[0],file=new File(Paths.document,'farem-profil-'+uid()+(asset.mimeType==='image/png'?'.png':'.jpg'));
    new File(asset.uri).copy(file);
-   await run(s=>m.updateCompanyPhoto(s,orgId,file.uri));
+   await run(s=>m.updateCompanyPhoto(s,orgId,file.uri),()=>{if(o?.directoryOnlineUid)orgTarget('company-public-directory');});
   }catch{setError('Impossible d’ajouter cette photo.');}
  };
  const avatar=uri=><Image accessibilityLabel="Photo de profil de l’entreprise" source={{uri}} style={{width:78,height:78,borderRadius:16}}/>;
@@ -155,7 +156,11 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
     <Action mode="bare" label="Continuer sans compte" onPress={back}/>
    </>;
  }
- if(name==='public-remote')return <RemotePublicCard id={orgId}/>;
+ if(name==='public-remote')return <RemotePublicCard id={orgId} state={state} go={go}/>;
+ if(name==='directory-join-hub')return <JoinHub state={state} go={go}/>;
+ if(name==='directory-join-request')return <JoinForm state={state} orgId={orgId} go={go}/>;
+ if(name==='directory-join-mine'||name==='directory-join-received')return <JoinList state={state} orgId={orgId} received={name==='directory-join-received'} go={go}/>;
+ if(name==='directory-join-detail')return <JoinDetail state={state} route={route} go={go}/>;
  if(name==='company-public-directory')return <DirectoryPublish state={state} orgId={orgId} commit={commit} go={go}/>;
  if(name==='public'){
   const publicData=m.publicCard(o);
@@ -213,7 +218,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
     <Tile title={o.name} detail={owner?'Votre entreprise':'Nom de l’entreprise'}>{o.photo&&avatar(o.photo)}</Tile>
     {owner&&<><Action compact mode="outline" label="Modifier l’entreprise" onPress={()=>orgTarget('company-edit')}/>
      <Tile title="Fiche publique · Annuaire" detail="Publier, actualiser ou retirer la fiche en ligne" onPress={()=>orgTarget('company-public-directory')}/>
-     <View style={ui.row}><Action compact mode="outline" label={o.photo?'Changer la photo de profil':'Ajouter une photo de profil'} onPress={companyPhoto}/>{o.photo&&<Action compact mode="quiet" label="Retirer la photo" onPress={()=>run(s=>m.updateCompanyPhoto(s,orgId,null))}/>}</View></>}
+     <View style={ui.row}><Action compact mode="outline" label={o.photo?'Changer la photo de profil':'Ajouter une photo de profil'} onPress={companyPhoto}/>{o.photo&&<Action compact mode="quiet" label="Retirer la photo" onPress={()=>run(s=>m.updateCompanyPhoto(s,orgId,null),()=>{if(o?.directoryOnlineUid)orgTarget('company-public-directory');})}/>}</View></>}
     {partners.canRead(o,state.session)&&<><Section>Finances</Section><Tile title="Comptes des partenaires" detail="Comptes communs à toutes les fermes" onPress={()=>go({name:'partners-home',orgId})}/></>}
     {allowed('company.invite')&&<><Section>Équipe et accès</Section><Tile title="Invitations" detail="Codes, membres et rôles selon vos droits" onPress={()=>orgTarget('company-invitations')}/></>}
     {stock.isOwner(o,state.session)&&<><Section>Modules et liaisons</Section>
@@ -238,6 +243,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
     {!o.farms.length&&allowed('farm.create')&&<Action label="Créer ma première ferme" onPress={()=>orgTarget('create-farm')}/>}
     <Tile title="Gérer les fermes" detail={allowed('farm.create')?'Créer ou rejoindre une ferme':'Rejoindre une ferme'} onPress={()=>orgTarget('company-farms')}/>
     <Tile title="Suivi et échanges" detail={allowed('company.evolution')?'Évolution et chat de l’entreprise':'Chat de l’entreprise'} onPress={()=>orgTarget('company-activities')}/>
+    {o.owner===state.session&&(o.published||o.directoryOnlineUid)?<JoinInboxTile org={o} go={go}/>:null}
    </>;
  }
  if(name==='company-modules'){

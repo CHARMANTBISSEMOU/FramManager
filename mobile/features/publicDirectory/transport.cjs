@@ -1,5 +1,6 @@
 'use strict';
 const {parseCard,idOK}=require('./model.cjs');
+const {validPhotoB64}=require('./photo.cjs');
 const COLLECTION='frammanagerPublicDirectoryV1',CLAIMS='frammanagerDirectoryOwnersV1',LIMIT=30;
 const str=stringValue=>({stringValue});
 function createPublicDirectory({projectId,auth,fetchImpl=globalThis.fetch,emulatorOrigin}){
@@ -42,17 +43,18 @@ function createPublicDirectory({projectId,auth,fetchImpl=globalThis.fetch,emulat
  }
  async function claim(id,s){const c=await call(path(CLAIMS,id),{token:s.token,missing:true});s.alive();return c;}
  async function publish(card,expectedUid){
-  const {id,name,description,registered}=card;
+  const {id,name,description,registered,photoB64}=card;
+  if(photoB64!==undefined&&!validPhotoB64(photoB64))throw Error('Photo publique invalide.');
   if(!parseCard(id,{name:str(name),description:str(description),registered:str(registered),published:{booleanValue:true}}))throw Error('Fiche invalide.');
   const s=await identity();if(expectedUid!==s.uid)throw Error('Le compte Firebase a changé.');
   const old=await claim(id,s);
   if(old&&old.fields?.ownerUid?.stringValue!==s.uid)throw Error('Cette fiche appartient à un autre compte.');
   const writes=[];
   if(!old)writes.push({update:{name:root+path(CLAIMS,id),fields:{ownerUid:str(s.uid)}},currentDocument:{exists:false}});
-  writes.push({update:{name:root+path(COLLECTION,id),fields:{name:str(name),description:str(description),registered:str(registered),published:{booleanValue:true}}}});
+  writes.push({update:{name:root+path(COLLECTION,id),fields:{name:str(name),description:str(description),registered:str(registered),published:{booleanValue:true},...(photoB64?{photoB64:str(photoB64)}:{})}}});
   await call(':commit',{method:'POST',body:{writes},token:s.token});s.alive();
   const stored=await get(id);s.alive();
-  if(!stored||stored.name!==name||stored.description!==description||stored.registered!==registered)throw Error('Publication non confirmée. Actualisez la fiche.');
+  if(!stored||stored.name!==name||stored.description!==description||stored.registered!==registered||stored.photoB64!==photoB64)throw Error('Publication non confirmée. Actualisez la fiche.');
   return stored;
  }
  async function remove(id,expectedUid){

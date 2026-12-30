@@ -28,7 +28,7 @@ export default function WorkspaceReset({state,commit,go,reset}){
  }
  return <>
   <Intro title="Réinitialiser mes données" caption="Cette action efface définitivement les données métier locales et la copie Firebase de votre compte."/>
-  <Text style={ui.note}>Entreprises, fermes, bandes, corbeille, rapports, ventes, produits, formules, stocks et historique seront retirés. Les fiches publiques déjà publiées avec ce compte seront également retirées. Le compte et le nom du profil sont conservés. Les PDF et exports déjà enregistrés hors de FramManager ne sont pas supprimés.</Text>
+  <Text style={ui.note}>Entreprises, fermes, bandes, corbeille, rapports, ventes, produits, formules, stocks et historique seront retirés. Les fiches publiques déjà publiées avec ce compte seront également retirées. Les demandes d’intégration échangées restent dans l’historique privé de leurs deux participants. Le compte et le nom du profil sont conservés. Les PDF et exports déjà enregistrés hors de FramManager ne sont pas supprimés.</Text>
   {!!state.cloudResetPending&&<Text style={ui.error}>Réinitialisation précédente non terminée. La sauvegarde automatique est désactivée ; relancez pour repartir sur un espace vide vérifié.</Text>}
   <Text style={ui.muted}>Compte Firebase : {user?.email??'Non connecté'}</Text>
   {!allowed?<><Text style={ui.note}>{bound&&uid&&bound!==uid?'Reconnectez-vous au compte associé à cet espace.':'Une adresse Firebase vérifiée et Internet sont nécessaires pour effacer également la sauvegarde en ligne.'}</Text>

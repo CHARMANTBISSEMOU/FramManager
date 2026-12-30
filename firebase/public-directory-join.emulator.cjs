@@ -1,0 +1,46 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {createFirebaseAuth}=require('../mobile/features/access/firebase-auth.cjs');
+const {createPublicDirectory}=require('../mobile/features/publicDirectory/transport.cjs');
+const {createJoinRequests,COLLECTION}=require('../mobile/features/publicDirectory/join.cjs');
+const projectId='demo-frammanager',A='http://127.0.0.1:9099',F='http://127.0.0.1:8080';
+if(process.env.FIREBASE_AUTH_EMULATOR_HOST!=='127.0.0.1:9099'||process.env.FIRESTORE_EMULATOR_HOST!=='127.0.0.1:8080'||process.env.GCLOUD_PROJECT!==projectId)throw Error('Émulateurs locaux requis.');
+const root=F+'/v1/projects/'+projectId+'/databases/(default)/documents';
+const auth=()=>createFirebaseAuth({projectId,apiKey:'fake-only-emulator',emulatorOrigin:A});
+async function verify(email){
+ const a=auth();await a.signUp(email,'Fictif-request-782!');await a.sendVerification();
+ const codes=await (await fetch(A+'/emulator/v1/projects/'+projectId+'/oobCodes')).json();
+ const code=codes.oobCodes.find(x=>x.email===email&&x.requestType==='VERIFY_EMAIL')?.oobCode;
+ assert.equal(typeof code,'string');
+ assert.equal((await fetch(A+'/identitytoolkit.googleapis.com/v1/accounts:update?key=fake-only-emulator',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({oobCode:code})})).ok,true);
+ assert.equal(await a.recheckVerification(),true);return a;
+}
+const joins=a=>createJoinRequests({projectId,auth:a,emulatorOrigin:F});
+const dir=a=>createPublicDirectory({projectId,auth:a,emulatorOrigin:F});
+test('une demande en ligne arrive chez le PDG, réponse privée, aucun accès métier induit',async()=>{
+ const [owner,applicant,outsider]=await Promise.all(['owner','applicant','outsider'].map(n=>verify('join-'+n+'@example.invalid')));
+ const oid=owner.getCurrentUser().uid,aid=applicant.getCurrentUser().uid;
+ const card={id:'join-fake-org',name:'Entreprise fictive',description:'Fiche',registered:'Décembre 2026',published:true};
+ await dir(owner).publish(card,oid);
+ const input={orgId:card.id,companyName:card.name,name:'Candidat fictif',message:'Je souhaite travailler avec votre entreprise.'};
+ assert.equal(await joins(applicant).mine(card.id),null);
+ const row=await joins(applicant).send(input,aid);assert.equal(row.status,'pending');assert.equal(row.name,input.name);
+ assert.equal((await joins(applicant).send(input,aid)).id,row.id,'un seul envoi par compte');
+ assert.deepEqual((await joins(applicant).listMine()).items,[row]);
+ assert.deepEqual((await joins(owner).listReceived(card.id)).items,[row]);
+ assert.equal((await joins(outsider).listMine()).items.length,0);
+ await assert.rejects(joins(outsider).get(row.id),/accès/);
+ await assert.rejects(joins(outsider).listReceived(card.id),/accès/);
+ await assert.rejects(joins(applicant).respond(row.id,'accepted','Auto-validation',aid),/accès/);
+ await assert.rejects(joins(owner).send(input,oid),/accès/);
+ assert.equal((await fetch(root+'/'+COLLECTION+'/'+row.id)).status,403);
+ const answer=await joins(owner).respond(row.id,'accepted','Merci, nous allons définir votre rôle.',oid);
+ assert.equal(answer.status,'accepted');assert.equal((await joins(applicant).mine(card.id)).answer,answer.answer);
+ assert.equal((await joins(applicant).listMine()).items[0].status,'accepted');
+ await assert.rejects(joins(owner).respond(row.id,'refused','Autre réponse',oid),/déjà/);
+ await assert.rejects(joins(outsider).get(row.id),/accès/);
+ assert.equal((await fetch(root+'/backupVaults/'+oid,{headers:{Authorization:'Bearer '+await applicant.getIdToken()}})).status,403);
+ await dir(owner).remove(card.id,oid);
+ assert.equal((await joins(applicant).listMine()).items[0].status,'accepted','le suivi existe même si la fiche n’est plus publique');
+ await assert.rejects(joins(outsider).send(input,outsider.getCurrentUser().uid),/accès/);
+});

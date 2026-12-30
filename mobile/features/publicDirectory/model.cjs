@@ -1,5 +1,6 @@
 'use strict';
 const access=require('../access/model.cjs');
+const {validPhotoB64}=require('./photo.cjs');
 const idOK=id=>typeof id==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(id);
 const text=(v,min,max)=>typeof v==='string'&&v.trim().length>=min&&v.length<=max;
 function project(state,orgId,user,description){
@@ -15,10 +16,11 @@ function project(state,orgId,user,description){
 function parseCard(id,fields){
  const name=fields?.name?.stringValue,description=fields?.description?.stringValue,registered=fields?.registered?.stringValue;
  if(!idOK(id)||fields?.published?.booleanValue!==true||!text(name,2,70)||!text(description,0,240)||!text(registered,1,80))return null;
- return {id,name,description,registered,published:true};
+ const photo=fields?.photoB64?.stringValue;
+ return {id,name,description,registered,published:true,...(validPhotoB64(photo)?{photoB64:photo}:{})};
 }
 function mergeDirectory(local,remote){
  const online=new Set(remote.map(x=>x.id));
- return [...remote.map(x=>({...x,online:true})),...local.filter(x=>!online.has(x.id)).map(x=>({...x,online:false}))];
+ return [...remote.map(x=>({...x,...(x.photoB64?{photo:'data:image/jpeg;base64,'+x.photoB64}:{}),online:true})),...local.filter(x=>!online.has(x.id)).map(x=>({...x,online:false}))];
 }
 module.exports={project,parseCard,mergeDirectory,idOK};

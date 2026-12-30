@@ -16,7 +16,7 @@ jobs:
     params:
       platform: android
       channel: preview
-      message: "Annuaire public Firebase : publication des fiches et consultation sur tous les téléphones"
+      message: "Annuaire Firebase : photos publiques et demandes privées d’intégration au PDG"
     hooks:
       before_update:
         - run: |
