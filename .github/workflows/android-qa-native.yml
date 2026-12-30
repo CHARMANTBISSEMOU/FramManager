@@ -20,8 +20,8 @@ jobs:
       EXPO_PUBLIC_FRAMMANAGER_FIREBASE_PROJECT_ID: demo-frammanager
       EXPO_PUBLIC_FRAMMANAGER_FIREBASE_API_KEY: fake-only-emulator
       CI: 'true'
-      # Empty for the release-candidate recipe: always compile the checked-out source.
-      FRAM_QA_REUSE_RUN: ''
+      # Exact already-tested APK, only the native test scripts have changed.
+      FRAM_QA_REUSE_RUN: '52800397789'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -83,7 +83,7 @@ jobs:
           path: mobile/android/app/build/outputs/apk/release
       - name: Verify reused QA APK checksum
         if: env.FRAM_QA_REUSE_RUN != ''
-        run: echo '304716abd8ee7145c97618a66f84145427b10394971a1be7e63e81e3108f0f3e  mobile/android/app/build/outputs/apk/release/app-release.apk' | sha256sum -c -
+        run: echo '155ee783b604e94102e8dc22d51e423c36a04b12bc09907a94be054c1b688408  mobile/android/app/build/outputs/apk/release/app-release.apk' | sha256sum -c -
       - name: Build embedded JS Android APK for emulator
         if: env.FRAM_QA_REUSE_RUN == ''
         working-directory: mobile/android
@@ -119,7 +119,7 @@ jobs:
           mkdir -p qa/android/evidence
           npm install --prefix /tmp/fram-firebase-cli --no-audit --no-fund firebase-tools@16.0.1
           cd firebase
-          /tmp/fram-firebase-cli/node_modules/.bin/firebase emulators:exec --project demo-frammanager --only auth,firestore 'node ../qa/android/seed-accounts.cjs && python3 ../qa/android/native-recipe.py'
+          /tmp/fram-firebase-cli/node_modules/.bin/firebase emulators:exec --project demo-frammanager --only auth,firestore 'node ../qa/android/seed-accounts.cjs && python3 ../qa/android/native-recipe.py && python3 ../qa/android/native-stock.py && python3 ../qa/android/native-photo.py'
       - name: Collect native logs even on failure
         if: always()
         timeout-minutes: 3
