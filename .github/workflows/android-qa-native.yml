@@ -32,7 +32,7 @@ jobs:
         working-directory: mobile
         run: |
           npm ci
-          node --test $(find features -name '*.test.cjs')
+          env -u FRAMMANAGER_QA_BUILD -u EXPO_PUBLIC_FRAMMANAGER_QA_BUILD -u EXPO_PUBLIC_FRAMMANAGER_QA_EMULATOR -u EXPO_PUBLIC_FRAMMANAGER_FIREBASE_PROJECT_ID -u EXPO_PUBLIC_FRAMMANAGER_FIREBASE_API_KEY node --test $(find features -name '*.test.cjs')
           npx expo config --json > /tmp/fram-config.json
           node -e "const n=require('/tmp/fram-config.json'); if(n.android.package!=='com.charmantbissemou.frammanagerrecette'||n.updates.enabled!==false||n.updates.url) throw Error('Unsafe QA configuration')"
       - name: Generate isolated Android project
