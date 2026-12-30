@@ -21,7 +21,7 @@ jobs:
       EXPO_PUBLIC_FRAMMANAGER_FIREBASE_API_KEY: fake-only-emulator
       CI: 'true'
       # Changed application source: compile a fresh QA APK.
-      FRAM_QA_REUSE_RUN: '52843058180'
+      FRAM_QA_REUSE_RUN: ''
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

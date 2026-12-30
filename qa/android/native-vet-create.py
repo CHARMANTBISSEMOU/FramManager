@@ -33,7 +33,7 @@ owner.screenshot("33-produit-pdg-valorise")
 # The existing report, draft values and return path remain intact.
 member.home();member.tap(r"Entreprise Native QA.*Membre.*Magasinier QA")
 member.tap(r"Ferme Native QA");member.tap(r"Bande Native QA");member.tap(r"^Rapports$")
-member.tap(r"Ouvrir cette journée")
+member.tap(r"^Aujourd’hui$")
 member.tap(r"Ajouter un produit vétérinaire")
 member.fill(r"Produit vétérinaire 1","Produit rapport QA")
 member.fill(r"Quantité consommée","3")
