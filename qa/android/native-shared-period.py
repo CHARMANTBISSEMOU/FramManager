@@ -25,15 +25,21 @@ def value(d,name,expected):
  n=d.wait(name,seconds=60,editable=True,scroll=True)
  assert n.attrib.get('text')==expected,(name,n.attrib.get('text'),expected)
 def fill_sale(d,name,text):
- # Never tap a stale label or issue BACK after focus. Wait for the keyboard
- # layout, then type and verify the value in the editable field directly.
- n=d.wait(name,seconds=60,editable=True,scroll=True)
- x,y=d.bounds(n);d.adb("shell","input","tap",str(x),str(y));time.sleep(0.7)
- d.adb("shell","input","keyevent","123")
- d.adb("shell","input","keyevent",*(["67"]*40))
+ # The fields are blank on both new test dates. Do not send MOVE_END, DEL,
+ # settings changes or BACK: none is required for a new record.
+ n=d.wait(name,seconds=30,editable=True,scroll=True)
+ print("INPUT",name,n.attrib,flush=True)
+ d.screenshot("sales-"+name.split()[0]+"-before-focus")
+ x,y=d.bounds(n);d.adb("shell","input","tap",str(x),str(y));time.sleep(0.8)
+ root=d.dump();field=d.search(root,name,editable=True)
+ print("FOCUS",name,field.attrib if field is not None else "missing",flush=True)
+ d.screenshot("sales-"+name.split()[0]+"-focus")
+ if field is None or field.attrib.get("focused")!="true":raise AssertionError("Editable field not focused: "+name)
+ current=field.attrib.get("text","")
+ if current:raise AssertionError("Unexpected preexisting value "+current)
  d.adb("shell","input","text",text.replace(" ","%s"));time.sleep(0.5)
+ d.screenshot("sales-"+name.split()[0]+"-typed")
  value(d,name,text)
- d.screenshot("period-sale-input-"+name.split()[0])
 owner.launch();member.launch()
 owner.tap(r"Créer une entreprise");owner.fill(r"Votre nom","PDG QA");owner.tap(r"Créer et continuer")
 owner.fill(r"Nom de l’entreprise","Entreprise Native QA");owner.tap(r"Créer l’entreprise")
@@ -62,7 +68,6 @@ if not sales_only:
  member.wait(r"2 jour\(s\) enregistré\(s\)",seconds=90);member.screenshot("period-report-saved")
  enter_band(owner);owner.wait(r"97 sujets",seconds=90);owner.screenshot("period-report-owner")
 enter_band(member,True);choose_period(member,"Ventes")
-member.adb("shell","settings","put","secure","show_ime_with_hard_keyboard","0")
 fill_sale(member,r"Client / libellé","Client A");fill_sale(member,r"Quantité","5");fill_sale(member,r"Prix unitaire","3000");top(member);member.tap(r"Jour suivant")
 member.wait(r"2 sur 2",seconds=45);fill_sale(member,r"Client / libellé","Client B");fill_sale(member,r"Quantité","10");fill_sale(member,r"Prix unitaire","3500")
 member.tap_at_bottom(r"Tout enregistrer");member.wait(r"2 jour\(s\) enregistré\(s\)",seconds=90);member.screenshot("period-sale-saved")
