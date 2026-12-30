@@ -32,7 +32,7 @@ class Device:
   for n in root.iter("node"):
    a=n.attrib
    if editable and "EditText" not in a.get("class",""):continue
-   text=a.get("text",""); desc=a.get("content-desc","")
+   text=a.get("text","").strip(); desc=a.get("content-desc","").strip()
    if (regex.search(text) or regex.search(desc)) and self.bounds(n):
     score=10 if a.get("clickable")=="true" else 0
     if regex.fullmatch(text) or regex.fullmatch(desc):score+=20
@@ -80,8 +80,20 @@ class Device:
  def launch(self):
   self.adb("shell","am","force-stop",PACKAGE)
   self.adb("shell","monkey","-p",PACKAGE,"-c","android.intent.category.LAUNCHER","1")
-  self.wait(r"RECETTE.*DONNÉES FICTIVES|Recette uniquement",seconds=60)
-  self.wait(r"Entreprises",seconds=45)
+  # Fresh installations display an explicit optional tutorial. It is not part
+  # of the collaboration path; selecting Plus tard is the real user action.
+  self.wait(r"Bienvenue dans FramManager|Entreprises|Recette uniquement|RECETTE.*DONNÉES FICTIVES",seconds=60)
+  end=time.time()+60
+  while time.time()<end:
+   root=self.dump()
+   if self.search(root,r"^Plus tard$"):
+    self.screenshot(self.serial+"-accueil-guide")
+    self.tap(r"^Plus tard$",scroll=False)
+    continue
+   if self.search(root,r"Entreprises") and self.search(root,r"Créer une entreprise"):break
+   time.sleep(.5)
+  self.wait(r"Entreprises",seconds=15)
+  self.screenshot(self.serial+"-accueil")
  def login(self,role):
   self.home();self.tap(r"^Paramètres$")
   self.tap(r"^Connexion$")

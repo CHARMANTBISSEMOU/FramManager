@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: frammanager-qa-native-v2-boot
   cancel-in-progress: true
@@ -19,6 +20,8 @@ jobs:
       EXPO_PUBLIC_FRAMMANAGER_FIREBASE_PROJECT_ID: demo-frammanager
       EXPO_PUBLIC_FRAMMANAGER_FIREBASE_API_KEY: fake-only-emulator
       CI: 'true'
+      # Temporarily replay the exact prior synthetic build to iterate on UI automation.
+      FRAM_QA_REUSE_RUN: '52793053308'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -70,7 +73,19 @@ jobs:
         timeout-minutes: 15
         run: |
           bash qa/android/start-emulators.sh
+      - name: Reuse exact isolated APK from previous tested build
+        if: env.FRAM_QA_REUSE_RUN != ''
+        uses: actions/download-artifact@v4
+        with:
+          name: frammanager-isolated-android-apk
+          github-token: ${{ github.token }}
+          run-id: ${{ env.FRAM_QA_REUSE_RUN }}
+          path: mobile/android/app/build/outputs/apk/release
+      - name: Verify reused QA APK checksum
+        if: env.FRAM_QA_REUSE_RUN != ''
+        run: echo '304716abd8ee7145c97618a66f84145427b10394971a1be7e63e81e3108f0f3e  mobile/android/app/build/outputs/apk/release/app-release.apk' | sha256sum -c -
       - name: Build embedded JS Android APK for emulator
+        if: env.FRAM_QA_REUSE_RUN == ''
         working-directory: mobile/android
         run: ./gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon --stacktrace
       - name: Validate APK package
@@ -81,6 +96,7 @@ jobs:
           [ -n "$APKANALYZER" ]
           "$APKANALYZER" manifest application-id "$apk" | grep -Fx com.charmantbissemou.frammanagerrecette
       - uses: actions/upload-artifact@v4
+        if: env.FRAM_QA_REUSE_RUN == ''
         with:
           name: frammanager-isolated-android-apk
           path: mobile/android/app/build/outputs/apk/release/app-release.apk
