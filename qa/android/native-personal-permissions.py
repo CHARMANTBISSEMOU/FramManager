@@ -23,7 +23,7 @@ owner.tap(r"Entreprise Native QA");owner.tap(r"Demandes d’intégration");owner
 owner.fill(r"Poste / fonction","Directeur general QA")
 owner.tap(r"^Ventes.*cochées")
 owner.tap(r"Enregistrer et corriger les ventes")
-owner.wait(r"Actions autorisées \(2/9\)",seconds=30,scroll=True)
+owner.wait(r"^Ventes, 2/2 cochées",seconds=30,scroll=True)
 owner.screenshot("permissions-01-vente-cochee")
 owner.tap(r"Fermes et bandes accessibles")
 owner.enable_switch(r"^Ferme Native QA$");owner.enable_switch(r"^Bande Native QA$")
@@ -42,11 +42,11 @@ owner.wait(r"90 sujets",seconds=60);owner.wait(r"35[\s\u202f]*000 FCFA",seconds=
 
 # Edit exactly one individual's actions; his position and selected scope stay intact.
 owner.home();owner.tap(r"Entreprise Native QA");owner.tap(r"Demandes d’intégration");owner.tap(r"Membre Native")
-owner.wait(r"Actions autorisées \(2/9\)",seconds=45,scroll=True)
+owner.wait(r"^Ventes, 2/2 cochées",seconds=45,scroll=True)
 owner.tap(r"^Ventes.*cochées");owner.tap(r"Enregistrer et corriger les ventes")
-owner.wait(r"Actions autorisées \(1/9\)",seconds=30,scroll=True)
+owner.wait(r"^Ventes, 1/2 cochées",seconds=30,scroll=True)
 owner.tap(r"^Dépenses.*cochées");owner.tap(r"Enregistrer, corriger et supprimer les dépenses manuelles")
-owner.wait(r"Actions autorisées \(3/9\)",seconds=30,scroll=True)
+owner.wait(r"^Dépenses, 2/2 cochées",seconds=30,scroll=True)
 owner.screenshot("permissions-05-droits-personnalises")
 owner.tap_at_bottom(r"Mettre à jour les droits");owner.tap(r"^Confirmer$")
 owner.wait(r"Mettre à jour les droits",seconds=45,scroll=True)
