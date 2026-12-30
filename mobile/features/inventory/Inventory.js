@@ -59,17 +59,20 @@ export default function Inventory({state,route,go,back,commit}){
  const onlineUid=cloudServices?.auth.getCurrentUser()?.uid;
  const onlineOwner=!!(onlineUid&&company.owner===state.session&&company.directoryOnlineUid===onlineUid);
  if(name==='inventory-remote-movements')return onlineOwner?<StockHistory uid={onlineUid} route={{...route,stockKind:route.allStock?null:kind}} title={farm.name}/>:<Intro title="Déclarations distantes non autorisées"/>;
+ if(name==='inventory-actions'&&kind==='vet')return <><Intro title="Actions de la pharmacie" kicker={farm.name}/>
+  {pharmacyActions.filter(a=>a.id==='forecast'||canWrite).map(a=><Tile key={a.id} title={a.label} onPress={()=>goTo(a.route,{subject:a.subject})}/>)}
+  {canWrite?<Tile title="Actualiser les prix manquants des bandes" detail="Conserve les prix déjà confirmés" onPress={()=>{if(!busy)save(s=>stock.refreshVetPrices(s,orgId,farmId,makeId()),()=>Alert.alert('Prix actualisés','Les prix déjà confirmés sont conservés. Les dates sans prix applicable restent à compléter.'));}}/>:null}
+  {onlineOwner?<Tile title="Déclarations distantes" detail="Mouvements transmis et état de traitement" onPress={()=>goTo('inventory-remote-movements')}/>:null}
+  {canWrite?<Tile title="Lier la pharmacie" detail="Demander l’accord du PDG de l’entreprise destinataire" onPress={()=>goTo('module-link-create')}/>:null}
+  {err}
+ </>;
  if(name==='inventory-list'){
   const declared=kind==='vet'&&!archived?stock.declaredVetProducts(farm,data,company,state.session):[];
   const selected=data.items.filter(i=>i.archived===archived&&i.name.toLocaleLowerCase('fr').includes(search.trim().toLocaleLowerCase('fr')));
   return <><Intro title={moduleTitle} kicker={farm.name} caption={kind==='feed'?'Aliments, prix et stock de cette ferme.':'Produits vétérinaires, prix et stock de cette ferme.'}/>
    {canWrite&&!archived&&<Action label={'Ajouter un '+noun} onPress={()=>goTo('inventory-add')}/>}
-   {kind==='vet'&&!archived&&<>
-    {canWrite&&<Tile title="Lier la pharmacie" detail="Demander l’accord du PDG de l’entreprise destinataire" onPress={()=>goTo('module-link-create')}/>}
-    {canWrite&&<Action mode="outline" label="Actualiser les prix manquants des bandes" disabled={busy} onPress={()=>save(s=>stock.refreshVetPrices(s,orgId,farmId,makeId()),()=>Alert.alert('Prix actualisés','Les prix déjà confirmés sont conservés. Les dates sans prix applicable restent à compléter.'))}/>}
-    {pharmacyActions.filter(a=>a.id==='forecast'||canWrite).map(a=><Action key={a.id} mode="outline" label={a.label} onPress={()=>goTo(a.route,{subject:a.subject})}/>)}
-   </>}
-   {onlineOwner?<Tile title="Déclarations distantes" detail="Mouvements transmis et état de traitement" onPress={()=>goTo('inventory-remote-movements')}/>:null}
+   {kind==='vet'&&!archived&&<Tile title="Actions de la pharmacie" detail="Achats, inventaire, prévisions et gestion des prix" onPress={()=>goTo('inventory-actions')}/>}
+   {kind!=='vet'&&onlineOwner?<Tile title="Déclarations distantes" detail="Mouvements transmis et état de traitement" onPress={()=>goTo('inventory-remote-movements')}/>:null}
    <Field label="Rechercher" value={search} onChangeText={setSearch} placeholder={'Nom de l’'+(kind==='feed'?'aliment':'article')}/>
    <View style={ui.row}><Action compact mode={archived?'outline':'primary'} label="En service" onPress={()=>toggleArchived(false)}/><Action compact mode={archived?'primary':'outline'} label="Archivés" onPress={()=>toggleArchived(true)}/></View>
    {selected.length?selected.map(i=><Tile key={i.id} title={i.name} detail={n.format(stock.availableMilli(data,i.id)/1000)+' '+i.unit+' en stock · '+(kind==='vet'&&i.category?i.category+' · ':'')+priceLabel(i)} onPress={()=>goTo('inventory-item',{itemId:i.id})}/>):<Text style={ui.muted}>{search?'Aucun résultat.':archived?'Aucun article archivé.':'Aucun article enregistré dans cette ferme.'}</Text>}
