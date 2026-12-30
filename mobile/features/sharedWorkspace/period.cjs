@@ -53,4 +53,12 @@ async function savePeriodDrafts({storage,api,scope,kind,uid,band,period,alive=()
  }
  return {saved,empty,failed};
 }
-module.exports={draftPrefix,dateKey,recordedDates,selectedPeriod,dayMoves,shouldSend,scopedDrafts,savePeriodDrafts};
+// Polling is not a new form: keep the exact draft object and line IDs
+// while the remote revision is unchanged, even if the user has focused a blank
+// input but has not typed yet. A new ID would remount the native TextInput.
+function refreshedDraft(current,row,makeBlank,makeId){
+ const baseRevision=row?.revision??null;
+ if(current&&current.baseRevision===baseRevision)return current;
+ return {payload:row?.payload??makeBlank(),baseRevision,mutationId:makeId()};
+}
+module.exports={draftPrefix,dateKey,recordedDates,selectedPeriod,dayMoves,shouldSend,scopedDrafts,savePeriodDrafts,refreshedDraft};

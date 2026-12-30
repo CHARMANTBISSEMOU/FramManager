@@ -365,7 +365,7 @@ function Entry({uid,route,writable,title,band,back,go,manageInventory}){
  const [draft,D]=useState(null),[record,R]=useState(null),[busy,B]=useState(false),[msg,M]=useState(''),[err,E]=useState(''),[catalog,C]=useState([]),[catalogIndex,CI]=useState(null),[search,Q]=useState(''),[history,H]=useState(null),[historyPartial,HP]=useState(false);
  const prefix=periods.draftPrefix(uid,scope,kind),key=periods.dateKey(prefix,date);
  const moves=kind==='expense'?null:periods.dayMoves(band,route.period,date);
- const working=useRef(null),tail=useRef(Promise.resolve()),alive=useRef(true),lock=useRef(false),dirty=useRef(false),historyBusy=useRef(false);
+ const working=useRef(null),tail=useRef(Promise.resolve()),alive=useRef(true),lock=useRef(false),dirty=useRef(false),historyBusy=useRef(false),loadBusy=useRef(false);
  function persist(next){working.current=next;D(next);const task=tail.current.catch(()=>{}).then(()=>Storage.setItem(key,JSON.stringify(next)));tail.current=task;task.catch(()=>{if(alive.current)E('Le brouillon local n’a pas été confirmé. Réessayez avant de quitter.');});return task;}
  async function refreshHistory(){
   if(kind==='expense'||historyBusy.current)return;historyBusy.current=true;
@@ -374,6 +374,7 @@ function Entry({uid,route,writable,title,band,back,go,manageInventory}){
   historyBusy.current=false;
  }
  async function load(){
+  if(loadBusy.current)return;loadBusy.current=true;
   try{
    const stored=await Storage.getItem(key),pending=stored?JSON.parse(stored):null;
    const row=await cloudServices.sharedRecords.get(scope,kind,date,uid);
@@ -381,8 +382,8 @@ function Entry({uid,route,writable,title,band,back,go,manageInventory}){
    R(row);
    if(dirty.current&&working.current)return;
    if(pending&&writable){dirty.current=true;working.current=pending;D(pending);M('Brouillon conservé sur cet appareil.');}
-   else{const next={payload:row?.payload??blank(kind),baseRevision:row?.revision??null,mutationId:id()};working.current=next;D(next);}
-  }catch(e){if(alive.current)E(e.message);}
+   else{const next=periods.refreshedDraft(working.current,row,()=>blank(kind),id);if(next!==working.current){working.current=next;D(next);}}
+  }catch(e){if(alive.current)E(e.message);}finally{loadBusy.current=false;}
  }
  useEffect(()=>{alive.current=true;void load();void refreshHistory();const timer=setInterval(()=>{if(!lock.current&&!dirty.current&&AppState.currentState==='active')void load();},6000);const historyTimer=setInterval(()=>{if(AppState.currentState==='active')void refreshHistory();},30000);return()=>{alive.current=false;clearInterval(timer);clearInterval(historyTimer);};},[]);
  function change(payload){if(writable&&!lock.current&&working.current){dirty.current=true;void persist({...working.current,payload}).catch(()=>{});}}
