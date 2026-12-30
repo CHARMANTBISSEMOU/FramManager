@@ -56,6 +56,7 @@ def select_photo():
  owner.tap(r"^Publier$");owner.wait(r"Fiche publiée et vérifiée en ligne",seconds=45)
  owner.screenshot("16-photo-publication")
 
+owner.launch()
 select_photo()
 # Only synthetic QA data on the member device is reset here. This is NOT
 # a production command, and the package guard is defined in native-recipe.

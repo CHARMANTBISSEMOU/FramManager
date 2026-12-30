@@ -58,6 +58,14 @@ class Device:
   node=self.wait(query,seconds,scroll=scroll)
   x,y=self.bounds(node);self.adb("shell","input","tap",str(x),str(y))
   time.sleep(.45)
+ def tap_at_bottom(self,label):
+  for attempt in range(14):
+   if self.search(self.dump(),label) is not None:
+    self.tap(label,scroll=False);return
+   self.swipe()
+  self.screenshot(self.serial+"-bottom-failure")
+  (OUT/(self.serial+"-bottom-failure.xml")).write_text(self.last_xml)
+  raise AssertionError("Action absente après défilement complet : "+label)
  def enable_switch(self,label):
   pattern=re.compile(label,re.I)
   until=time.time()+60
@@ -120,7 +128,7 @@ class Device:
 owner=Device("emulator-5554");member=Device("emulator-5556")
 def checkpoint(name):
  print("PASS:",name,flush=True)
-def run_core():
+def run_setup():
  owner.launch();member.launch();checkpoint("deux APK natifs distincts lancés")
  # Owner builds its actual local business hierarchy.
  owner.tap(r"Créer une entreprise");owner.fill(r"Votre nom","PDG Native");owner.tap(r"Créer et continuer")
@@ -149,7 +157,11 @@ def run_core():
  owner.wait(r"Mettre à jour les droits",seconds=45,scroll=True)
  owner.swipe(down=True);owner.swipe(down=True);owner.wait(r"Demande acceptée",seconds=30);owner.screenshot("05b-acceptee");checkpoint("demande et acceptation avec droits")
  member.home();member.wait(r"Entreprise Native QA.*Membre.*Gestionnaire|Membre.*Gestionnaire",seconds=45)
- member.screenshot("06-membre");member.tap(r"Entreprise Native QA.*Membre.*Gestionnaire")
+ member.screenshot("06-membre")
+
+def run_core():
+ run_setup()
+ member.tap(r"Entreprise Native QA.*Membre.*Gestionnaire")
  member.tap(r"Ferme Native QA");member.tap(r"Bande Native QA");member.tap(r"^Rapports$")
  member.tap(r"Ouvrir cette journée")
  member.fill(r"Mortalités","2");member.fill(r"Aliment consommé \(sacs\)","3.5");member.tap(r"Enregistrer la journée")
@@ -191,4 +203,6 @@ def run_core():
  checkpoint("réattribution des droits, dépense comptable distante, bilan 23 000 FCFA")
 
 if __name__=="__main__":
- run_core()
+ import sys
+ if "--setup-only" in sys.argv:run_setup()
+ else:run_core()
