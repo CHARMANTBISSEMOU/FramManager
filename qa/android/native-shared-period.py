@@ -1,9 +1,10 @@
 """Two-device visual acceptance for identical period selection in reports and sales."""
-import datetime,importlib.util,re
+import datetime,importlib.util,re,sys
 from pathlib import Path
 spec=importlib.util.spec_from_file_location("native_recipe",Path(__file__).with_name("native-recipe.py"))
 recipe=importlib.util.module_from_spec(spec);spec.loader.exec_module(recipe)
 owner,member=recipe.owner,recipe.member
+sales_only="--sales-only" in sys.argv
 today=datetime.date.today();yesterday=today-datetime.timedelta(days=1)
 months=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre']
 def label(d):
@@ -35,7 +36,7 @@ def fill_sale(d,name,text):
  for item in d.dump().iter("node"):
   if item.attrib.get('class')=='android.widget.TextView' and re.fullmatch(name,item.attrib.get('text',''),re.I) and item.attrib.get('clickable')!='true' and d.bounds(item):
    x,y=d.bounds(item);d.adb("shell","input","tap",str(x),str(y));break
- d.wait(r"Saisie partagée|Cumul des ventes",seconds=20,scroll=True)
+ value(d,name,text)
 owner.launch();member.launch()
 owner.tap(r"Créer une entreprise");owner.fill(r"Votre nom","PDG QA");owner.tap(r"Créer et continuer")
 owner.fill(r"Nom de l’entreprise","Entreprise Native QA");owner.tap(r"Créer l’entreprise")
@@ -52,22 +53,23 @@ owner.home();owner.wait(r"Alertes.*1 demande",seconds=45);owner.tap(r"Entreprise
 owner.tap(r"Modèles de droits");owner.tap(r"^Gestionnaire$");owner.tap(r"Fermes et bandes accessibles");owner.enable_switch(r"^Ferme Native QA$");owner.enable_switch(r"^Bande Native QA$")
 owner.tap_at_bottom(r"Accepter et attribuer les droits");owner.tap(r"^Confirmer$")
 member.home();member.wait(r"Membre.*Gestionnaire",seconds=60)
-enter_band(member,True);member.tap(r"^Rapports$");member.tap(r"^Aujourd’hui$")
-member.fill(r"Mortalités","2");member.fill(r"Aliment consommé \(sacs\)","3.5");member.tap_at_bottom(r"Enregistrer la journée")
-member.wait(r"Enregistré en ligne et relu depuis Firebase",seconds=60)
-enter_band(member,True);choose_period(member,"Rapports",True)
-member.fill(r"Mortalités","1");member.fill(r"Aliment consommé \(sacs\)","2")
-top(member);member.tap(r"Jour suivant");member.wait(r"2 sur 2",seconds=45)
-value(member,r"Mortalités","2");value(member,r"Aliment consommé \(sacs\)","3.5");member.screenshot("period-report-prefilled")
-member.fill(r"Aliment consommé \(sacs\)","4.5");member.tap_at_bottom(r"Tout enregistrer")
-member.wait(r"2 jour\(s\) enregistré\(s\)",seconds=90);member.screenshot("period-report-saved")
-enter_band(owner);owner.wait(r"97 sujets",seconds=90);owner.screenshot("period-report-owner")
+if not sales_only:
+ enter_band(member,True);member.tap(r"^Rapports$");member.tap(r"^Aujourd’hui$")
+ member.fill(r"Mortalités","2");member.fill(r"Aliment consommé \(sacs\)","3.5");member.tap_at_bottom(r"Enregistrer la journée")
+ member.wait(r"Enregistré en ligne et relu depuis Firebase",seconds=60)
+ enter_band(member,True);choose_period(member,"Rapports",True)
+ member.fill(r"Mortalités","1");member.fill(r"Aliment consommé \(sacs\)","2")
+ top(member);member.tap(r"Jour suivant");member.wait(r"2 sur 2",seconds=45)
+ value(member,r"Mortalités","2");value(member,r"Aliment consommé \(sacs\)","3.5");member.screenshot("period-report-prefilled")
+ member.fill(r"Aliment consommé \(sacs\)","4.5");member.tap_at_bottom(r"Tout enregistrer")
+ member.wait(r"2 jour\(s\) enregistré\(s\)",seconds=90);member.screenshot("period-report-saved")
+ enter_band(owner);owner.wait(r"97 sujets",seconds=90);owner.screenshot("period-report-owner")
 enter_band(member,True);choose_period(member,"Ventes")
 fill_sale(member,r"Client / libellé","Client A");fill_sale(member,r"Quantité","5");fill_sale(member,r"Prix unitaire","3000");top(member);member.tap(r"Jour suivant")
 member.wait(r"2 sur 2",seconds=45);fill_sale(member,r"Client / libellé","Client B");fill_sale(member,r"Quantité","10");fill_sale(member,r"Prix unitaire","3500")
 member.tap_at_bottom(r"Tout enregistrer");member.wait(r"2 jour\(s\) enregistré\(s\)",seconds=90);member.screenshot("period-sale-saved")
-enter_band(owner);owner.wait(r"82 sujets",seconds=90);owner.wait(r"50[\s\u202f]*000 FCFA",seconds=90,scroll=True);owner.screenshot("period-sale-owner")
+enter_band(owner);owner.wait(r"85 sujets" if sales_only else r"82 sujets",seconds=90);owner.wait(r"50[\s\u202f]*000 FCFA",seconds=90,scroll=True);owner.screenshot("period-sale-owner")
 enter_band(member,True);choose_period(member,"Ventes",True)
 value(member,r"Client / libellé","Client A");value(member,r"Quantité","5")
 top(member);member.tap(r"Jour suivant");value(member,r"Client / libellé","Client B");value(member,r"Quantité","10");member.screenshot("period-sales-prefilled")
-print("PASS: calendrier commun, dates confirmées, anciennes saisies préchargées, deux rapports et deux ventes enregistrés groupés, résultat reçu par le PDG",flush=True)
+print("PASS: calendrier commun des ventes, deux jours groupés et anciennes saisies préchargées, quantités et 50000 FCFA reçus par le PDG" if sales_only else "PASS: calendrier commun des rapports et ventes, calendrier marqué et enregistrement groupé",flush=True)
