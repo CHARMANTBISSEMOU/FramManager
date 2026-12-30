@@ -34,11 +34,25 @@ def select_photo():
  # Depending on Android image-picker implementation, accept a permission,
  # open the Downloads provider, or choose the indexed media thumbnail.
  opened=set()
+ selected_attempts=0
  for attempt in range(18):
   root=owner.dump()
   if owner.search(root,r"Changer la photo de profil"):break
   owner.screenshot("photo-picker-"+str(attempt))
-  if optional_tap(owner,r"^fram-photo-recette\.png(?:,|$)"):continue
+  row=owner.search(root,r"^fram-photo-recette\.png(?:,|$)")
+  if row is not None:
+   if "list-view" not in opened and owner.search(root,r"^List view$") is not None:
+    optional_tap(owner,r"^List view$");opened.add("list-view");continue
+   # Choose the filename/thumbnail itself, away from the separate preview overlay.
+   bounds=list(map(int,re.findall(r"\d+",row.attrib["bounds"])))
+   x1,y1,x2,y2=bounds
+   x=x1+int((x2-x1)*.24);y=y1+int((y2-y1)*.65)
+   print("Selecting file row",x,y,row.attrib.get("class"),flush=True)
+   owner.adb("shell","input","tap",str(x),str(y));time.sleep(1.8)
+   selected_attempts+=1
+   if selected_attempts==3:
+    owner.adb("shell","input","keyevent","23");time.sleep(1.2)
+   continue
   if optional_tap(owner,r"^(Crop|Done|Apply|Enregistrer|Rogner|Valider|Save|OK|Choose|Select|Use photo)$"):continue
   if optional_tap(owner,r"^(Allow|Autoriser|While using the app|While using this app)$"):continue
   for label in [r"^Downloads$",r"^Téléchargements$",r"^Images$",r"^Photos$",r"Show roots|Open navigation drawer|Afficher les racines|Ouvrir le menu"]:
