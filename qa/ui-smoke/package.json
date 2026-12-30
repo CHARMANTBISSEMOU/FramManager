@@ -9,5 +9,10 @@
   "private": true,
   "scripts": {
     "test": "node walkthrough.cjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1",
+    "react-dom": "^19.2.0",
+    "react-native-web": "^0.21.2"
   }
 }

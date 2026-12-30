@@ -18,6 +18,7 @@ const profiles=require('./local-profile.cjs');
 const textSize=require('../layout/text-size.cjs');
 import SyncStatus from '../cloudBackup/SyncStatus';
 import {DirectoryList,RemotePublicCard,DirectoryPublish} from '../publicDirectory/Screens';
+import {RemoteMemberships} from '../sharedWorkspace/Screens';
 import {JoinForm,JoinHub,JoinList,JoinDetail,JoinInboxTile} from '../publicDirectory/JoinScreens';
 const {safeConsoleUrl}=require('./admin-console-url.cjs');
 const adminConsoleUrl=safeConsoleUrl(process.env.EXPO_PUBLIC_ADMIN_CONSOLE_URL);
@@ -31,7 +32,7 @@ const date=v=>new Intl.DateTimeFormat('fr-FR',{dateStyle:'long',timeZone:'UTC'})
 const codeCaption=code=>code.slice(0,3)+' '+code.slice(3);
 const rightLabels={'farm.create':'Créer une ferme','farm.access':'Gérer l’accès à la ferme','farm.settings':'Modifier les paramètres de la ferme','farm.inventory.view':'Consulter le stock de la ferme','farm.inventory.manage':'Gérer les articles, prix et mouvements de la ferme','band.create':'Créer une bande','band.manage':'Paramétrer ou archiver une bande','band.delete':'Mettre une bande à la corbeille ou la restaurer','company.evolution':'Consulter l’évolution','company.invite':'Gérer les codes d’invitation','company.members':'Gérer les membres et les rôles','company.partners.view':'Consulter les comptes partenaires de toute l’entreprise','company.partners.manage':'Gérer les comptes partenaires de toute l’entreprise','band.reports':'Consulter les rapports','band.reports.write':'Saisir les rapports','band.sales':'Consulter les ventes','band.sales.write':'Saisir les ventes','band.expenses':'Consulter les dépenses','band.expenses.write':'Saisir les dépenses et les prix','band.result':'Consulter le résultat','band.result.finance':'Modifier le capital et les retraits','band.result.export':'Exporter le résultat en PDF'};
 const partners=require('../partners/model.cjs');
-export default function AccessScreens({state,route,go,back,reset,commit}) {
+export default function AccessScreens({state,route,go,back,reset,commit,directoryAlerts={sent:[]}}) {
  const {name,orgId,farmId,bandId,requestId,memberId,roleId}=route;
  const o=m.orgOf(state,orgId), member=m.memberOf(o,state.session);
  const f=o?.farms.find(x=>x.id===farmId), farmOK=m.canFarm(o,state.session,f);
@@ -68,7 +69,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
    if(res.canceled)return;
    const asset=res.assets[0],file=new File(Paths.document,'farem-profil-'+uid()+(asset.mimeType==='image/png'?'.png':'.jpg'));
    new File(asset.uri).copy(file);
-   await run(s=>m.updateCompanyPhoto(s,orgId,file.uri),()=>{if(o?.directoryOnlineUid)orgTarget('company-public-directory');});
+   await run(s=>m.updateCompanyPhoto(s,orgId,file.uri),()=>{if(o?.directoryOnlineUid&&typeof o.directoryPhotoVisibility!=='boolean')orgTarget('company-public-directory');});
   }catch{setError('Impossible d’ajouter cette photo.');}
  };
  const avatar=uri=><Image accessibilityLabel="Photo de profil de l’entreprise" source={{uri}} style={{width:78,height:78,borderRadius:16}}/>;
@@ -85,9 +86,9 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
     <Intro title={name==='home'?'Entreprises':'Annuaire public'} caption={name==='home'?'Ouvrez votre espace ou découvrez les entreprises inscrites.':undefined} home/>
     {name==='home'&&<>{!state.session&&<Action compact mode="quiet" label="Ouvrir mon espace local" onPress={()=>go({name:'login'})}/>}<View style={ui.pair}><View style={{flex:1.42}}><Action label="＋ Créer une entreprise" onPress={()=>openWithSession({name:'create-company'})}/></View><View style={{flex:1}}><Action label="♧ Rejoindre" mode="outline" onPress={()=>openWithSession({name:'join'})}/></View></View>
      <Text style={ui.muted}>Utilisez un code d’invitation pour rejoindre.</Text>
-     {!!state.session&&<><Section>Mes entreprises</Section>{my.length?my.map(x=><Tile key={x.id} title={x.name} icon={x.photo?undefined:'♙'} onPress={()=>go({name:'company',orgId:x.id})}>{x.photo&&avatar(x.photo)}<Text style={[ui.badge,ui.member]}>● Membre</Text></Tile>):<Text style={ui.muted}>Vous ne faites encore partie d’aucune entreprise.</Text>}</>}
+     {(!!state.session||directoryAlerts.sent.some(r=>r.status==='accepted'&&r.grant))&&<><Section>Mes entreprises</Section>{my.length?my.map(x=><Tile key={x.id} title={x.name} icon={x.photo?undefined:'♙'} onPress={()=>go({name:'company',orgId:x.id})}>{x.photo&&avatar(x.photo)}<Text style={[ui.badge,ui.member]}>● Membre</Text></Tile>):<Text style={ui.muted}>{directoryAlerts.sent.some(r=>r.status==='accepted'&&r.grant)?'':'Vous ne faites encore partie d’aucune entreprise.'}</Text>}<RemoteMemberships rows={directoryAlerts.sent} localIds={my.map(o=>o.id)} go={go}/></>}
      <Section>Annuaire public</Section></>}
-     <DirectoryList state={state} go={go} home={name==='home'} avatar={avatar}/>
+     <DirectoryList state={state} go={go} home={name==='home'} avatar={avatar} memberIds={directoryAlerts.sent.filter(r=>r.status==='accepted'&&r.grant).map(r=>r.orgId)}/>
    </>;
  }
  if(name==='settings'&&adminOpen&&nativeAdminReady)return <NativeAdmin onClose={()=>setAdminOpen(false)}/>;
@@ -156,7 +157,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
     <Action mode="bare" label="Continuer sans compte" onPress={back}/>
    </>;
  }
- if(name==='public-remote')return <RemotePublicCard id={orgId} state={state} go={go}/>;
+ if(name==='public-remote')return <RemotePublicCard id={orgId} state={state} go={go} remoteMember={directoryAlerts.sent.some(r=>r.orgId===orgId&&r.status==='accepted'&&r.grant)}/>;
  if(name==='directory-join-hub')return <JoinHub state={state} go={go}/>;
  if(name==='directory-join-request')return <JoinForm state={state} orgId={orgId} go={go}/>;
  if(name==='directory-join-mine'||name==='directory-join-received')return <JoinList state={state} orgId={orgId} received={name==='directory-join-received'} go={go}/>;
@@ -217,8 +218,8 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
     <Section>Profil</Section>
     <Tile title={o.name} detail={owner?'Votre entreprise':'Nom de l’entreprise'}>{o.photo&&avatar(o.photo)}</Tile>
     {owner&&<><Action compact mode="outline" label="Modifier l’entreprise" onPress={()=>orgTarget('company-edit')}/>
-     <Tile title="Fiche publique · Annuaire" detail="Publier, actualiser ou retirer la fiche en ligne" onPress={()=>orgTarget('company-public-directory')}/>
-     <View style={ui.row}><Action compact mode="outline" label={o.photo?'Changer la photo de profil':'Ajouter une photo de profil'} onPress={companyPhoto}/>{o.photo&&<Action compact mode="quiet" label="Retirer la photo" onPress={()=>run(s=>m.updateCompanyPhoto(s,orgId,null),()=>{if(o?.directoryOnlineUid)orgTarget('company-public-directory');})}/>}</View></>}
+     <Tile title="Fiche publique · Annuaire" detail={o.directoryOnlineUid&&o.photo&&typeof o.directoryPhotoVisibility!=='boolean'?'Vérifier une fois la visibilité de la photo publique':'Publier, actualiser ou retirer la fiche en ligne'} onPress={()=>orgTarget('company-public-directory')}/>
+     <View style={ui.row}><Action compact mode="outline" label={o.photo?'Changer la photo de profil':'Ajouter une photo de profil'} onPress={companyPhoto}/>{o.photo&&<Action compact mode="quiet" label="Retirer la photo" onPress={()=>run(s=>m.updateCompanyPhoto(s,orgId,null),()=>{if(o?.directoryOnlineUid&&typeof o.directoryPhotoVisibility!=='boolean')orgTarget('company-public-directory');})}/>}</View></>}
     {partners.canRead(o,state.session)&&<><Section>Finances</Section><Tile title="Comptes des partenaires" detail="Comptes communs à toutes les fermes" onPress={()=>go({name:'partners-home',orgId})}/></>}
     {allowed('company.invite')&&<><Section>Équipe et accès</Section><Tile title="Invitations" detail="Codes, membres et rôles selon vos droits" onPress={()=>orgTarget('company-invitations')}/></>}
     {stock.isOwner(o,state.session)&&<><Section>Modules et liaisons</Section>

@@ -1,0 +1,105 @@
+'use strict';
+const {idOK}=require('../publicDirectory/model.cjs');
+const reports=require('../reports/model.cjs'),sales=require('../sales/model.cjs');
+const MAX_BYTES=18000,LIMIT=30;
+const validDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
+const names={report:'reports',sale:'sales',expense:'expenses'};
+const validKind=k=>Object.hasOwn(names,k);
+const rightFor=kind=>({report:'band.reports',sale:'band.sales',expense:'band.expenses'}[kind]);
+const validKey=(kind,key)=>kind==='expense'?idOK(key):validDate(key);
+const validMutation=id=>typeof id==='string'&&/^[a-zA-Z0-9_-]{8,100}$/.test(id);
+const blank=(date)=>({id:'fictitious-for-validation',arrivalDate:date,live:0,received:0,deaths:0,consumed:0,sacks:0,archived:false});
+function normalize(kind,date,payload){
+ if(!validKind(kind)||!validKey(kind,date)||!payload||typeof payload!=='object')throw Error('Déclaration partagée invalide.');
+ if(kind==='expense'){
+  if(!validDate(payload.date)||payload.id!==undefined&&payload.id!==date||payload.deleted!==undefined&&typeof payload.deleted!=='boolean')throw Error('Dépense partagée invalide.');
+  const b={...blank(payload.date),feedCostMode:'manual'};
+  const entry=reports.addExpense(b,{id:date,date:payload.date,category:payload.category,label:payload.label,amount:payload.amount}).manualExpenses[0];
+  const {attachment,...safe}=entry;
+  return {...safe,...(payload.deleted===true?{deleted:true}:{})};
+ }
+ const b=blank(date);
+ if(kind==='report'){
+  const draft={deaths:payload.deaths,sacks:payload.sacks,consumed:payload.consumed,ration:payload.ration,observations:payload.observations,
+   heating:payload.heating,fuel:payload.fuel,products:Array.isArray(payload.products)?payload.products.map(p=>({id:p.id,name:p.name,quantity:p.quantity,price:p.price,priceBasis:p.priceBasis,catalogId:p.catalogId,unit:p.unit})):[]};
+  const saved=reports.saveReport(b,date,draft,'validation-only').reports[date];
+  return {deaths:saved.deaths,consumed:saved.consumed,sacks:saved.sacks,ration:saved.ration,observations:saved.observations,heating:saved.heating,fuel:saved.fuel,products:saved.products};
+ }
+ if(!Array.isArray(payload.lines)||payload.lines.length>100)throw Error('Lignes de vente invalides.');
+ const saved=sales.saveSale(b,date,payload.lines,'validation-only').salesRecords[date];
+ return {lines:saved.lines};
+}
+function encodePayload(kind,date,payload){
+ const value=normalize(kind,date,payload),text=JSON.stringify(value);
+ if(text.length>MAX_BYTES)throw Error('Déclaration trop longue.');
+ return text;
+}
+const stringValue=stringValue=>({stringValue});
+const intValue=integerValue=>({integerValue:String(integerValue)});
+function parse(doc,kind,date){
+ if(!doc)return null;
+ const f=doc.fields,revision=Number(f?.revision?.integerValue),mutationId=f?.mutationId?.stringValue,raw=f?.payload?.stringValue,writerUid=f?.writerUid?.stringValue;
+ if(!Number.isSafeInteger(revision)||revision<1||!validMutation(mutationId)||typeof raw!=='string'||raw.length>MAX_BYTES||typeof writerUid!=='string')throw Error('Déclaration en ligne illisible.');
+ return {kind,date,revision,mutationId,writerUid,payload:normalize(kind,date,JSON.parse(raw)),updatedAt:f.updatedAt?.timestampValue};
+}
+function createSharedRecords({projectId,auth,fetchImpl=globalThis.fetch,emulatorOrigin}){
+ if(!/^[a-z][a-z0-9-]{4,29}$/.test(projectId??'')||typeof fetchImpl!=='function')throw Error('Espace partagé non configuré.');
+ if(emulatorOrigin&&!/^http:\/\/(?:127\.0\.0\.1|localhost|10\.0\.2\.2):[0-9]{2,5}$/.test(emulatorOrigin))throw Error('Émulateur invalide.');
+ const root='projects/'+projectId+'/databases/(default)/documents',url=(emulatorOrigin??'https://firestore.googleapis.com')+'/v1/'+root;
+ function path(scope,kind,date){
+  if(![scope.orgId,scope.farmId,scope.bandId].every(idOK)||!validKind(kind)||date!==undefined&&!validKey(kind,date))throw Error('Portée de la déclaration invalide.');
+  return '/frammanagerSharedWorkspacesV1/'+scope.orgId+'/farms/'+scope.farmId+'/bands/'+scope.bandId+(date===undefined?'':'/'+names[kind]+'/'+date);
+ }
+ async function identity(expectedUid){
+  await auth.maintainSession?.();
+  const user=auth.getCurrentUser(),epoch=auth.getSessionVersion?.();
+  if(!user?.emailVerified||expectedUid&&expectedUid!==user.uid)throw Error('Compte d’intégration non disponible.');
+  const alive=()=>{if(auth.getCurrentUser()?.uid!==user.uid||auth.getSessionVersion?.()!==epoch)throw Error('Le compte a changé.');};
+  const token=await auth.getIdToken();alive();if(!token)throw Error('Connexion à renouveler automatiquement.');
+  return {uid:user.uid,token,alive};
+ }
+ async function request(s,p,method='GET',body,missing=false){
+  s.alive();const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),emulatorOrigin?60000:15000);
+  let result,data;
+  try{result=await fetchImpl(url+p,{method,signal:controller.signal,headers:{Authorization:'Bearer '+s.token,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});data=await result.json();}
+  catch{throw Error('Transmission non confirmée. Conservez la saisie.');}finally{clearTimeout(timer);}
+  s.alive();
+  if(missing&&result.status===404)return null;
+  if(!result.ok)throw Object.assign(Error(result.status===403?'Droits insuffisants pour cette déclaration.':'Transmission non confirmée.'),{status:result.status});
+  return data;
+ }
+ async function get(scope,kind,date,expectedUid){const s=await identity(expectedUid);return parse(await request(s,path(scope,kind,date),'GET',undefined,true),kind,date);}
+ async function list(scope,kind,after=null,expectedUid){
+  const s=await identity(expectedUid),parent=path(scope,kind);
+  const structuredQuery={from:[{collectionId:names[kind]}],orderBy:[{field:{fieldPath:'__name__'},direction:'ASCENDING'}],limit:LIMIT};
+  if(after)structuredQuery.startAt={values:[{referenceValue:root+path(scope,kind,after)}],before:false};
+  const rows=await request(s,parent+':runQuery','POST',{structuredQuery});
+  if(!Array.isArray(rows))throw Error('Liste des déclarations indisponible.');
+  const docs=rows.flatMap(r=>r.document?[r.document]:[]);
+  const items=[],invalid=[];
+  for(const doc of docs){const date=doc.name?.split('/').at(-1);try{items.push(parse(doc,kind,date));}catch{invalid.push({date,error:'Déclaration distante non conforme : isolée sans écraser les données locales.'});}}
+  return {items,invalid,next:docs.length===LIMIT?docs.at(-1).name.split('/').at(-1):null};
+ }
+ async function save(scope,kind,date,payload,mutationId,baseRevision,expectedUid){
+  if(!validMutation(mutationId)||!(baseRevision===null||Number.isSafeInteger(baseRevision)&&baseRevision>=1))throw Error('Révision invalide.');
+  const encoded=encodePayload(kind,date,payload),p=path(scope,kind,date),s=await identity(expectedUid);
+  const same=row=>row?.mutationId===mutationId&&row.writerUid===s.uid&&encodePayload(kind,date,row.payload)===encoded;
+  const beforeDoc=await request(s,p,'GET',undefined,true),before=parse(beforeDoc,kind,date);
+  if(same(before))return before;
+  if((before?.revision??null)!==baseRevision)throw Object.assign(Error('Une autre saisie existe déjà. Comparez avant de remplacer.'),{code:'conflict',record:before});
+  const fields={mutationId:stringValue(mutationId),writerUid:stringValue(s.uid),payload:stringValue(encoded),revision:intValue((baseRevision??0)+1)};
+  const transforms=[{fieldPath:'updatedAt',setToServerValue:'REQUEST_TIME'}];
+  const writes=[{update:{name:root+p,fields},currentDocument:beforeDoc?{updateTime:beforeDoc.updateTime}:{exists:false},updateTransforms:transforms},{update:{name:root+p+'/versions/'+mutationId,fields},currentDocument:{exists:false},updateTransforms:transforms}];
+  try{await request(s,':commit','POST',{writes});}catch(e){
+   const actual=parse(await request(s,p,'GET',undefined,true).catch(()=>null),kind,date);
+   if(same(actual))return actual;
+   if(actual&&(actual.revision!==baseRevision))throw Object.assign(Error('Une autre saisie a été enregistrée. Conservez votre brouillon.'),{code:'conflict',record:actual});
+   throw e;
+  }
+  const confirmed=parse(await request(s,p,'GET',undefined,true),kind,date);
+  if(!same(confirmed))throw Error('Transmission non confirmée. Conservez la saisie.');
+  return confirmed;
+ }
+ return {get,list,save};
+}
+module.exports={createSharedRecords,normalize,encodePayload,parse,validDate,validKey,rightFor,MAX_BYTES};

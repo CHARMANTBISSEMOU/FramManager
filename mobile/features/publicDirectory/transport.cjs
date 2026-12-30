@@ -67,8 +67,23 @@ function createPublicDirectory({projectId,auth,fetchImpl=globalThis.fetch,emulat
   if(await get(id))throw Error('Le retrait n’a pas été confirmé.');
   s.alive();return true;
  }
+ async function updatePhoto(id,photoB64,expectedUid){
+  if(photoB64!==undefined&&!validPhotoB64(photoB64))throw Error('Photo publique invalide.');
+  const s=await identity();if(expectedUid!==s.uid)throw Error('Le compte Firebase a changé.');
+  const owner=await claim(id,s);
+  if(!owner||owner.fields?.ownerUid?.stringValue!==s.uid)throw Error('Cette fiche appartient à un autre compte.');
+  const before=await call(path(COLLECTION,id),{missing:true});s.alive();
+  const card=fromDoc(before);
+  if(!card)throw Error('La fiche n’est plus publiée.');
+  if(card.photoB64===photoB64)return card;
+  const write={update:{name:before.name,fields:photoB64?{photoB64:str(photoB64)}:{}},updateMask:{fieldPaths:['photoB64']},currentDocument:{updateTime:before.updateTime}};
+  await call(':commit',{method:'POST',body:{writes:[write]},token:s.token});s.alive();
+  const stored=await get(id);s.alive();
+  if(!stored||stored.photoB64!==photoB64)throw Error('La mise à jour de la photo n’a pas été confirmée.');
+  return stored;
+ }
  // Owner-only status; a denied claim is never interpreted as unpublished.
  async function ownerStatus(id,expectedUid){const s=await identity();if(s.uid!==expectedUid)throw Error('Le compte Firebase a changé.');const value=await claim(id,s);const card=value?await get(id):null;s.alive();return {owned:!!value,card};}
- return {list,get,publish,remove,ownerStatus};
+ return {list,get,publish,remove,ownerStatus,updatePhoto};
 }
 module.exports={createPublicDirectory,COLLECTION,CLAIMS,LIMIT};

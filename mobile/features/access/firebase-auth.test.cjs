@@ -357,3 +357,11 @@ test('maintenance retente une erreur de stockage sécurisé sans recommencer l�
  await auth.signIn('qa@example.invalid','password');assert.equal(auth.sessionRecoveryState(),'storage-error');
  rejectWrite=false;await auth.maintainSession();assert.equal(auth.sessionRecoveryState(),'saved');assert.equal(JSON.parse(store.snapshot()).uid,'u');
 });
+test('an immediate online request after OTA waits for the saved session before demanding a login',async()=>{
+ const store=memorySecureStore(JSON.stringify({version:1,projectId:'demo-frammanager',uid:'u',refreshToken:'first'}));
+ const auth=createFirebaseAuth({...cfg(sessionBackend().handler),sessionStore:store});
+ assert.equal(auth.getCurrentUser(),null);
+ const [token,user]=await Promise.all([auth.getIdToken(),auth.maintainSession()]);
+ assert.equal(typeof token,'string');assert.equal(user.uid,'u');
+ assert.equal(auth.sessionRecoveryState(),'saved');
+});

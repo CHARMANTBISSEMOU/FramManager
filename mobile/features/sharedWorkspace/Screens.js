@@ -1,0 +1,137 @@
+import React,{useEffect,useState,useRef} from 'react';
+import {AppState,Alert,View} from 'react-native';
+import Storage from 'expo-sqlite/kv-store';
+import {Text} from '../layout/AppText';
+import {Intro,Field,Action,Tile,Section,ui} from '../access/chrome';
+import {cloudServices} from '../cloudBackup/services';
+const {hasRight}=require('./grant.cjs');
+const {validDate,rightFor}=require('./records.cjs');
+const id=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
+const today=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
+const kindTitle={report:'Rapports',sale:'Ventes',expense:'Dépenses manuelles'};
+const right=rightFor;
+const blank=kind=>kind==='expense'?{date:today(),category:'misc',label:'',amount:''}:kind==='report'?{deaths:'',consumed:'',sacks:'',ration:'',heating:'',observations:'',products:[]}:{lines:[{id:id(),label:'',quantity:'',unitPrice:'',discount:'0'}]};
+const text=v=>v==null?'':String(v);
+export function RemoteMemberships({rows,go,localIds=[]}){
+ return rows.filter(r=>r.status==='accepted'&&r.grant&&!localIds.includes(r.orgId)).map(r=><Tile key={r.id} title={r.companyName} detail={'Membre · '+r.grant.role} onPress={()=>go({name:'shared-company',orgId:r.orgId})}/>);
+}
+function useMembership(orgId){
+ const services=cloudServices,[member,M]=useState(null),[err,E]=useState(''),[seq,S]=useState(0),uid=services?.auth.getCurrentUser()?.uid;
+ useEffect(()=>services?.auth.subscribe(()=>S(n=>n+1)),[]);
+ useEffect(()=>{
+  let active=true,busy=false;M(null);E('');
+  const load=async()=>{
+   if(!active||busy||!uid)return;
+   busy=true;try{const row=await services.joinRequests.mine(orgId);if(active&&services.auth.getCurrentUser()?.uid===uid){M(row);E('');}}
+   catch(e){if(active){M(null);E(e.message);}}finally{busy=false;}
+  };
+  void load();const timer=setInterval(()=>{if(AppState.currentState==='active')void load();},6000);const sub=AppState.addEventListener('change',v=>{if(v==='active')void load();});
+  return()=>{active=false;clearInterval(timer);sub.remove();};
+ },[orgId,uid,services]);
+ return {member:member?.requesterUid===uid?member:null,error:err,uid};
+}
+export default function SharedScreens({route,go,back}){
+ const {member,error,uid}=useMembership(route.orgId);
+ const grant=member?.status==='accepted'?member.grant:null;
+ const farm=grant?.farms?.[route.farmId],band=farm?.bands?.[route.bandId];
+ const [date,D]=useState(today);
+ if(!grant)return <Intro title={!uid?'Connexion enregistrée indisponible':member?'Accès indisponible':'Vérification de l’accès…'} caption={error||'Cet espace partagé exige uniquement une session associée et des droits actifs.'}/>;
+ if(route.name==='shared-company')return <><Intro kicker="Entreprise partagée" title={member.companyName} caption={'Rôle : '+grant.role}/><Section>Fermes accessibles</Section>
+  {Object.entries(grant.farms).map(([fid,f])=><Tile key={fid} title={f.name} onPress={()=>go({name:'shared-farm',orgId:route.orgId,farmId:fid})}/>)}
+  {!Object.keys(grant.farms).length?<Text style={ui.muted}>Vous êtes membre. Aucune ferme n’a encore été attribuée.</Text>:null}</>;
+ if(!farm)return <Intro title="Ferme non autorisée"/>;
+ if(route.name==='shared-farm')return <><Intro title={farm.name} kicker={member.companyName}/><Section>Bandes accessibles</Section>
+  {Object.entries(farm.bands).map(([bid,b])=><Tile key={bid} title={b.name} onPress={()=>go({...route,name:'shared-band',bandId:bid})}/>)}
+  {!Object.keys(farm.bands).length?<Text style={ui.muted}>Aucune bande attribuée.</Text>:null}</>;
+ if(!band)return <Intro title="Bande non autorisée"/>;
+ if(route.name==='shared-band')return <><Intro title={band.name} kicker={farm.name}/>{Object.entries(kindTitle).filter(([k])=>hasRight(grant,route.farmId,route.bandId,right(k))).map(([k,t])=><Tile key={k} title={t} onPress={()=>go({...route,name:k==='expense'?'shared-expenses':'shared-period',kind:k})}/>)}</>;
+ if(!hasRight(grant,route.farmId,route.bandId,right(route.kind)))return <Intro title="Droit de consultation absent"/>;
+ if(route.name==='shared-period')return <><Intro title={kindTitle[route.kind]} kicker={band.name}/><Field label="Date de consultation ou de saisie" value={date} onChangeText={D} placeholder="AAAA-MM-JJ"/>
+  <Action label="Ouvrir cette journée" disabled={!validDate(date)||date<band.arrivalDate} onPress={()=>go({...route,name:'shared-entry',date})}/></>;
+ const writable=hasRight(grant,route.farmId,route.bandId,right(route.kind)+'.write');
+ if(route.name==='shared-expenses')return <ExpenseList uid={uid} route={route} title={band.name} writable={writable} go={go}/>;
+ return <Entry key={[uid,route.orgId,route.farmId,route.bandId,route.kind,route.date].join('/')} uid={uid} route={route} writable={writable} title={band.name} band={band} back={back}/>;
+}
+
+const expenseCategories={misc:'Autre dépense',heating:'Chauffage',feedManual:'Achat d’aliment'};
+const draftPrefix=(uid,scope,kind='expense')=>'frammanager.shared.draft.'+[uid,scope.orgId,scope.farmId,scope.bandId,kind].join('.');
+function ExpenseList({uid,route,title,writable,go}){
+ const scope={orgId:route.orgId,farmId:route.farmId,bandId:route.bandId};
+ const [rows,R]=useState([]),[next,N]=useState(null),[err,E]=useState(''),[busy,B]=useState(false),[pending,P]=useState(null);
+ const busyRef=useRef(false),alive=useRef(true),cursor=useRef(null);
+ const pointer=draftPrefix(uid,scope)+'.last-new';
+ const open=key=>go({...route,name:'shared-entry',date:key});
+ async function load(more=false){
+  if(busyRef.current)return;busyRef.current=true;B(true);E('');
+  try{
+   const page=await cloudServices.sharedRecords.list(scope,'expense',more?cursor.current:null,uid);
+   const draftId=await Storage.getItem(pointer),draft=draftId?await Storage.getItem(draftPrefix(uid,scope)+'.'+draftId):null;
+   if(alive.current){R(old=>more?[...new Map([...old,...page.items].map(r=>[r.date,r])).values()]:page.items);cursor.current=page.next;N(page.next);P(draft?draftId:null);if(page.invalid?.length)E('Certaines déclarations non conformes sont isolées.');}
+  }catch(e){if(alive.current)E(e.message);}finally{busyRef.current=false;if(alive.current)B(false);}
+ }
+ useEffect(()=>{alive.current=true;void load();const timer=setInterval(()=>{if(!cursor.current&&AppState.currentState==='active')void load();},6000);return()=>{alive.current=false;clearInterval(timer);};},[]);
+ async function create(){try{const key=pending??id();await Storage.setItem(pointer,key);open(key);}catch(e){E('Impossible de préparer le brouillon.');}}
+ return <><Intro title="Dépenses manuelles" kicker={title} caption="Dépenses partagées autorisées. Les charges issues des rapports restent dans leurs rubriques."/>
+ {writable?<Action label={pending?'Reprendre la dépense en brouillon':'＋ Nouvelle dépense'} onPress={create}/>:null}
+ {rows.filter(r=>!r.payload.deleted).sort((a,b)=>b.payload.date.localeCompare(a.payload.date)).map(r=><Tile key={r.date} title={r.payload.label} detail={r.payload.date+' · '+r.payload.amount+' FCFA'} onPress={()=>open(r.date)}/>)}
+ {err?<Text accessibilityRole="alert" style={ui.error}>{err}</Text>:null}
+ {next?<Action mode="outline" label="Afficher la suite" disabled={busy} onPress={()=>load(true)}/>:null}
+ <Action mode="quiet" label="Actualiser" disabled={busy} onPress={()=>load()}/></>;
+}
+function Entry({uid,route,writable,title,band,back}){
+ const {kind,date}=route,scope={orgId:route.orgId,farmId:route.farmId,bandId:route.bandId};
+ const [draft,D]=useState(null),[record,R]=useState(null),[busy,B]=useState(false),[msg,M]=useState(''),[err,E]=useState('');
+ const key='frammanager.shared.draft.'+[uid,scope.orgId,scope.farmId,scope.bandId,kind,date].join('.');
+ const working=useRef(null),tail=useRef(Promise.resolve()),alive=useRef(true),lock=useRef(false),dirty=useRef(false);
+ function persist(next){working.current=next;D(next);const task=tail.current.catch(()=>{}).then(()=>Storage.setItem(key,JSON.stringify(next)));tail.current=task;task.catch(()=>{if(alive.current)E('Le brouillon local n’a pas été confirmé. Réessayez avant de quitter.');});return task;}
+ async function load(){
+  try{
+   const stored=await Storage.getItem(key),pending=stored?JSON.parse(stored):null;
+   const row=await cloudServices.sharedRecords.get(scope,kind,date,uid);
+   if(!alive.current)return;
+   R(row);
+   if(pending&&writable){dirty.current=true;working.current=pending;D(pending);M('Brouillon conservé sur cet appareil.');}
+   else{const next={payload:row?.payload??blank(kind),baseRevision:row?.revision??null,mutationId:id()};working.current=next;D(next);}
+  }catch(e){if(alive.current)E(e.message);}
+ }
+ useEffect(()=>{alive.current=true;void load();const timer=setInterval(()=>{if(!lock.current&&!dirty.current&&AppState.currentState==='active')void load();},6000);return()=>{alive.current=false;clearInterval(timer);};},[]);
+ function change(payload){if(writable&&!lock.current&&working.current){dirty.current=true;void persist({...working.current,payload}).catch(()=>{});}}
+ async function save(deleted=false){
+  if(lock.current||!writable||!working.current)return;lock.current=true;B(true);E('');M('');
+  const pending=deleted?{...working.current,payload:{...working.current.payload,deleted:true}}:working.current;
+  try{
+   await persist(pending);
+   const row=await cloudServices.sharedRecords.save(scope,kind,date,pending.payload,pending.mutationId,pending.baseRevision,uid);
+   await tail.current;
+   await Storage.removeItem(key);
+   if(kind==='expense'&&deleted){if(alive.current)back();return;}
+   if(alive.current){dirty.current=false;R(row);const next={payload:row.payload,baseRevision:row.revision,mutationId:id()};working.current=next;D(next);M('Enregistré en ligne et relu depuis Firebase.');}
+  }catch(e){if(alive.current){E(e.message);if(e.code==='conflict'&&e.record)R(e.record);}}
+  finally{lock.current=false;if(alive.current)B(false);}
+ }
+ if(!draft)return <Intro title={kindTitle[kind]} caption={err||'Chargement de la journée…'}/>;
+ const payload=draft.payload;
+ const set=(k,v)=>change({...payload,[k]:v});
+ const field=(label,k,keyboardType)=>writable?<Field key={k} label={label} value={text(payload[k])} onChangeText={v=>set(k,v)} keyboardType={keyboardType}/>:<Tile key={k} title={label} detail={text(payload[k])||'Non renseigné'}/>;
+ return <><Intro title={kindTitle[kind]} kicker={title} caption={(kind==='expense'?(payload.date??''):date)+(writable?' · Saisie partagée':' · Consultation')}/>
+ {record?<Text style={ui.muted}>Version en ligne : {record.revision}</Text>:null}
+ {kind==='expense'?<>
+  {field('Date de la dépense','date')}{field('Libellé de la dépense','label')}{field('Montant (FCFA)','amount','number-pad')}
+  {writable&&!record?<><Section>Catégorie</Section>{Object.entries(expenseCategories).filter(([k])=>k!=='feedManual'||band?.feedCostMode==='manual').map(([k,t])=><Tile key={k} title={(payload.category===k?'✓ ':'')+t} onPress={()=>set('category',k)}/>)}</>:<Tile title='Catégorie' detail={expenseCategories[payload.category]??payload.category}/>}
+ </>:kind==='report'?<>
+  {field('Mortalités','deaths','number-pad')}{field('Poulets consommés','consumed','number-pad')}{field('Aliment consommé (sacs)','sacks','decimal-pad')}{field('Chauffage (FCFA)','heating','number-pad')}{field('Observations','observations')}
+  {(payload.products??[]).map((p,i)=>writable?<View key={p.id??i} style={ui.box}><Field label={'Produit vétérinaire '+(i+1)} value={p.name??''} onChangeText={v=>set('products',payload.products.map((x,n)=>n===i?{...x,name:v,catalogId:undefined,price:null,priceBasis:undefined}:x))}/><Field label='Quantité consommée' value={text(p.quantity)} keyboardType='decimal-pad' onChangeText={v=>set('products',payload.products.map((x,n)=>n===i?{...x,quantity:v}:x))}/><View style={ui.pair}>{['g','ml'].map(unit=><Action key={unit} compact mode={p.unit===unit?'primary':'outline'} label={unit} onPress={()=>set('products',payload.products.map((x,n)=>n===i?{...x,unit,catalogId:undefined,price:null,priceBasis:undefined}:x))}/>)}</View><Action mode='quiet' label='Retirer le produit' onPress={()=>set('products',payload.products.filter((_,n)=>n!==i))}/></View>:<Tile key={p.id??i} title={p.name} detail={text(p.quantity)+' '+(p.unit??'')}/>)}
+  {writable?<Action mode='outline' label='Ajouter un produit vétérinaire' onPress={()=>set('products',[...(payload.products??[]),{id:id(),name:'',quantity:'',unit:'g',price:null}])}/>:null}
+ </>:<>
+  {payload.lines.map((line,i)=><View key={line.id} style={ui.box}>
+    {writable?['label','quantity','unitPrice','discount'].map((k,j)=><Field key={k} label={['Client / libellé','Quantité','Prix unitaire','Remise'][j]} keyboardType={j?'number-pad':undefined} value={text(line[k])} onChangeText={v=>set('lines',payload.lines.map((l,n)=>n===i?{...l,[k]:v}:l))}/>):<Tile title={line.label} detail={line.quantity+' · '+line.net+' FCFA'}/>}
+   {writable&&payload.lines.length>1?<Action mode="quiet" label="Retirer cette ligne" onPress={()=>set('lines',payload.lines.filter((_,n)=>n!==i))}/>:null}
+  </View>)}
+  {writable?<Action mode="outline" label="Ajouter une ligne" onPress={()=>set('lines',[...payload.lines,{id:id(),label:'',quantity:'',unitPrice:'',discount:'0'}])}/>:null}
+ </>}
+ {err?<Text accessibilityRole="alert" style={ui.error}>{err}</Text>:null}{msg?<Text style={ui.note}>{msg}</Text>:null}
+ {writable?<Action label={busy?'Enregistrement…':kind==='expense'?'Enregistrer la dépense':'Enregistrer la journée'} disabled={busy||kind==='expense'&&(!validDate(payload.date)||payload.date<band.arrivalDate||payload.deleted===true)} onPress={()=>save()}/>:null}
+ {writable&&kind==='expense'&&record&&!record.payload.deleted?<Action mode='danger' label='Supprimer la dépense' disabled={busy} onPress={()=>Alert.alert('Supprimer cette dépense ?', 'La version précédente reste dans l’historique distant.',[{text:'Annuler',style:'cancel'},{text:'Confirmer',onPress:()=>save(true)}])}/>:null}
+ {writable&&record&&record.revision!==draft.baseRevision?<Action mode="outline" label="Consulter la version distante" onPress={()=>Alert.alert('Version distante','La version '+record.revision+' est déjà en ligne. Votre brouillon est conservé.',[{text:'Fermer'}])}/>:null}
+ </>;
+}

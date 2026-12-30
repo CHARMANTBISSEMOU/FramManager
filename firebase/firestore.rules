@@ -121,16 +121,27 @@ service cloud.firestore {
     function directoryJoinParty(d) {
       return directoryVerified() && (d.requesterUid == request.auth.uid || directoryIsOwner(d.orgId));
     }
+    function directoryGrantValid(g) {
+      return g is map && g.keys().hasOnly(['role','rights','farms'])
+        && g.role is string && g.role.size() >= 2 && g.role.size() <= 70
+        && g.rights is list && g.rights.size() <= 6
+        && g.rights.hasOnly(['band.reports','band.reports.write','band.sales','band.sales.write','band.expenses','band.expenses.write'])
+        && (!g.rights.hasAny(['band.reports.write']) || g.rights.hasAny(['band.reports']))
+        && (!g.rights.hasAny(['band.sales.write']) || g.rights.hasAny(['band.sales']))
+        && (!g.rights.hasAny(['band.expenses.write']) || g.rights.hasAny(['band.expenses']))
+        && g.farms is map && g.farms.size() <= 30;
+    }
     function directoryJoinValid(d) {
       return d.keys().hasAll(['orgId','requesterUid','companyName','name','message','status','answer','createdAt','updatedAt'])
-        && d.keys().hasOnly(['orgId','requesterUid','companyName','name','message','status','answer','createdAt','updatedAt'])
+        && d.keys().hasOnly(['orgId','requesterUid','companyName','name','message','status','answer','createdAt','updatedAt','grant'])
         && d.orgId is string && directoryId(d.orgId)
         && d.requesterUid is string && d.requesterUid.matches('^[a-zA-Z0-9_-]{1,128}$')
         && d.companyName is string && d.companyName.size() >= 2 && d.companyName.size() <= 70
         && d.name is string && d.name.size() >= 2 && d.name.size() <= 70
         && d.message is string && d.message.size() >= 2 && d.message.size() <= 500
         && d.answer is string && d.answer.size() <= 500
-        && d.status in ['pending','accepted','refused']
+        && d.status in ['pending','accepted','refused','revoked']
+        && (d.status == 'accepted' ? directoryGrantValid(d.grant) : !('grant' in d))
         && d.createdAt is timestamp && d.updatedAt is timestamp;
     }
     match /frammanagerPublicJoinRequestsV1/{id} {
@@ -145,12 +156,56 @@ service cloud.firestore {
         && request.resource.data.companyName == get(directoryPublicPath(request.resource.data.orgId)).data.name
         && !directoryIsOwner(request.resource.data.orgId);
       allow update: if directoryIsOwner(resource.data.orgId)
-        && resource.data.status == 'pending'
+        && ((resource.data.status == 'pending' && request.resource.data.status in ['accepted','refused'])
+          || (resource.data.status == 'accepted' && request.resource.data.status in ['accepted','revoked']))
         && directoryJoinValid(request.resource.data)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','answer','updatedAt'])
-        && request.resource.data.status in ['accepted','refused']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','answer','updatedAt','grant'])
         && request.resource.data.updatedAt == request.time;
       allow delete: if false;
+    }
+    // Scoped operational records, never a projection of a private account backup.
+    function sharedGrant(org) {
+      return get(directoryJoinPath(org + '~' + request.auth.uid)).data;
+    }
+    function sharedRight(org,farm,band,right) {
+      return directoryVerified() && (directoryIsOwner(org)
+        || (exists(directoryJoinPath(org + '~' + request.auth.uid))
+          && sharedGrant(org).status == 'accepted'
+          && 'grant' in sharedGrant(org)
+          && sharedGrant(org).grant.rights.hasAny([right])
+          && farm in sharedGrant(org).grant.farms
+          && band in sharedGrant(org).grant.farms[farm].bands));
+    }
+    function sharedRecordValid(d) {
+      return d.keys().hasOnly(['mutationId','writerUid','payload','revision','updatedAt'])
+        && d.mutationId is string && d.mutationId.matches('^[a-zA-Z0-9_-]{8,100}$')
+        && d.writerUid == request.auth.uid
+        && d.payload is string && d.payload.size() > 1 && d.payload.size() <= 18000
+        && d.revision is int && d.revision >= 1
+        && d.updatedAt == request.time;
+    }
+    match /frammanagerSharedWorkspacesV1/{org}/farms/{farm}/bands/{band}/{kind}/{date} {
+      function recordPath() { return /databases/$(database)/documents/frammanagerSharedWorkspacesV1/$(org)/farms/$(farm)/bands/$(band)/$(kind)/$(date); }
+      function versionPath(id) { return /databases/$(database)/documents/frammanagerSharedWorkspacesV1/$(org)/farms/$(farm)/bands/$(band)/$(kind)/$(date)/versions/$(id); }
+      function versionCreated(d) { return !exists(versionPath(d.mutationId)) && getAfter(versionPath(d.mutationId)).data == d; }
+      function right(write) {
+        return (kind == 'reports' && sharedRight(org,farm,band,write?'band.reports.write':'band.reports'))
+          || (kind == 'sales' && sharedRight(org,farm,band,write?'band.sales.write':'band.sales'))
+          || (kind == 'expenses' && sharedRight(org,farm,band,write?'band.expenses.write':'band.expenses'));
+      }
+      allow get: if right(false);
+      allow list: if right(false) && request.query.limit <= 30;
+      allow create: if right(true) && (kind == 'expenses' ? directoryId(date) : date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+        && sharedRecordValid(request.resource.data) && request.resource.data.revision == 1 && versionCreated(request.resource.data);
+      allow update: if right(true) && sharedRecordValid(request.resource.data)
+        && request.resource.data.revision == resource.data.revision + 1 && versionCreated(request.resource.data);
+      allow delete: if false;
+      match /versions/{op} {
+        allow get: if right(false);
+        allow create: if right(true) && op == request.resource.data.mutationId
+          && sharedRecordValid(request.resource.data) && getAfter(recordPath()).data == request.resource.data;
+        allow list, update, delete: if false;
+      }
     }
     match /{document=**} { allow read, write: if false; }
   }

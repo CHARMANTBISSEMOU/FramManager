@@ -220,6 +220,7 @@ function createFirebaseAuth({projectId,apiKey,fetchImpl=globalThis.fetch,emulato
   return RESET;
  }
  async function getIdToken({force=false}={}){
+  if(!session&&!restoreDone)await restoreSession();
   if(!session)return null;
   if(!force&&session.expiresAt>now()+60000)return session.idToken;
   if(refresh?.epoch===epoch)return refresh.promise;

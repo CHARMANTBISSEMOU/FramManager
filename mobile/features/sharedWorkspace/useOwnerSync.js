@@ -1,0 +1,35 @@
+import {useEffect,useRef,useState} from 'react';
+import {AppState} from 'react-native';
+import {cloudServices} from '../cloudBackup/services';
+const {scopesFor,syncOwnerScope}=require('./owner-sync.cjs');
+export default function useOwnerSync(state,commit,directory,ready){
+ const latest=useRef({state,commit,directory}),running=useRef(false),[status,S]=useState({conflicts:[],error:null,checkedAt:null});
+ latest.current={state,commit,directory};
+ const uid=cloudServices?.auth.getCurrentUser()?.uid;
+ const scopeKey=JSON.stringify(scopesFor(state,directory.received??[],uid));
+ useEffect(()=>{
+  if(!cloudServices)return;
+  let active=true;
+  S({conflicts:[],error:null,checkedAt:null});
+  const run=async()=>{
+   if(!active||!ready||!uid||!cloudServices||running.current||AppState.currentState!=='active')return;
+   running.current=true;
+   const alive=()=>active&&cloudServices.auth.getCurrentUser()?.uid===uid;
+   let conflicts=[],error=null;
+   try{
+    const scopes=scopesFor(latest.current.state,latest.current.directory.received??[],uid);
+    for(const {scope,kinds} of scopes)for(const kind of kinds){
+     if(!alive())return;
+     try{
+      const result=await syncOwnerScope({api:cloudServices.sharedRecords,scope,kind,uid,getState:()=>latest.current.state,commit:async f=>{const next=await latest.current.commit(f);latest.current.state=next;return next;},alive});
+      conflicts.push(...result.conflicts);
+     }catch(e){error=e.message;}
+    }
+   }finally{running.current=false;if(alive())S({conflicts,error,checkedAt:Date.now()});}
+  };
+  const timer=setTimeout(run,1000),period=setInterval(run,12000);
+  const focus=AppState.addEventListener('change',v=>{if(v==='active')void run();});
+  return()=>{active=false;clearTimeout(timer);clearInterval(period);focus.remove();};
+ },[ready,uid,scopeKey]);
+ return status;
+}

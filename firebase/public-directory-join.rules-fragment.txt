@@ -5,16 +5,27 @@
     function directoryJoinParty(d) {
       return directoryVerified() && (d.requesterUid == request.auth.uid || directoryIsOwner(d.orgId));
     }
+    function directoryGrantValid(g) {
+      return g is map && g.keys().hasOnly(['role','rights','farms'])
+        && g.role is string && g.role.size() >= 2 && g.role.size() <= 70
+        && g.rights is list && g.rights.size() <= 6
+        && g.rights.hasOnly(['band.reports','band.reports.write','band.sales','band.sales.write','band.expenses','band.expenses.write'])
+        && (!g.rights.hasAny(['band.reports.write']) || g.rights.hasAny(['band.reports']))
+        && (!g.rights.hasAny(['band.sales.write']) || g.rights.hasAny(['band.sales']))
+        && (!g.rights.hasAny(['band.expenses.write']) || g.rights.hasAny(['band.expenses']))
+        && g.farms is map && g.farms.size() <= 30;
+    }
     function directoryJoinValid(d) {
       return d.keys().hasAll(['orgId','requesterUid','companyName','name','message','status','answer','createdAt','updatedAt'])
-        && d.keys().hasOnly(['orgId','requesterUid','companyName','name','message','status','answer','createdAt','updatedAt'])
+        && d.keys().hasOnly(['orgId','requesterUid','companyName','name','message','status','answer','createdAt','updatedAt','grant'])
         && d.orgId is string && directoryId(d.orgId)
         && d.requesterUid is string && d.requesterUid.matches('^[a-zA-Z0-9_-]{1,128}$')
         && d.companyName is string && d.companyName.size() >= 2 && d.companyName.size() <= 70
         && d.name is string && d.name.size() >= 2 && d.name.size() <= 70
         && d.message is string && d.message.size() >= 2 && d.message.size() <= 500
         && d.answer is string && d.answer.size() <= 500
-        && d.status in ['pending','accepted','refused']
+        && d.status in ['pending','accepted','refused','revoked']
+        && (d.status == 'accepted' ? directoryGrantValid(d.grant) : !('grant' in d))
         && d.createdAt is timestamp && d.updatedAt is timestamp;
     }
     match /frammanagerPublicJoinRequestsV1/{id} {
@@ -29,10 +40,10 @@
         && request.resource.data.companyName == get(directoryPublicPath(request.resource.data.orgId)).data.name
         && !directoryIsOwner(request.resource.data.orgId);
       allow update: if directoryIsOwner(resource.data.orgId)
-        && resource.data.status == 'pending'
+        && ((resource.data.status == 'pending' && request.resource.data.status in ['accepted','refused'])
+          || (resource.data.status == 'accepted' && request.resource.data.status in ['accepted','revoked']))
         && directoryJoinValid(request.resource.data)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','answer','updatedAt'])
-        && request.resource.data.status in ['accepted','refused']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','answer','updatedAt','grant'])
         && request.resource.data.updatedAt == request.time;
       allow delete: if false;
     }

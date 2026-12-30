@@ -31,10 +31,11 @@ test('une demande en ligne arrive chez le PDG, réponse privée, aucun accès m�
  assert.equal((await joins(outsider).listMine()).items.length,0);
  await assert.rejects(joins(outsider).get(row.id),/accès/);
  await assert.rejects(joins(outsider).listReceived(card.id),/accès/);
- await assert.rejects(joins(applicant).respond(row.id,'accepted','Auto-validation',aid),/accès/);
+ await assert.rejects(joins(applicant).respond(row.id,'accepted','Auto-validation',aid,{role:'Invité',rights:[],farms:{}}),/accès/);
  await assert.rejects(joins(owner).send(input,oid),/accès/);
  assert.equal((await fetch(root+'/'+COLLECTION+'/'+row.id)).status,403);
- const answer=await joins(owner).respond(row.id,'accepted','Merci, nous allons définir votre rôle.',oid);
+ const grant={role:'Invité',rights:[],farms:{}};
+ const answer=await joins(owner).respond(row.id,'accepted','Accès entreprise uniquement.',oid,grant);
  assert.equal(answer.status,'accepted');assert.equal((await joins(applicant).mine(card.id)).answer,answer.answer);
  assert.equal((await joins(applicant).listMine()).items[0].status,'accepted');
  await assert.rejects(joins(owner).respond(row.id,'refused','Autre réponse',oid),/déjà/);

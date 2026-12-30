@@ -1,9 +1,18 @@
-const projectId = process.env.FRAMMANAGER_EAS_PROJECT_ID ?? 'f957f71d-5e77-45dc-aaba-b529afd2ac04';
+const qaBuild=process.env.FRAMMANAGER_QA_BUILD==='1';
+const qaProject='frammanager-recette-android';
+const qaEmulator=process.env.EXPO_PUBLIC_FRAMMANAGER_QA_EMULATOR==='1';
+const expectedQaProject=qaEmulator?'demo-frammanager':qaProject;
+const clientProject=process.env.EXPO_PUBLIC_FRAMMANAGER_FIREBASE_PROJECT_ID;
+const clientQa=process.env.EXPO_PUBLIC_FRAMMANAGER_QA_BUILD==='1';
+if(qaBuild!==clientQa||qaBuild&&(clientProject!==expectedQaProject||!process.env.EXPO_PUBLIC_FRAMMANAGER_FIREBASE_API_KEY)||!qaBuild&&(clientProject===qaProject||clientProject==='demo-frammanager'||qaEmulator))
+ throw new Error('La configuration de recette doit être explicitement isolée du projet de production.');
+if(qaBuild&&process.env.FRAMMANAGER_ENABLE_ANDROID_PUSH_NATIVE==='1')throw new Error('Push de production interdit dans la recette.');
+const projectId = qaBuild?null:(process.env.FRAMMANAGER_EAS_PROJECT_ID ?? 'f957f71d-5e77-45dc-aaba-b529afd2ac04');
 if (projectId && !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(projectId)) {
   throw new Error('FRAMMANAGER_EAS_PROJECT_ID doit être l’identifiant du nouveau projet Expo.');
 }
 
-const packageName='com.charmantbissemou.frammanagerv2';
+const packageName=qaBuild?'com.charmantbissemou.frammanagerrecette':'com.charmantbissemou.frammanagerv2';
 const nativePush=process.env.FRAMMANAGER_ENABLE_ANDROID_PUSH_NATIVE==='1';
 const googleServicesFile=process.env.FRAMMANAGER_ANDROID_GOOGLE_SERVICES_FILE;
 if(nativePush){
@@ -21,11 +30,12 @@ if(nativePush){
 
 module.exports = {
   expo: {
-    name: 'FramManager', slug: 'frammanager-v2', owner: 'charmantbissemou', version: '1.0.7', icon: './assets/faremmanager-approved.png',
+    name: qaBuild?'FramManager Recette':'FramManager', slug: qaBuild?'frammanager-recette-android':'frammanager-v2', owner: 'charmantbissemou', version: '1.0.7', icon: './assets/faremmanager-approved.png',
     orientation: 'portrait',
     plugins: ['expo-sqlite','expo-secure-store', ['expo-image-picker', { microphonePermission: false }], 'expo-sharing', ['expo-audio', {microphonePermission:false,recordAudioAndroid:false,enableBackgroundPlayback:false,enableBackgroundRecording:false}],...(nativePush?[['expo-notifications',{defaultChannel:'organisation-alerts'}]]:[])],
-    android: { icon: './assets/faremmanager-approved.png', package: packageName, versionCode: 8, ...(nativePush?{googleServicesFile}:{}), blockedPermissions:['android.permission.RECORD_AUDIO'] },
-    ios: { bundleIdentifier: 'com.charmantbissemou.frammanagerv2' },
+    android: { icon: './assets/faremmanager-approved.png', package: packageName, versionCode: qaBuild?1:8, ...(nativePush?{googleServicesFile}:{}), blockedPermissions:['android.permission.RECORD_AUDIO'] },
+    ios: { bundleIdentifier: packageName },
+    ...(qaBuild?{updates:{enabled:false},extra:{frammanagerQa:true}}:{}),
     ...(projectId && {
       runtimeVersion: { policy: 'fingerprint' },
       updates: { url: 'https://u.expo.dev/' + projectId, checkAutomatically: 'NEVER', fallbackToCacheTimeout: 0 },

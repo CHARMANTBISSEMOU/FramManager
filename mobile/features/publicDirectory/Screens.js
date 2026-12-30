@@ -10,7 +10,7 @@ const {makePublicThumbnail,MAX_INPUT_BYTES}=require('./photo.cjs');
 const imageUri=b64=>b64?'data:image/jpeg;base64,'+b64:null;
 const publicImage=uri=><Image accessibilityLabel="Photo publique de l’entreprise" source={{uri}} style={{width:112,height:112,borderRadius:18,marginBottom:12}}/>;
 
-export function DirectoryList({state,go,home,avatar}){
+export function DirectoryList({state,go,home,avatar,memberIds=[]}){
  const [cards,setCards]=useState([]),[next,setNext]=useState(null),[busy,B]=useState(false),[error,E]=useState(''),[loaded,L]=useState(false);
  const seq=useRef(0),mounted=useRef(true),lock=useRef(false);
  async function load(more=false){
@@ -32,7 +32,7 @@ export function DirectoryList({state,go,home,avatar}){
   {loaded&&!merged.length?<Text style={ui.muted}>Aucune entreprise n’a encore publié sa fiche en ligne.</Text>:null}
   {visible.map(x=>{
    const local=access.orgOf(state,x.id);
-   const canOpen=!!access.memberOf(local,state.session);
+   const canOpen=!!access.memberOf(local,state.session)||memberIds.includes(x.id);
    return <Tile key={x.id} title={x.name} icon={x.photo?undefined:'♙'} onPress={()=>go(x.online?{name:'public-remote',orgId:x.id}:{name:'public',orgId:x.id})}>
     {x.photo&&avatar(x.photo)}<View style={ui.row}><Text style={ui.badge}>{canOpen?'Membre':'Non membre'}</Text><Text style={ui.muted}>{x.online?'Fiche publique en ligne':'Fiche locale uniquement'}</Text></View>
    </Tile>;
@@ -42,18 +42,18 @@ export function DirectoryList({state,go,home,avatar}){
   <Action compact mode="quiet" label="Actualiser l’annuaire" disabled={busy} onPress={()=>load()}/>
  </>;
 }
-export function RemotePublicCard({id,state,go}){
+export function RemotePublicCard({id,state,go,remoteMember=false}){
  const [card,C]=useState(null),[error,E]=useState(''),[busy,B]=useState(true);
- useEffect(()=>{let active=true;const load=async()=>{B(true);E('');try{const row=await cloudServices.publicDirectory.get(id);if(active){C(row);if(!row)E('Cette fiche n’est plus publiée.');}}catch(e){if(active){C(null);E(e.message);}}finally{if(active)B(false);}};void load();return()=>{active=false;};},[id]);
+ useEffect(()=>{let active=true;const load=async()=>{B(true);E('');try{const row=await cloudServices.publicDirectory.get(id);if(active){C(row);if(!row)E('Cette fiche n’est plus publiée.');}}catch(e){if(active){C(null);E(e.message);}}finally{if(active)B(false);}};void load();const sub=AppState.addEventListener('change',v=>{if(v==='active')void load();});return()=>{active=false;sub.remove();};},[id]);
  if(!card)return <Intro title={busy?'Chargement…':'Fiche indisponible'} caption={error}/>;
- return <><Intro kicker="Fiche publique en ligne" title={card.name} caption={card.description}/>{card.photoB64?publicImage(imageUri(card.photoB64)):null}<Text style={ui.muted}>Sur FramManager depuis {card.registered}</Text><Text style={ui.note}>Cette fiche est déclarée par son propriétaire. Les données des fermes et les finances restent privées.</Text>{access.memberOf(access.orgOf(state,id),state.session)?<Action label="Ouvrir mon entreprise" onPress={()=>go({name:'company',orgId:id})}/>:<Action label="Envoyer une demande d’intégration" onPress={()=>go({name:'directory-join-request',orgId:id})}/>}<Action mode="quiet" label="Mes demandes envoyées" onPress={()=>go({name:'directory-join-mine'})}/></>;
+ return <><Intro kicker="Fiche publique en ligne" title={card.name} caption={card.description}/>{card.photoB64?publicImage(imageUri(card.photoB64)):null}<Text style={ui.muted}>Sur FramManager depuis {card.registered}</Text><Text style={ui.note}>Cette fiche est déclarée par son propriétaire. Les données des fermes et les finances restent privées.</Text>{access.memberOf(access.orgOf(state,id),state.session)?<Action label="Ouvrir mon entreprise" onPress={()=>go({name:'company',orgId:id})}/> :remoteMember?<Action label="Ouvrir mon entreprise" onPress={()=>go({name:'shared-company',orgId:id})}/>:<Action label="Envoyer une demande d’intégration" onPress={()=>go({name:'directory-join-request',orgId:id})}/>}<Action mode="quiet" label="Mes demandes envoyées" onPress={()=>go({name:'directory-join-mine'})}/></>;
 }
 export function DirectoryPublish({state,orgId,commit,go}){
- const org=access.orgOf(state,orgId),[desc,D]=useState(org?.description??''),[busy,B]=useState(false),[error,E]=useState(''),[info,I]=useState(''),[remote,R]=useState(null),[checked,K]=useState(false),[includePhoto,P]=useState(!!org?.photo),[,rerender]=useState(0);
+ const org=access.orgOf(state,orgId),[desc,D]=useState(org?.description??''),[busy,B]=useState(false),[error,E]=useState(''),[info,I]=useState(''),[remote,R]=useState(null),[checked,K]=useState(false),[includePhoto,P]=useState(org?.directoryPhotoVisibility??!!org?.photo),[,rerender]=useState(0);
  const mounted=useRef(true),latest=useRef(state),lock=useRef(false);latest.current=state;
  const user=cloudServices?.auth.getCurrentUser(),uid=user?.uid;
  const owner=org?.owner===state.session&&!!access.memberOf(org,state.session);
- async function refresh(expected=uid){if(!expected||!cloudServices?.publicDirectory||!owner)return;K(false);R(null);try{const r=await cloudServices.publicDirectory.ownerStatus(orgId,expected);if(mounted.current&&cloudServices.auth.getCurrentUser()?.uid===expected){R(r.card);K(true);}}catch(e){if(mounted.current)E(e.message);}}
+ async function refresh(expected=uid){if(!expected||!cloudServices?.publicDirectory||!owner)return;K(false);R(null);try{const r=await cloudServices.publicDirectory.ownerStatus(orgId,expected);if(mounted.current&&cloudServices.auth.getCurrentUser()?.uid===expected){R(r.card);if(r.card?.photoB64&&typeof org?.directoryPhotoVisibility!=='boolean')P(true);K(true);}}catch(e){if(mounted.current)E(e.message);}}
  useEffect(()=>{mounted.current=true;const stop=cloudServices?.auth.subscribe(()=>rerender(n=>n+1));return()=>{mounted.current=false;stop?.();};},[]);
  useEffect(()=>{if(user?.emailVerified){E('');void refresh(uid);}else{R(null);K(false);}},[uid,user?.emailVerified]);
  async function save(publish,expectedUid){
@@ -71,8 +71,8 @@ export function DirectoryPublish({state,orgId,commit,go}){
      }else if(remote?.photoB64){card.photoB64=remote.photoB64;}
      else throw Error('Ajoutez une photo de profil à l’entreprise.');
     }
-    const result=await cloudServices.publicDirectory.publish(card,expectedUid);await commit(current=>{if(cloudServices.auth.getCurrentUser()?.uid!==expectedUid)throw Error('Le compte a changé.');project(current,orgId,account,desc);return access.updatePublicProfile(current,orgId,{published:true,description:desc,onlineUid:expectedUid});});if(mounted.current){R(result);K(true);I('Fiche publiée et vérifiée en ligne.');}}
-   else{await cloudServices.publicDirectory.remove(orgId,expectedUid);await commit(current=>access.updatePublicProfile(current,orgId,{published:false,description:desc}));if(mounted.current){R(null);K(true);I('Fiche retirée de l’annuaire.');}}
+    const result=await cloudServices.publicDirectory.publish(card,expectedUid);await commit(current=>{if(cloudServices.auth.getCurrentUser()?.uid!==expectedUid)throw Error('Le compte a changé.');project(current,orgId,account,desc);return access.updatePublicProfile(current,orgId,{published:true,description:desc,onlineUid:expectedUid,includePhoto});});if(mounted.current){R(result);K(true);I('Fiche publiée et vérifiée en ligne.');}}
+   else{await cloudServices.publicDirectory.remove(orgId,expectedUid);await commit(current=>access.updatePublicProfile(current,orgId,{published:false,description:desc,includePhoto:false}));if(mounted.current){R(null);K(true);I('Fiche retirée de l’annuaire.');}}
   }catch(e){if(mounted.current){E(e.message);K(false);}}
   finally{lock.current=false;if(mounted.current)B(false);}
  }
