@@ -30,7 +30,7 @@ def fill_sale(d,name,text):
  n=d.wait(name,seconds=30,editable=True,scroll=True)
  print("INPUT",name,n.attrib,flush=True)
  d.screenshot("sales-"+name.split()[0]+"-before-focus")
- x,y=d.bounds(n);d.adb("shell","input","tap",str(x),str(y));time.sleep(0.8)
+ x,y=d.bounds(n);d.adb("shell","input","tap",str(x),str(y));time.sleep(8 if name=="Client / libellé" else 0.8)
  root=d.dump();field=d.search(root,name,editable=True)
  print("FOCUS",name,field.attrib if field is not None else "missing",flush=True)
  d.screenshot("sales-"+name.split()[0]+"-focus")

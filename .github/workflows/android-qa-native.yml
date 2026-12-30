@@ -21,7 +21,7 @@ jobs:
       EXPO_PUBLIC_FRAMMANAGER_FIREBASE_API_KEY: fake-only-emulator
       CI: 'true'
       # Reuse the exact signed QA APK: only the robot's off-screen assertion changed.
-      FRAM_QA_REUSE_RUN: '52844966723'
+      FRAM_QA_REUSE_RUN: ''
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
