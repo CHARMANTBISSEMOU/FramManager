@@ -191,18 +191,29 @@ service cloud.firestore {
       allow list: if sharedFarmRight(org,farm,'farm.inventory.manage') && request.query.limit <= 30;
       allow create: if sharedFarmRight(org,farm,'farm.inventory.manage')
         && id.matches('^[A-Za-z0-9_-]{8,60}$')
-        && request.resource.data.keys().hasOnly(['kind','itemId','unit','direction','date','quantityMilli','reason','amountTotal','writerUid','status','createdAt'])
+        && request.resource.data.keys().hasOnly(['kind','itemId','unit','direction','date','quantityMilli','reason','amountTotal','productName','category','receiptId','writerUid','status','createdAt'])
         && request.resource.data.kind in ['feed','vet']
         && directoryId(request.resource.data.itemId)
         && request.resource.data.unit in ['sac','flacon','boîte','sachet','dose','ml','g','unité']
-        && (request.resource.data.direction in ['in','out'] && !('amountTotal' in request.resource.data)
+        && (request.resource.data.direction in ['in','out']
+          && !('amountTotal' in request.resource.data) && !('productName' in request.resource.data) && !('category' in request.resource.data) && !('receiptId' in request.resource.data)
           || request.resource.data.direction == 'purchase'
           && request.resource.data.kind == 'vet' && request.resource.data.unit in ['g','ml']
           && request.resource.data.reason == 'Achat'
-          && (!('amountTotal' in request.resource.data) || request.resource.data.amountTotal is int
-            && request.resource.data.amountTotal >= 0 && request.resource.data.amountTotal <= 1000000000000))
+          && !('productName' in request.resource.data) && !('category' in request.resource.data) && !('receiptId' in request.resource.data)
+          || request.resource.data.direction == 'create-vet'
+          && request.resource.data.kind == 'vet' && request.resource.data.unit in ['g','ml']
+          && request.resource.data.reason == 'Création produit' && !('receiptId' in request.resource.data)
+          && request.resource.data.productName is string && request.resource.data.productName.size() >= 2 && request.resource.data.productName.size() <= 90
+          && request.resource.data.category is string && (request.resource.data.category.size() == 0 || request.resource.data.category.size() >= 2) && request.resource.data.category.size() <= 90
+          || request.resource.data.direction == 'complete-price' && request.resource.data.kind == 'vet'
+          && request.resource.data.unit in ['g','ml'] && request.resource.data.reason == 'Prix achat'
+          && directoryId(request.resource.data.receiptId) && request.resource.data.quantityMilli == 0
+          && 'amountTotal' in request.resource.data && !('productName' in request.resource.data) && !('category' in request.resource.data))
+        && (!('amountTotal' in request.resource.data) || request.resource.data.amountTotal is int
+          && request.resource.data.amountTotal >= 0 && request.resource.data.amountTotal <= 1000000000000 && (request.resource.data.quantityMilli > 0 || request.resource.data.direction == 'complete-price'))
         && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-        && request.resource.data.quantityMilli is int && request.resource.data.quantityMilli > 0
+        && request.resource.data.quantityMilli is int && (request.resource.data.quantityMilli > 0 || request.resource.data.direction in ['create-vet','complete-price'] && request.resource.data.quantityMilli == 0)
         && request.resource.data.quantityMilli <= 1000000000000
         && request.resource.data.reason is string && request.resource.data.reason.size() >= 2 && request.resource.data.reason.size() <= 140
         && request.resource.data.writerUid == request.auth.uid

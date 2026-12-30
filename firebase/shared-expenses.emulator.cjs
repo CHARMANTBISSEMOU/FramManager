@@ -82,6 +82,35 @@ test('Comptable distant : dépenses multiples, correction, suppression immuable,
  assert.equal((await syncStockCommands({api,scope,uid:oid,getState:()=>state,commit:async f=>state=f(state)})).applied,0);
 
 
+
+ const create={kind:'vet',itemId:'new-vet-fake',unit:'ml',measure:'L',direction:'create-vet',date:'2026-12-02',productName:'Nouveau produit fictif',category:'Vitamines',quantity:'1',amountTotal:'2500'};
+ const created=await memberApi.submitStockCommand(scope,'stock-create-vet-001',create,mid);
+ assert.equal(created.payload.productName,create.productName);
+ assert.equal(created.payload.quantityMilli,1000000);
+ assert.equal(created.payload.category,'Vitamines');
+ const empty=await memberApi.submitStockCommand(scope,'stock-create-vet-002',{...create,itemId:'new-empty',productName:'Produit sans achat',quantity:'',amountTotal:'',category:''},mid);
+ assert.equal(empty.payload.quantityMilli,0);
+ assert.equal((await syncStockCommands({api,scope,uid:oid,getState:()=>state,commit:async f=>state=f(state)})).applied,2);
+ await api.publishFarmStock(scope,farmStock(state,scope,'2026-12-02'),oid);
+ const sharedVet=(await memberApi.getFarmStock(scope,mid)).vet.items;
+ const newVet=sharedVet.find(x=>x.id===create.itemId);
+ assert.equal(newVet.category,'Vitamines');assert.equal(newVet.stockMilli,1000000);assert.equal(newVet.priceRate,'2.5');
+ assert.equal(sharedVet.find(x=>x.id==='new-empty').stockMilli,0);
+ assert.equal((await memberApi.submitStockCommand(scope,created.id,create,mid)).status,'applied');
+ assert.equal((await syncStockCommands({api,scope,uid:oid,getState:()=>state,commit:async f=>state=f(state)})).applied,0);
+ await assert.rejects(records(outsider).submitStockCommand(scope,'stock-create-vet-003',{...create,itemId:'other-product'},outsider.getCurrentUser().uid),/Droits/);
+
+ const unpriced=await memberApi.submitStockCommand(scope,'stock-missing-price-1',{...purchase,itemId:'new-empty',unit:'ml',measure:'ml',quantity:'200',amountTotal:''},mid);
+ assert.equal((await syncStockCommands({api,scope,uid:oid,getState:()=>state,commit:async f=>state=f(state)})).applied,1);
+ const fill={kind:'vet',itemId:'new-empty',unit:'ml',direction:'complete-price',date:purchase.date,receiptId:'shared-stock-'+unpriced.id,amountTotal:2000};
+ const edit=await memberApi.submitStockCommand(scope,'stock-price-edit-1',fill,mid);
+ assert.equal(edit.payload.receiptId,fill.receiptId);
+ assert.equal((await syncStockCommands({api,scope,uid:oid,getState:()=>state,commit:async f=>state=f(state)})).applied,1);
+ await api.publishFarmStock(scope,farmStock(state,scope,'2026-12-02'),oid);
+ const nowPriced=(await memberApi.getFarmStock(scope,mid)).vet.items.find(x=>x.id==='new-empty');
+ assert.equal(nowPriced.stockMilli,200000);assert.equal(nowPriced.priceRate,'10');
+ assert.equal((await memberApi.submitStockCommand(scope,edit.id,fill,mid)).status,'applied');
+ assert.equal((await syncStockCommands({api,scope,uid:oid,getState:()=>state,commit:async f=>state=f(state)})).applied,0);
  const d={date:'2026-12-02',category:'misc',label:'Transport fictif',amount:2000};
  const first=await memberApi.save(scope,'expense','expense-first',d,'expense-op-001',null,mid);
  await memberApi.save(scope,'expense','expense-second',{...d,label:'Bois fictif',category:'heating',amount:5000},'expense-op-002',null,mid);
@@ -117,6 +146,8 @@ test('Comptable distant : dépenses multiples, correction, suppression immuable,
  assert.equal((await memberApi.getFarmStock(scope,mid)).feed.items[0].stockMilli,-5000);
  await assert.rejects(memberApi.submitStockCommand(scope,'stock-command-003',movement,mid),/Droits/);
  await assert.rejects(memberApi.submitStockCommand(scope,'stock-purchase-003',purchase,mid),/Droits/);
+ await assert.rejects(memberApi.submitStockCommand(scope,'stock-create-vet-004',{...create,itemId:'other-product'},mid),/Droits/);
+ await assert.rejects(memberApi.submitStockCommand(scope,'stock-price-edit-2',fill,mid),/Droits/);
  await joins(owner).respond(row.id,'revoked','Fin de test',oid);
  await assert.rejects(memberApi.get(scope,'expense','expense-first',mid),/Droits/);
  await assert.rejects(memberApi.getResult(scope,mid),/Droits/);

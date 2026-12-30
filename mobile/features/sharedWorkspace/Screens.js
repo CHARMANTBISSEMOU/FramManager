@@ -4,6 +4,8 @@ import Storage from 'expo-sqlite/kv-store';
 import {Text} from '../layout/AppText';
 import {Intro,Field,Action,Tile,Section,ui} from '../access/chrome';
 import {cloudServices} from '../cloudBackup/services';
+import {Choice} from '../PeriodFields';
+const vetCategories=require('../inventory/categories.cjs');
 const {hasRight}=require('./grant.cjs');
 const {validDate,rightFor}=require('./records.cjs');
 const {collectPages}=require('../publicDirectory/alerts.cjs');
@@ -65,8 +67,8 @@ export default function SharedScreens({route,go,back}){
   {!Object.keys(farm.bands).length?<Text style={ui.muted}>Aucune bande attribuée.</Text>:null}
   {grant.rights.includes('farm.inventory.view')?<><Section>Stocks de la ferme</Section><Tile title="Magasin" onPress={()=>go({...route,name:'shared-inventory',stockKind:'feed'})}/><Tile title="Pharmacie" onPress={()=>go({...route,name:'shared-inventory',stockKind:'vet'})}/></>:null}</>;
  if(route.name==='shared-inventory')return grant.rights.includes('farm.inventory.view')?<SharedInventory uid={uid} route={route} title={farm.name} writable={grant.rights.includes('farm.inventory.manage')} go={go}/>:<Intro title="Accès au stock non autorisé"/>;
- if(route.name==='shared-stock-movement')return grant.rights.includes('farm.inventory.manage')?<StockMovement uid={uid} route={route} title={farm.name}/>:<Intro title="Saisie de stock non autorisée"/>;
- if(route.name==='shared-stock-history')return grant.rights.includes('farm.inventory.manage')?<StockHistory uid={uid} route={route} title={farm.name}/>:<Intro title="Historique de stock non autorisé"/>;
+ if(['shared-stock-movement','shared-stock-create-product','shared-stock-complete-price'].includes(route.name))return grant.rights.includes('farm.inventory.manage')?<StockMovement uid={uid} route={route} title={farm.name} back={back}/>:<Intro title="Saisie de stock non autorisée"/>;
+ if(route.name==='shared-stock-history')return grant.rights.includes('farm.inventory.manage')?<StockHistory uid={uid} route={route} title={farm.name} go={go}/>:<Intro title="Historique de stock non autorisé"/>;
 
  if(!band)return <Intro title="Bande non autorisée"/>;
  if(bandStatus.status==='removed')return <Intro title="Bande retirée" caption="La bande a été placée dans la corbeille par le PDG."/>;
@@ -79,7 +81,7 @@ export default function SharedScreens({route,go,back}){
  const writable=bandStatus.status==='active'&&hasRight(grant,route.farmId,route.bandId,right(route.kind)+'.write');
  if(route.name==='shared-expense-hub'||route.name==='shared-expense-costs')return <CostOverview uid={uid} route={route} title={band.name} go={go}/>;
  if(route.name==='shared-expenses')return <ExpenseList uid={uid} route={route} title={band.name} writable={writable} go={go}/>;
- return <Entry key={[uid,route.orgId,route.farmId,route.bandId,route.kind,route.date].join('/')} uid={uid} route={route} writable={writable} title={band.name} band={band} back={back}/>;
+ return <Entry key={[uid,route.orgId,route.farmId,route.bandId,route.kind,route.date].join('/')} uid={uid} route={route} writable={writable} title={band.name} band={band} back={back} go={go} manageInventory={grant.rights.includes('farm.inventory.manage')}/>;
 }
 
 function SharedInventory({uid,route,title,writable,go}){
@@ -97,15 +99,16 @@ function SharedInventory({uid,route,title,writable,go}){
  const data=stock?.[route.stockKind],fmt=n=>new Intl.NumberFormat('fr-FR',{maximumFractionDigits:3}).format(n);
  return <><Intro title={route.stockKind==='feed'?'Magasin':'Pharmacie'} kicker={title} caption={writable?'Choisissez un article pour déclarer un mouvement.':'Consultation du stock déclaré par la ferme.'}/>
  {writable?<Action mode="outline" label="Déclarations de stock" onPress={()=>go({...route,name:'shared-stock-history'})}/>:null}
- {data?.enabled?<><Field label="Rechercher un article" value={query} onChangeText={Q}/>
+ {data?.enabled?<>{writable&&route.stockKind==='vet'?<Action label="Ajouter un produit vétérinaire" onPress={()=>go({...route,name:'shared-stock-create-product',categoryNames:vetCategories.choices(data.items)})}/>:null}<Field label="Rechercher un article" value={query} onChangeText={Q}/>
  {data.items.filter(r=>r.name.toLowerCase().includes(query.toLowerCase())).map(r=><Tile key={r.id} title={r.name} detail={fmt(r.stockMilli/1000)+' '+r.unit+(['sac','flacon','boîte','sachet','dose','unité'].includes(r.unit)&&Math.abs(r.stockMilli)>1000?'s':'')+(r.stockMilli<0?' · Écart déclaré':'')+(r.price!==null?' · '+fmt(r.price)+' FCFA / '+r.unit:r.priceRate?' · '+r.priceRate+' FCFA / '+r.unit:'')} onPress={writable?()=>go({...route,name:'shared-stock-movement',itemId:r.id,itemName:r.name,unit:r.unit}):undefined}/>)}
  {!data.items.length?<Text style={ui.muted}>Aucun article enregistré.</Text>:null}</>:<Text style={ui.muted}>{err|| (loading?'Chargement…':data?'Module désactivé pour cette ferme.':'Le PDG doit synchroniser le stock.')}</Text>}
  {stock?.updatedAt?<Text style={ui.muted}>Dernière publication : {new Date(stock.updatedAt).toLocaleString('fr-FR')}.</Text>:null}</>;
 }
 const commandStatus={pending:'En attente d’intégration',applied:'Intégré au stock',needs_review:'À vérifier par le PDG'};
-function StockMovement({uid,route,title}){
- const scope={orgId:route.orgId,farmId:route.farmId},key='frammanager.stock.draft.'+[uid,route.orgId,route.farmId,route.stockKind,route.itemId].join('.');
- const blankForm=()=>({id:id(),payload:{kind:route.stockKind,itemId:route.itemId,unit:route.unit,direction:'out',date:today(),quantity:'',reason:''}});
+function StockMovement({uid,route,title,back}){
+ const creating=route.name==='shared-stock-create-product',completing=route.name==='shared-stock-complete-price';
+ const scope={orgId:route.orgId,farmId:route.farmId},key='frammanager.stock.draft.'+[uid,route.orgId,route.farmId,route.stockKind,creating?(route.reportProductId?'new-vet-'+route.reportProductId:'new-vet'):completing?'price-'+route.receiptId:route.itemId].join('.');
+ const blankForm=()=>{const commandId=id();return {id:commandId,payload:completing?{kind:'vet',itemId:route.itemId,unit:route.unit,direction:'complete-price',date:route.date,quantity:'0',amountTotal:'',receiptId:route.receiptId}:creating?{kind:'vet',itemId:'remote-vet-'+commandId,unit:route.declaredUnit??'g',measure:route.declaredUnit??'g',direction:'create-vet',date:today(),quantity:'',amountTotal:'',productName:route.declaredName??'',category:''}:{kind:route.stockKind,itemId:route.itemId,unit:route.unit,direction:'out',date:today(),quantity:'',reason:''}};};
  const [draft,D]=useState(null),[row,R]=useState(null),[err,E]=useState(''),[busy,B]=useState(false);
  const working=useRef(null),tail=useRef(Promise.resolve()),alive=useRef(true),lock=useRef(false);
  function persist(next){
@@ -118,6 +121,7 @@ function StockMovement({uid,route,title}){
  function set(k,v){if(!lock.current&&working.current&&!working.current.attempted){
   const payload={...working.current.payload,[k]:v};
   if(k==='direction'&&v!==working.current.payload.direction){payload.measure=route.unit;payload.amountTotal='';payload.quantity='';}
+  if(k==='measure'&&creating){payload.unit=['kg','g'].includes(v)?'g':'ml';if(payload.unit!==working.current.payload.unit)payload.quantity='';}
   void persist({...working.current,payload}).catch(()=>{});
  }}
  async function submit(){
@@ -139,22 +143,39 @@ function StockMovement({uid,route,title}){
    if(alive.current)E(e.message);
   }finally{lock.current=false;if(alive.current)B(false);}
  }
+ async function returnToReport(){
+  if(!route.reportProductId||!row){back();return;}
+  const reportKey='frammanager.shared.draft.'+[uid,route.orgId,route.farmId,route.bandId,'report',route.date].join('.');
+  try{
+   const raw=await Storage.getItem(reportKey),saved=raw&&JSON.parse(raw),p=row.payload;
+   if(!saved?.payload?.products?.some(x=>x.id===route.reportProductId))throw Error('Brouillon du rapport introuvable. Le produit reste enregistré dans la pharmacie.');
+   const products=saved.payload.products.map(x=>x.id!==route.reportProductId?x:{...x,name:p.productName,unit:p.unit,quantity:x.unit===p.unit?x.quantity:'',catalogId:row.status==='applied'?p.itemId:undefined,price:null,priceBasis:undefined});
+   await Storage.setItem(reportKey,JSON.stringify({...saved,payload:{...saved.payload,products}}));back();
+  }catch(e){E(e.message);}
+ }
  if(!draft)return <Intro title="Déclarer un mouvement" caption={err||'Chargement du brouillon…'}/>;
- return <><Intro title={route.itemName} kicker={title} caption="Déclarez la quantité réelle, même si le stock calculé semble insuffisant."/>
+ return <><Intro title={creating?'Nouveau produit vétérinaire':completing?'Compléter le prix d’achat':route.itemName} kicker={title} caption={completing?'Quantité et date de l’achat restent inchangées.':creating?'Créez la fiche de la pharmacie et, si besoin, indiquez le premier achat.':'Déclarez la quantité réelle, même si le stock calculé semble insuffisant.'}/>
  {row?<><Tile tint title={commandStatus[row.status]} detail={row.message||'Déclaration enregistrée en ligne. Le PDG doit encore la recevoir.'}/>
- <Tile title={row.payload.direction==='purchase'?'Achat':row.payload.direction==='in'?'Entrée':'Sortie'} detail={String(row.payload.quantityMilli/1000)+' '+row.payload.unit+' · '+row.payload.date+(row.payload.direction==='purchase'?' · '+(row.payload.amountTotal??'Prix à compléter')+(row.payload.amountTotal!=null?' FCFA':''):'')}/>
- <Action mode="outline" label="Déclarer un autre mouvement" onPress={()=>{R(null);E('');void persist(blankForm()).catch(()=>{});}}/></>:<>
- {draft.attempted?<Text style={ui.note}>Transmission à vérifier. La déclaration reste intacte pour éviter un doublon.</Text>:null}<Section>Type de mouvement</Section><View style={ui.pair}><Action mode={draft.payload.direction==='in'?'primary':'outline'} label="Entrée" onPress={()=>set('direction','in')}/><Action mode={draft.payload.direction==='out'?'primary':'outline'} label="Sortie" onPress={()=>set('direction','out')}/></View>
+ <Tile title={completing?route.itemName:creating?row.payload.productName:row.payload.direction==='purchase'?'Achat':row.payload.direction==='in'?'Entrée':'Sortie'} detail={(completing?String(route.receiptQuantityMilli/1000):String(row.payload.quantityMilli/1000))+' '+row.payload.unit+' · '+row.payload.date+(['purchase','create-vet','complete-price'].includes(row.payload.direction)?' · '+(row.payload.amountTotal??'Prix à compléter')+(row.payload.amountTotal!=null?' FCFA':''):'')}/>
+ {!route.reportProductId&&!completing?<Action mode="outline" label={creating?'Créer un autre produit':'Déclarer un autre mouvement'} onPress={()=>{R(null);E('');void persist(blankForm()).catch(()=>{});}}/>:null}{creating||completing?<Action mode="quiet" label={completing?'Retour aux déclarations':route.reportProductId?'Retour au rapport':'Retour à la pharmacie'} onPress={returnToReport}/>:null}{err?<Text accessibilityRole="alert" style={ui.error}>{err}</Text>:null}</>:<>
+ {draft.attempted?<Text style={ui.note}>Transmission à vérifier. La déclaration reste intacte pour éviter un doublon.</Text>:null}{completing?<><Tile title={route.itemName} detail={route.date+' · '+route.receiptQuantityMilli/1000+' '+route.unit}/><Field label="Prix total de cet achat (FCFA)" value={draft.payload.amountTotal} onChangeText={v=>set('amountTotal',v)} keyboardType="number-pad"/></>:creating?<><Field label="Nom du produit" value={draft.payload.productName} onChangeText={v=>set('productName',v)} maxLength={90}/>
+ <Choice label="Catégorie (facultative)" value={draft.payload.category||'Sans catégorie'} items={['Sans catégorie',...new Set([...(route.categoryNames??vetCategories.standard),draft.payload.category].filter(Boolean))]} onChange={v=>set('category',v==='Sans catégorie'?'':v)} createLabel="Créer une catégorie" inlineFormStyle={{backgroundColor:'#eff6ff'}} onCreate={async v=>vetCategories.category(v)}/>
+ <Section>Premier achat (facultatif)</Section>
+ <Choice label="Unité" value={draft.payload.measure} items={['g','kg','ml','L']} onChange={v=>set('measure',v)}/>
+ <Field label="Date d’achat" value={draft.payload.date} onChangeText={v=>set('date',v)}/>
+ <Field label={'Quantité achetée ('+draft.payload.measure+', facultatif)'} value={draft.payload.quantity} onChangeText={v=>set('quantity',v)} keyboardType="decimal-pad"/>
+ <Field label="Prix total d’achat (FCFA, facultatif)" value={draft.payload.amountTotal} onChangeText={v=>set('amountTotal',v)} keyboardType="number-pad"/>
+ </>:<><Section>Type de mouvement</Section><View style={ui.pair}><Action mode={draft.payload.direction==='in'?'primary':'outline'} label="Entrée" onPress={()=>set('direction','in')}/><Action mode={draft.payload.direction==='out'?'primary':'outline'} label="Sortie" onPress={()=>set('direction','out')}/></View>
  {route.stockKind==='vet'&&['g','ml'].includes(route.unit)?<Action mode={draft.payload.direction==='purchase'?'primary':'outline'} label="Enregistrer un achat" onPress={()=>set('direction','purchase')}/>:null}
  <Field label="Date du mouvement" value={draft.payload.date} onChangeText={v=>set('date',v)} />
  {draft.payload.direction==='purchase'?<><Section>Unité d’achat</Section><View style={ui.pair}>{[route.unit,route.unit==='g'?'kg':'L'].map(u=><Action key={u} mode={(draft.payload.measure??route.unit)===u?'primary':'outline'} label={u} onPress={()=>set('measure',u)}/>)}</View></>:null}
  <Field label={'Quantité ('+(draft.payload.direction==='purchase'?(draft.payload.measure??route.unit):route.unit)+')'} value={draft.payload.quantity} onChangeText={v=>set('quantity',v)} keyboardType="decimal-pad"/>
- {draft.payload.direction==='purchase'?<Field label="Prix total d’achat (FCFA, facultatif)" value={draft.payload.amountTotal??''} onChangeText={v=>set('amountTotal',v)} keyboardType="number-pad"/>:<Field label="Motif du mouvement" value={draft.payload.reason} onChangeText={v=>set('reason',v)} maxLength={140}/>}
+ {draft.payload.direction==='purchase'?<Field label="Prix total d’achat (FCFA, facultatif)" value={draft.payload.amountTotal??''} onChangeText={v=>set('amountTotal',v)} keyboardType="number-pad"/>:<Field label="Motif du mouvement" value={draft.payload.reason} onChangeText={v=>set('reason',v)} maxLength={140}/>}</>}
  {err?<Text accessibilityRole="alert" style={ui.error}>{err}</Text>:null}
- <Action label={busy?'Transmission…':draft.attempted?'Vérifier et réessayer':'Enregistrer la déclaration'} disabled={busy} onPress={submit}/></>}
+ <Action label={busy?'Transmission…':draft.attempted?'Vérifier et réessayer':completing?'Enregistrer le prix':creating?'Créer le produit':'Enregistrer la déclaration'} disabled={busy} onPress={submit}/></>}
  </>;
 }
-export function StockHistory({uid,route,title}){
+export function StockHistory({uid,route,title,go}){
  const scope={orgId:route.orgId,farmId:route.farmId},[rows,R]=useState([]),[stock,S]=useState(null),[err,E]=useState(''),[busy,B]=useState(false),[next,N]=useState(null),running=useRef(false),active=useRef(true),cursor=useRef(null);
  async function load(more=false){
   if(running.current)return;running.current=true;B(true);
@@ -163,7 +184,16 @@ export function StockHistory({uid,route,title}){
  }
  useEffect(()=>{active.current=true;void load();const timer=setInterval(()=>{if(!cursor.current&&AppState.currentState==='active')void load();},12000);return()=>{active.current=false;clearInterval(timer);};},[]);
  return <><Intro title="Déclarations de stock" kicker={title} caption="Les mouvements transmis restent traçables."/>
- {rows.filter(r=>!route.stockKind||r.payload.kind===route.stockKind).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).map(r=><Tile key={r.id} title={(stock?.[r.payload.kind]?.items.find(i=>i.id===r.payload.itemId)?.name??r.payload.itemId)+' · '+(r.payload.direction==='purchase'?'Achat':r.payload.direction==='in'?'Entrée':'Sortie')+' '+r.payload.quantityMilli/1000+' '+r.payload.unit} detail={r.payload.date+' · '+r.payload.reason+(r.payload.direction==='purchase'?' · '+(r.payload.amountTotal==null?'Prix à compléter':r.payload.amountTotal+' FCFA'):'')+' · '+commandStatus[r.status]+(r.message?' · '+r.message:'')}/>)}
+ {rows.filter(r=>!route.stockKind||r.payload.kind===route.stockKind).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).map(r=>{
+  const p=r.payload,name=stock?.[p.kind]?.items.find(i=>i.id===p.itemId)?.name??p.productName??p.itemId;
+  const receiptId=p.direction==='create-vet'?p.itemId:'shared-stock-'+r.id;
+  const priorPrice=rows.find(x=>x.payload.direction==='complete-price'&&x.payload.receiptId===receiptId&&x.status!=='needs_review');
+  const receipt=['purchase','create-vet'].includes(p.direction)&&p.quantityMilli>0;
+  const mayComplete=go&&receipt&&r.status==='applied'&&p.amountTotal==null&&!priorPrice;
+  const action=p.direction==='complete-price'?'Valorisation':p.direction==='create-vet'?'Création':p.direction==='purchase'?'Achat':p.direction==='in'?'Entrée':'Sortie';
+  const price=p.amountTotal!=null?p.amountTotal+' FCFA':priorPrice?(priorPrice.status==='applied'?priorPrice.payload.amountTotal+' FCFA':'Prix transmis'):'Prix à compléter';
+  return <Tile key={r.id} title={name+' · '+action+(p.direction==='complete-price'?'':' '+p.quantityMilli/1000+' '+p.unit)} detail={p.date+' · '+(receipt||p.direction==='complete-price'?price+' · ':'')+commandStatus[r.status]+(r.message?' · '+r.message:'')+(mayComplete?' · Toucher pour renseigner le prix':'')} onPress={mayComplete?()=>go({...route,name:'shared-stock-complete-price',itemId:p.itemId,itemName:name,unit:p.unit,date:p.date,receiptId,receiptQuantityMilli:p.quantityMilli}):undefined}/>;
+ })}
  {err?<Text style={ui.error}>{err}</Text>:null}
  {!rows.length&&!busy?<Text style={ui.muted}>Aucune déclaration.</Text>:null}
  {next?<Action mode="outline" label="Afficher la suite" disabled={busy} onPress={()=>load(true)}/>:null}
@@ -235,7 +265,7 @@ function ExpenseList({uid,route,title,writable,go}){
  {next?<Action mode="outline" label="Afficher la suite" disabled={busy} onPress={()=>load(true)}/>:null}
  <Action mode="quiet" label="Actualiser" disabled={busy} onPress={()=>load()}/></>;
 }
-function Entry({uid,route,writable,title,band,back}){
+function Entry({uid,route,writable,title,band,back,go,manageInventory}){
  const {kind,date}=route,scope={orgId:route.orgId,farmId:route.farmId,bandId:route.bandId};
  const [draft,D]=useState(null),[record,R]=useState(null),[busy,B]=useState(false),[msg,M]=useState(''),[err,E]=useState(''),[catalog,C]=useState([]),[catalogIndex,CI]=useState(null),[search,Q]=useState(''),[history,H]=useState(null),[historyPartial,HP]=useState(false);
  const key='frammanager.shared.draft.'+[uid,scope.orgId,scope.farmId,scope.bandId,kind,date].join('.');
@@ -260,6 +290,10 @@ function Entry({uid,route,writable,title,band,back}){
  }
  useEffect(()=>{alive.current=true;void load();void refreshHistory();const timer=setInterval(()=>{if(!lock.current&&!dirty.current&&AppState.currentState==='active')void load();},6000);const historyTimer=setInterval(()=>{if(AppState.currentState==='active')void refreshHistory();},30000);return()=>{alive.current=false;clearInterval(timer);clearInterval(historyTimer);};},[]);
  function change(payload){if(writable&&!lock.current&&working.current){dirty.current=true;void persist({...working.current,payload}).catch(()=>{});}}
+ async function openProduct(product){
+  if(!manageInventory||!writable||lock.current||!working.current)return;
+  try{await persist(working.current);go({...route,name:'shared-stock-create-product',stockKind:'vet',declaredName:product.name??'',declaredUnit:product.unit??'g',reportProductId:product.id});}catch(e){E('Brouillon du rapport non confirmé. Réessayez.');}
+ }
  async function save(deleted=false){
   if(lock.current||!writable||!working.current)return;lock.current=true;B(true);E('');M('');
   const pending=deleted?{...working.current,payload:{...working.current.payload,deleted:true}}:working.current;
@@ -293,7 +327,7 @@ function Entry({uid,route,writable,title,band,back}){
   {field('Observations','observations')}
   {(payload.products??[]).map((p,i)=>writable?<View key={p.id??i} style={ui.box}>{catalog.length?<Action compact mode="outline" label="Choisir dans la pharmacie" onPress={()=>{CI(catalogIndex===i?null:i);Q('');}}/>:null}
    {catalogIndex===i?<><Field label="Rechercher un produit" value={search} onChangeText={Q}/>{catalog.filter(v=>v.name.toLowerCase().includes(search.toLowerCase())).slice(0,8).map((v,index)=><Tile key={v.catalogId??index} title={v.name} detail={v.unit??'Choisir g ou ml'} onPress={()=>{set('products',payload.products.map((x,n)=>n===i?{...x,name:v.name,catalogId:v.catalogId,unit:v.unit??x.unit??'g',quantity:v.unit&&x.unit&&v.unit!==x.unit?'':x.quantity,price:null,priceBasis:undefined}:x));CI(null);}}/>)}</>:null}
-   <Field label={'Produit vétérinaire '+(i+1)} value={p.name??''} onChangeText={v=>set('products',payload.products.map((x,n)=>n===i?{...x,name:v,catalogId:undefined,price:null,priceBasis:undefined}:x))}/><Field label='Quantité consommée' value={text(p.quantity)} keyboardType='decimal-pad' onChangeText={v=>set('products',payload.products.map((x,n)=>n===i?{...x,quantity:v}:x))}/><View style={ui.pair}>{['g','ml'].map(unit=><Action key={unit} compact mode={p.unit===unit?'primary':'outline'} label={unit} onPress={()=>set('products',payload.products.map((x,n)=>n===i&&x.unit!==unit?{...x,unit,quantity:'',catalogId:undefined,price:null,priceBasis:undefined}:x))}/>)}</View><Action mode='quiet' label='Retirer le produit' onPress={()=>set('products',payload.products.filter((_,n)=>n!==i))}/></View>:<Tile key={p.id??i} title={p.name} detail={text(p.quantity)+' '+(p.unit??'')}/>)}
+   <Field label={'Produit vétérinaire '+(i+1)} value={p.name??''} onChangeText={v=>set('products',payload.products.map((x,n)=>n===i?{...x,name:v,catalogId:undefined,price:null,priceBasis:undefined}:x))}/><Field label='Quantité consommée' value={text(p.quantity)} keyboardType='decimal-pad' onChangeText={v=>set('products',payload.products.map((x,n)=>n===i?{...x,quantity:v}:x))}/><View style={ui.pair}>{['g','ml'].map(unit=><Action key={unit} compact mode={p.unit===unit?'primary':'outline'} label={unit} onPress={()=>set('products',payload.products.map((x,n)=>n===i&&x.unit!==unit?{...x,unit,quantity:'',catalogId:undefined,price:null,priceBasis:undefined}:x))}/>)}</View>{manageInventory&&!p.catalogId?<Action compact mode='outline' label='Créer la fiche dans la pharmacie' onPress={()=>openProduct(p)}/>:null}<Action mode='quiet' label='Retirer le produit' onPress={()=>set('products',payload.products.filter((_,n)=>n!==i))}/></View>:<Tile key={p.id??i} title={p.name} detail={text(p.quantity)+' '+(p.unit??'')}/>)}
   {writable?<Action mode='outline' label='Ajouter un produit vétérinaire' onPress={()=>set('products',[...(payload.products??[]),{id:id(),name:'',quantity:'',unit:'g',price:null}])}/>:null}
  </>:<>
   {totals?<Tile title="Cumul des ventes" detail={totals.quantity+' sujets · '+totals.net+' FCFA'}/>:<Text style={ui.muted}>Cumul en cours de chargement…</Text>}
