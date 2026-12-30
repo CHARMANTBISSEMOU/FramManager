@@ -36,6 +36,8 @@ test('Comptable distant : dépenses multiples, correction, suppression immuable,
  const row=await joins(member).send({orgId:card.id,companyName:card.name,name:'Comptable fictif',message:'Accès aux dépenses'},mid);
  const stockModel=require('../mobile/features/inventory/model.cjs'),{farmStock}=require('../mobile/features/sharedWorkspace/inventory-view.cjs');
  state=stockModel.setModuleEnabled(state,card.id,'feed',true);
+ state=stockModel.setModuleEnabled(state,card.id,'vet',true);
+ state=stockModel.addItem(state,card.id,scope.farmId,'vet',{id:'vet-fake',name:'Produit QA',unit:'g'});
  state=stockModel.addItem(state,card.id,scope.farmId,'feed',{id:'feed-fake',name:'Aliment fictif',unit:'sac'});
  state=stockModel.recordMovement(state,card.id,scope.farmId,'feed','feed-fake',{id:'stock-fake',date:'2026-12-02',direction:'in',quantity:20,reason:'Achat fictif'});
  const org=access.orgOf(state,card.id),roles=org.roles.map(r=>r.id==='accountant'?{...r,rights:[...r.rights,'farm.inventory.view','farm.inventory.manage']}:r);
@@ -64,6 +66,21 @@ test('Comptable distant : dépenses multiples, correction, suppression immuable,
  assert.equal((await memberApi.getFarmStock(scope,mid)).feed.items[0].stockMilli,-5000);
  assert.equal((await api.listStockCommands(scope,oid,{pendingOnly:true})).items.length,0);
  assert.equal((await memberApi.listStockCommands(scope,mid)).items.length,1);
+ // A priced purchase remains a true receipt, rather than a bare stock entry.
+ const purchase={kind:'vet',itemId:'vet-fake',unit:'g',measure:'kg',direction:'purchase',date:'2026-12-02',quantity:'0.5',amountTotal:'5000'};
+ const bought=await memberApi.submitStockCommand(scope,'stock-purchase-001',purchase,mid);
+ assert.equal(bought.payload.amountTotal,5000);assert.equal(bought.payload.quantityMilli,500000);
+ await assert.rejects(records(outsider).submitStockCommand(scope,'stock-purchase-002',purchase,outsider.getCurrentUser().uid),/Droits/);
+ assert.equal((await syncStockCommands({api,scope,uid:oid,getState:()=>state,commit:async f=>state=f(state)})).applied,1);
+ assert.equal((await memberApi.getStockCommand(scope,bought.id,mid)).status,'applied');
+ const afterPurchase=farmStock(state,scope,'2026-12-02');await api.publishFarmStock(scope,afterPurchase,oid);
+ assert.equal((await memberApi.getFarmStock(scope,mid)).vet.items[0].stockMilli,500000);
+ assert.equal((await memberApi.getFarmStock(scope,mid)).vet.items[0].priceRate,'10');
+ const ledger=stockModel.list(state,scope.orgId,scope.farmId,'vet');
+ assert.equal(ledger.movements[0].receipt.amountTotal,5000);
+ assert.equal((await memberApi.submitStockCommand(scope,bought.id,purchase,mid)).status,'applied');
+ assert.equal((await syncStockCommands({api,scope,uid:oid,getState:()=>state,commit:async f=>state=f(state)})).applied,0);
+
 
  const d={date:'2026-12-02',category:'misc',label:'Transport fictif',amount:2000};
  const first=await memberApi.save(scope,'expense','expense-first',d,'expense-op-001',null,mid);
@@ -99,6 +116,7 @@ test('Comptable distant : dépenses multiples, correction, suppression immuable,
  await joins(owner).respond(row.id,'accepted','Lecture des stocks',oid,{...grant,rights:grant.rights.filter(x=>x!=='farm.inventory.manage')});
  assert.equal((await memberApi.getFarmStock(scope,mid)).feed.items[0].stockMilli,-5000);
  await assert.rejects(memberApi.submitStockCommand(scope,'stock-command-003',movement,mid),/Droits/);
+ await assert.rejects(memberApi.submitStockCommand(scope,'stock-purchase-003',purchase,mid),/Droits/);
  await joins(owner).respond(row.id,'revoked','Fin de test',oid);
  await assert.rejects(memberApi.get(scope,'expense','expense-first',mid),/Droits/);
  await assert.rejects(memberApi.getResult(scope,mid),/Droits/);

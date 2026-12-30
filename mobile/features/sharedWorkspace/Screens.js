@@ -115,7 +115,11 @@ function StockMovement({uid,route,title}){
  }
  useEffect(()=>{alive.current=true;(async()=>{try{const raw=await Storage.getItem(key);if(!alive.current)return;const next=raw?JSON.parse(raw):blankForm();working.current=next;D(next);}catch(e){if(alive.current)E('Impossible de récupérer le brouillon.');}})();return()=>{alive.current=false;};},[key]);
  useEffect(()=>{if(!row||row.status!=='pending')return;let active=true;const timer=setInterval(async()=>{if(!active||AppState.currentState!=='active')return;try{const result=await cloudServices.sharedRecords.getStockCommand(scope,row.id,uid);if(active&&result)R(result);}catch{}},6000);return()=>{active=false;clearInterval(timer);};},[row?.id,row?.status]);
- function set(k,v){if(!lock.current&&working.current&&!working.current.attempted)void persist({...working.current,payload:{...working.current.payload,[k]:v}}).catch(()=>{});}
+ function set(k,v){if(!lock.current&&working.current&&!working.current.attempted){
+  const payload={...working.current.payload,[k]:v};
+  if(k==='direction'&&v!==working.current.payload.direction){payload.measure=route.unit;payload.amountTotal='';payload.quantity='';}
+  void persist({...working.current,payload}).catch(()=>{});
+ }}
  async function submit(){
   if(lock.current||!working.current)return;lock.current=true;B(true);E('');
   try{
@@ -138,12 +142,14 @@ function StockMovement({uid,route,title}){
  if(!draft)return <Intro title="Déclarer un mouvement" caption={err||'Chargement du brouillon…'}/>;
  return <><Intro title={route.itemName} kicker={title} caption="Déclarez la quantité réelle, même si le stock calculé semble insuffisant."/>
  {row?<><Tile tint title={commandStatus[row.status]} detail={row.message||'Déclaration enregistrée en ligne. Le PDG doit encore la recevoir.'}/>
- <Tile title={row.payload.direction==='in'?'Entrée':'Sortie'} detail={String(row.payload.quantityMilli/1000)+' '+row.payload.unit+' · '+row.payload.date}/>
+ <Tile title={row.payload.direction==='purchase'?'Achat':row.payload.direction==='in'?'Entrée':'Sortie'} detail={String(row.payload.quantityMilli/1000)+' '+row.payload.unit+' · '+row.payload.date+(row.payload.direction==='purchase'?' · '+(row.payload.amountTotal??'Prix à compléter')+(row.payload.amountTotal!=null?' FCFA':''):'')}/>
  <Action mode="outline" label="Déclarer un autre mouvement" onPress={()=>{R(null);E('');void persist(blankForm()).catch(()=>{});}}/></>:<>
  {draft.attempted?<Text style={ui.note}>Transmission à vérifier. La déclaration reste intacte pour éviter un doublon.</Text>:null}<Section>Type de mouvement</Section><View style={ui.pair}><Action mode={draft.payload.direction==='in'?'primary':'outline'} label="Entrée" onPress={()=>set('direction','in')}/><Action mode={draft.payload.direction==='out'?'primary':'outline'} label="Sortie" onPress={()=>set('direction','out')}/></View>
+ {route.stockKind==='vet'&&['g','ml'].includes(route.unit)?<Action mode={draft.payload.direction==='purchase'?'primary':'outline'} label="Enregistrer un achat" onPress={()=>set('direction','purchase')}/>:null}
  <Field label="Date du mouvement" value={draft.payload.date} onChangeText={v=>set('date',v)} />
- <Field label={'Quantité ('+route.unit+')'} value={draft.payload.quantity} onChangeText={v=>set('quantity',v)} keyboardType="decimal-pad"/>
- <Field label="Motif du mouvement" value={draft.payload.reason} onChangeText={v=>set('reason',v)} maxLength={140}/>
+ {draft.payload.direction==='purchase'?<><Section>Unité d’achat</Section><View style={ui.pair}>{[route.unit,route.unit==='g'?'kg':'L'].map(u=><Action key={u} mode={(draft.payload.measure??route.unit)===u?'primary':'outline'} label={u} onPress={()=>set('measure',u)}/>)}</View></>:null}
+ <Field label={'Quantité ('+(draft.payload.direction==='purchase'?(draft.payload.measure??route.unit):route.unit)+')'} value={draft.payload.quantity} onChangeText={v=>set('quantity',v)} keyboardType="decimal-pad"/>
+ {draft.payload.direction==='purchase'?<Field label="Prix total d’achat (FCFA, facultatif)" value={draft.payload.amountTotal??''} onChangeText={v=>set('amountTotal',v)} keyboardType="number-pad"/>:<Field label="Motif du mouvement" value={draft.payload.reason} onChangeText={v=>set('reason',v)} maxLength={140}/>}
  {err?<Text accessibilityRole="alert" style={ui.error}>{err}</Text>:null}
  <Action label={busy?'Transmission…':draft.attempted?'Vérifier et réessayer':'Enregistrer la déclaration'} disabled={busy} onPress={submit}/></>}
  </>;
@@ -157,7 +163,7 @@ export function StockHistory({uid,route,title}){
  }
  useEffect(()=>{active.current=true;void load();const timer=setInterval(()=>{if(!cursor.current&&AppState.currentState==='active')void load();},12000);return()=>{active.current=false;clearInterval(timer);};},[]);
  return <><Intro title="Déclarations de stock" kicker={title} caption="Les mouvements transmis restent traçables."/>
- {rows.filter(r=>!route.stockKind||r.payload.kind===route.stockKind).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).map(r=><Tile key={r.id} title={(stock?.[r.payload.kind]?.items.find(i=>i.id===r.payload.itemId)?.name??r.payload.itemId)+' · '+(r.payload.direction==='in'?'Entrée':'Sortie')+' '+r.payload.quantityMilli/1000+' '+r.payload.unit} detail={r.payload.date+' · '+r.payload.reason+' · '+commandStatus[r.status]+(r.message?' · '+r.message:'')}/>)}
+ {rows.filter(r=>!route.stockKind||r.payload.kind===route.stockKind).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).map(r=><Tile key={r.id} title={(stock?.[r.payload.kind]?.items.find(i=>i.id===r.payload.itemId)?.name??r.payload.itemId)+' · '+(r.payload.direction==='purchase'?'Achat':r.payload.direction==='in'?'Entrée':'Sortie')+' '+r.payload.quantityMilli/1000+' '+r.payload.unit} detail={r.payload.date+' · '+r.payload.reason+(r.payload.direction==='purchase'?' · '+(r.payload.amountTotal==null?'Prix à compléter':r.payload.amountTotal+' FCFA'):'')+' · '+commandStatus[r.status]+(r.message?' · '+r.message:'')}/>)}
  {err?<Text style={ui.error}>{err}</Text>:null}
  {!rows.length&&!busy?<Text style={ui.muted}>Aucune déclaration.</Text>:null}
  {next?<Action mode="outline" label="Afficher la suite" disabled={busy} onPress={()=>load(true)}/>:null}

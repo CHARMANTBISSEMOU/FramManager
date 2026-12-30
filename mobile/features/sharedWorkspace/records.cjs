@@ -153,7 +153,7 @@ function createSharedRecords({projectId,auth,fetchImpl=globalThis.fetch,emulator
   if(!doc)return null;
   const f=doc.fields??{},id=doc.name?.split('/').at(-1),status=f.status?.stringValue,writerUid=f.writerUid?.stringValue;
   if(!validCommandId(id)||!['pending','applied','needs_review'].includes(status)||typeof writerUid!=='string'||!writerUid)throw Error('Déclaration de stock illisible.');
-  const payload=fromMilli({kind:f.kind?.stringValue,itemId:f.itemId?.stringValue,unit:f.unit?.stringValue,direction:f.direction?.stringValue,date:f.date?.stringValue,quantityMilli:Number(f.quantityMilli?.integerValue),reason:f.reason?.stringValue});
+  const payload=fromMilli({kind:f.kind?.stringValue,itemId:f.itemId?.stringValue,unit:f.unit?.stringValue,direction:f.direction?.stringValue,date:f.date?.stringValue,quantityMilli:Number(f.quantityMilli?.integerValue),reason:f.reason?.stringValue,...(f.amountTotal!==undefined?{amountTotal:Number(f.amountTotal.integerValue)}:{})});
   return {id,payload,status,writerUid,createdAt:f.createdAt?.timestampValue??null,handledAt:f.handledAt?.timestampValue??null,message:f.message?.stringValue??''};
  }
  async function getStockCommand(scope,id,uid){const s=await identity(uid);return parseCommand(await request(s,stockCommandPath(scope,id),'GET',undefined,true));}
