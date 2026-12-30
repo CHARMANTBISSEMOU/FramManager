@@ -40,7 +40,7 @@ owner.tap(r"Modèles de droits");owner.tap(r"^Gestionnaire$");owner.tap(r"Fermes
 owner.tap_at_bottom(r"Accepter et attribuer les droits");owner.tap(r"^Confirmer$")
 member.home();member.wait(r"Membre.*Gestionnaire",seconds=60)
 
-enter_band(owner);owner.tap(r"^Rapports$");owner.tap(label(today)+r".*non saisi")
+enter_band(owner);owner.tap(r"^Rapports$");owner.tap(r"Saisir des rapports");owner.tap(r"Date de début");owner.tap(label(today));owner.tap(r"Ouvrir les 1 jour")
 owner.fill(r"^Mortalité$","2");owner.fill(r"Aliment consommé \(sacs\)","3")
 owner.tap_at_bottom(r"^Enregistrer$");owner.wait(r"1 rapport enregistré",seconds=45,scroll=True)
 enter_band(member,True);choose_period(member,"Rapports",True)
