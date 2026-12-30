@@ -4,6 +4,7 @@ const {createFirebaseAuth}=require('../mobile/features/access/firebase-auth.cjs'
 const {createPublicDirectory}=require('../mobile/features/publicDirectory/transport.cjs');
 const {createJoinRequests}=require('../mobile/features/publicDirectory/join.cjs');
 const {createSharedRecords}=require('../mobile/features/sharedWorkspace/records.cjs');
+const {bandResult}=require('../mobile/features/sharedWorkspace/result.cjs');
 const {buildGrant}=require('../mobile/features/sharedWorkspace/grant.cjs');
 const {syncOwnerScope}=require('../mobile/features/sharedWorkspace/owner-sync.cjs');
 const {getBand,localRecord}=require('../mobile/features/sharedWorkspace/reconcile.cjs');
@@ -34,9 +35,10 @@ test('Comptable distant : dépenses multiples, correction, suppression immuable,
  state=access.createBand(state,card.id,scope.farmId,{id:scope.bandId,name:'Bande test',type:'Poulets de chair',arrivalDate:'2026-12-01',received:100});
  const row=await joins(member).send({orgId:card.id,companyName:card.name,name:'Comptable fictif',message:'Accès aux dépenses'},mid);
  const grant=buildGrant(access.orgOf(state,card.id),state.session,'accountant',[scope.farmId],[scope.farmId+'/'+scope.bandId]);
- assert.deepEqual(grant.rights,['band.sales','band.expenses','band.expenses.write']);
+ assert.deepEqual(grant.rights,['band.sales','band.expenses','band.expenses.write','band.result']);
  await joins(owner).respond(row.id,'accepted','Accès comptable',oid,grant);
- const api=records(owner),memberApi=records(member),sync=()=>syncOwnerScope({api,scope,kind:'expense',uid:oid,getState:()=>state,commit:async f=>state=f(state)});
+ const cache={};
+ const api=records(owner),memberApi=records(member),sync=()=>syncOwnerScope({api,scope,kind:'expense',uid:oid,cache,getState:()=>state,commit:async f=>state=f(state)});
  const d={date:'2026-12-02',category:'misc',label:'Transport fictif',amount:2000};
  const first=await memberApi.save(scope,'expense','expense-first',d,'expense-op-001',null,mid);
  await memberApi.save(scope,'expense','expense-second',{...d,label:'Bois fictif',category:'heating',amount:5000},'expense-op-002',null,mid);
@@ -53,9 +55,17 @@ test('Comptable distant : dépenses multiples, correction, suppression immuable,
  const history=F+'/v1/projects/'+projectId+'/databases/(default)/documents/frammanagerSharedWorkspacesV1/'+scope.orgId+'/farms/'+scope.farmId+'/bands/'+scope.bandId+'/expenses/expense-second/versions/expense-op-002';
  const old=await fetch(history,{headers:{Authorization:'Bearer '+await member.getIdToken()}});
  assert.equal(old.status,200);assert.equal(JSON.parse((await old.json()).fields.payload.stringValue).amount,5000);
+ const result=bandResult(getBand(state,scope));
+ assert.equal(result.charges,3000);assert.equal(result.balance,-3000);
+ await api.publishResult(scope,{...result,privatePartner:'never publish'},oid);
+ const memberResult=await memberApi.getResult(scope,mid);assert.equal(memberResult.balance,-3000);assert.equal(memberResult.privatePartner,undefined);assert.ok(memberResult.updatedAt);
+ await assert.rejects(memberApi.publishResult(scope,{...result,charges:0,balance:0},mid),/Droits/);
+ await assert.rejects(records(outsider).getResult(scope,outsider.getCurrentUser().uid),/Droits/);
+ await assert.rejects(memberApi.getResult({...scope,bandId:'notGranted'},mid),/Droits/);
  await assert.rejects(memberApi.get(scope,'report',d.date,mid),/Droits/);
  await assert.rejects(memberApi.save(scope,'sale',d.date,{lines:[{id:'line-1',label:'Client',quantity:10,unitPrice:3500,discount:0}]},'expense-op-006',null,mid),/Droits/);
  await assert.rejects(records(outsider).get(scope,'expense','expense-first',outsider.getCurrentUser().uid),/Droits/);
  await joins(owner).respond(row.id,'revoked','Fin de test',oid);
  await assert.rejects(memberApi.get(scope,'expense','expense-first',mid),/Droits/);
+ await assert.rejects(memberApi.getResult(scope,mid),/Droits/);
 });

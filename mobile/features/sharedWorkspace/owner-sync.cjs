@@ -18,11 +18,12 @@ function scopesFor(state,requests,uid){
     const scope={orgId:org.id,farmId,bandId},key=Object.values(scope).join('/');
     const found=byKey.get(key)??{scope,kinds:new Set()};
     for(const kind of ['report','sale','expense'])if(row.grant.rights.includes(rightFor(kind)))found.kinds.add(kind);
+    if(row.grant.rights.includes('band.result'))found.kinds.add('result');
     byKey.set(key,found);
    }
   }
  }
- return [...byKey.values()].map(x=>({...x,kinds:[...x.kinds]}));
+ return [...byKey.values()].map(x=>({...x,kinds:['report','sale','expense','result'].filter(k=>x.kinds.has(k))}));
 }
 function stableOperation(b,kind,date,encoded){
  const mutation=(b.localOutbox??[]).filter(x=>x.kind===kind&&x.key===date).at(-1)?.id;
@@ -32,10 +33,32 @@ function stableOperation(b,kind,date,encoded){
  for(let i=0;i<encoded.length;i++){a=Math.imul(a^encoded.charCodeAt(i),16777619);c=Math.imul(c^encoded.charCodeAt(i),3266489917);}
  return 'history-'+kind+'-'+date.slice(0,45)+'-'+(a>>>0).toString(36)+'-'+(c>>>0).toString(36);
 }
-async function syncOwnerScope({api,scope,kind,uid,getState,commit,alive=()=>true}){
+async function loadScope(api,scope,kind,uid,cache){
+ if(!cache||!api.listChanges){
+  const invalid=[];const items=await collectPages(async c=>{const page=await api.list(scope,kind,c,uid);invalid.push(...(page.invalid??[]));return page;});
+  return {items,invalid};
+ }
+ // Cache lives only within the currently authenticated owner session.
+ // It is replaced only after every page is confirmed; failures retain the prior watermark.
+ const records=new Map(cache.items??[]),bad=new Map(cache.invalid??[]),since=cache.watermark??null;
+ let cursor=null,watermark=since;
+ for(let n=0;n<100;n++){
+  const page=await api.listChanges(scope,kind,since,cursor,uid);
+  for(const row of page.items){records.set(row.date,row);bad.delete(row.date);}
+  for(const row of page.invalid??[]){records.delete(row.date);bad.set(row.date,row);}
+  if(page.last)watermark=page.last.stamp;
+  if(!page.next){cache.items=records;cache.invalid=bad;cache.watermark=watermark;return {items:[...records.values()],invalid:[...bad.values()]};}
+  if(cursor&&cursor.stamp===page.next.stamp&&cursor.date===page.next.date)throw Error('Pagination des changements invalide.');
+  cursor=page.next;
+ }
+ throw Error('Trop de changements à synchroniser en une fois.');
+}
+async function syncOwnerScope({api,scope,kind,uid,getState,commit,alive=()=>true,cache}){
+
  const result={received:0,sent:0,conflicts:[]};
  // list remote data before attempting outgoing changes. No last-write-wins.
- const received=await collectPages(async c=>{const page=await api.list(scope,kind,c,uid);for(const x of page.invalid??[])result.conflicts.push({scope,kind,...x});return page;});
+ const page=await loadScope(api,scope,kind,uid,cache),received=page.items;
+ for(const x of page.invalid)result.conflicts.push({scope,kind,...x});
  const remoteByDate=new Map(received.map(x=>[x.date,x]));
  for(const record of received){
   if(!alive())return result;
@@ -57,9 +80,10 @@ async function syncOwnerScope({api,scope,kind,uid,getState,commit,alive=()=>true
    if(!alive())return result;
    // Don’t acknowledge an edit made while the network request was pending.
    await commit(s=>{const b=getBand(s,scope);if(!alive()||!b||localCanonical(b,kind,date)!==encoded)return s;return noteSynced(s,scope,confirmed);});
+   if(cache?.items)cache.items.set(date,confirmed);
    result.sent++;
   }catch(e){if(e.code==='conflict')result.conflicts.push({scope,kind,date,error:e.message});else throw e;}
  }
  return result;
 }
-module.exports={scopesFor,syncOwnerScope,stableOperation};
+module.exports={scopesFor,syncOwnerScope,stableOperation,loadScope};

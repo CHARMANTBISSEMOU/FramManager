@@ -11,8 +11,8 @@ const {dailyTotals}=require('./totals.cjs');
 const {heatingTotal}=require('../reports/model.cjs');
 const id=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
 const today=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
-const kindTitle={report:'Rapports',sale:'Ventes',expense:'Dépenses manuelles'};
-const right=rightFor;
+const kindTitle={report:'Rapports',sale:'Ventes',expense:'Dépenses manuelles',result:'Résultat'};
+const right=kind=>kind==='result'?'band.result':rightFor(kind);
 const blank=kind=>kind==='expense'?{date:today(),category:'misc',label:'',amount:''}:kind==='report'?{deaths:'',consumed:'',sacks:'',ration:'',heating:'',observations:'',products:[]}:{lines:[{id:id(),label:'',quantity:'',unitPrice:'',discount:'0'}]};
 const text=v=>v==null?'':String(v);
 export function RemoteMemberships({rows,go,localIds=[]}){
@@ -47,8 +47,9 @@ export default function SharedScreens({route,go,back}){
   {Object.entries(farm.bands).map(([bid,b])=><Tile key={bid} title={b.name} onPress={()=>go({...route,name:'shared-band',bandId:bid})}/>)}
   {!Object.keys(farm.bands).length?<Text style={ui.muted}>Aucune bande attribuée.</Text>:null}</>;
  if(!band)return <Intro title="Bande non autorisée"/>;
- if(route.name==='shared-band')return <><Intro title={band.name} kicker={farm.name}/>{Object.entries(kindTitle).filter(([k])=>hasRight(grant,route.farmId,route.bandId,right(k))).map(([k,t])=><Tile key={k} title={t} onPress={()=>go({...route,name:k==='expense'?'shared-expenses':'shared-period',kind:k})}/>)}</>;
+ if(route.name==='shared-band')return <><Intro title={band.name} kicker={farm.name}/>{Object.entries(kindTitle).filter(([k])=>hasRight(grant,route.farmId,route.bandId,right(k))).map(([k,t])=><Tile key={k} title={t} onPress={()=>go({...route,name:k==='result'?'shared-result':k==='expense'?'shared-expenses':'shared-period',kind:k})}/>)}</>;
  if(!hasRight(grant,route.farmId,route.bandId,right(route.kind)))return <Intro title="Droit de consultation absent"/>;
+ if(route.name==='shared-result')return <Result uid={uid} route={route} title={band.name}/>;
  if(route.name==='shared-period')return <><Intro title={kindTitle[route.kind]} kicker={band.name}/><Field label="Date de consultation ou de saisie" value={date} onChangeText={D} placeholder="AAAA-MM-JJ"/>
   <Action label="Ouvrir cette journée" disabled={!validDate(date)||date<band.arrivalDate} onPress={()=>go({...route,name:'shared-entry',date})}/></>;
  const writable=hasRight(grant,route.farmId,route.bandId,right(route.kind)+'.write');
@@ -56,6 +57,26 @@ export default function SharedScreens({route,go,back}){
  return <Entry key={[uid,route.orgId,route.farmId,route.bandId,route.kind,route.date].join('/')} uid={uid} route={route} writable={writable} title={band.name} band={band} back={back}/>;
 }
 
+function Result({uid,route,title}){
+ const [value,V]=useState(null),[error,E]=useState(''),[loading,L]=useState(true),busy=useRef(false),alive=useRef(true);
+ const scope={orgId:route.orgId,farmId:route.farmId,bandId:route.bandId};
+ async function load(){
+  if(busy.current)return;busy.current=true;L(true);
+  try{const result=await cloudServices.sharedRecords.getResult(scope,uid);if(alive.current){V(result);E('');}}
+  catch(e){if(alive.current){V(null);E(e.message);}}
+  finally{busy.current=false;if(alive.current)L(false);}
+ }
+ useEffect(()=>{alive.current=true;void load();const timer=setInterval(()=>{if(AppState.currentState==='active')void load();},12000);return()=>{alive.current=false;clearInterval(timer);};},[uid,route.orgId,route.farmId,route.bandId]);
+ const fmt=n=>new Intl.NumberFormat('fr-FR',{maximumFractionDigits:3}).format(n);
+ const cash=n=>fmt(n)+' FCFA';
+ return <><Intro title="Résultat de la bande" kicker={title} caption="Bilan calculé depuis les écritures du PDG. Consultation uniquement."/>
+ {value?<><Tile tint title={value.balance<0?'Perte':'Bénéfice'} detail={cash(value.balance)+(value.provisional?' · Provisoire':' · Final')}/>
+ <View style={ui.pair}><View style={ui.fill}><Tile title="Ventes" detail={cash(value.sales)}/></View><View style={ui.fill}><Tile title="Charges" detail={cash(value.charges)}/></View></View>
+ <Section>Indicateurs</Section>
+ {[[['Sujets reçus',value.received],['Quantité actuelle',value.live]],[['Mortalités',value.deaths],['Aliment (sacs)',value.sacks]],[['Poulets consommés',value.consumed],['Charges non valorisées',value.unpriced]]].map((row,i)=><View key={i} style={ui.pair}>{row.map(([label,n])=><View key={label} style={ui.fill}><Tile title={label} detail={fmt(n)}/></View>)}</View>)}
+ <Text style={ui.muted}>Dernière publication : {value.updatedAt?new Date(value.updatedAt).toLocaleString('fr-FR'):'non datée'}.</Text></>:<Text style={ui.muted}>{error|| (loading?'Chargement…':'Le PDG doit encore synchroniser le bilan.')}</Text>}
+ <Action mode="outline" label="Actualiser" disabled={loading} onPress={load}/></>;
+}
 const expenseCategories={misc:'Autre dépense',heating:'Chauffage',feedManual:'Achat d’aliment'};
 const draftPrefix=(uid,scope,kind='expense')=>'frammanager.shared.draft.'+[uid,scope.orgId,scope.farmId,scope.bandId,kind].join('.');
 function ExpenseList({uid,route,title,writable,go}){

@@ -55,10 +55,14 @@ jobs:
           sudo chmod 666 /dev/kvm
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' | head -1)"
           test -x "$SDKMANAGER"
-          "$SDKMANAGER" 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64'
+          "$SDKMANAGER" 'platform-tools' 'emulator' 'system-images;android-30;default;x86_64'
           "$ANDROID_HOME/emulator/emulator" -accel-check
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           df -h .
+      - name: Start both Android emulators before compilation
+        timeout-minutes: 15
+        run: |
+          bash qa/android/start-emulators.sh
       - name: Build embedded JS Android APK for emulator
         working-directory: mobile/android
         run: ./gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon --stacktrace
@@ -69,24 +73,19 @@ jobs:
           APKANALYZER="$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/apkanalyzer' | head -1)"
           [ -n "$APKANALYZER" ]
           "$APKANALYZER" manifest application-id "$apk" | grep -Fx com.charmantbissemou.frammanagerrecette
-      - name: Start two Android emulators and install isolated APK
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frammanager-isolated-android-apk
+          path: mobile/android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 1
+          if-no-files-found: error
+      - name: Install APK on both verified emulators
         run: |
           set -eux
-          AVDMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/avdmanager' | head -1)"
-          test -x "$AVDMANAGER"
-          echo no | "$AVDMANAGER" create avd --force --name framqa-owner --package 'system-images;android-35;google_apis;x86_64' --device pixel_2
-          echo no | "$AVDMANAGER" create avd --force --name framqa-member --package 'system-images;android-35;google_apis;x86_64' --device pixel_2
-          "$ANDROID_HOME/emulator/emulator" -avd framqa-owner -port 5554 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 1536 -cores 2 > /tmp/fram-owner-emu.log 2>&1 &
-          "$ANDROID_HOME/emulator/emulator" -avd framqa-member -port 5556 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 1536 -cores 2 > /tmp/fram-member-emu.log 2>&1 &
           for d in emulator-5554 emulator-5556; do
-            timeout 300 adb -s "$d" wait-for-device
-            for n in $(seq 1 90); do
-              [ "$(adb -s "$d" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break
-              sleep 5
-            done
-            test "$(adb -s "$d" shell getprop sys.boot_completed | tr -d '\r')" = 1
-            adb -s "$d" shell input keyevent 82
-            adb -s "$d" install -r mobile/android/app/build/outputs/apk/release/app-release.apk
+            timeout 20 adb -s "$d" shell service check package
+            timeout 120 adb -s "$d" install -r mobile/android/app/build/outputs/apk/release/app-release.apk
+            timeout 15 adb -s "$d" shell pm path com.charmantbissemou.frammanagerrecette
           done
       - uses: actions/setup-java@v4
         with:
@@ -100,11 +99,12 @@ jobs:
           /tmp/fram-firebase-cli/node_modules/.bin/firebase emulators:exec --project demo-frammanager --only auth,firestore 'node ../qa/android/seed-accounts.cjs && python3 ../qa/android/native-recipe.py'
       - name: Collect native logs even on failure
         if: always()
+        timeout-minutes: 3
         run: |
           mkdir -p qa/android/evidence
           for d in emulator-5554 emulator-5556; do
-            adb -s "$d" logcat -d -t 3000 > "qa/android/evidence/$d.log" 2>/dev/null || true
-            adb -s "$d" exec-out screencap -p > "qa/android/evidence/$d-final.png" 2>/dev/null || true
+            timeout 15 adb -s "$d" logcat -d -t 3000 > "qa/android/evidence/$d.log" 2>/dev/null || true
+            timeout 15 adb -s "$d" exec-out screencap -p > "qa/android/evidence/$d-final.png" 2>/dev/null || true
           done
           cp /tmp/fram-*-emu.log qa/android/evidence/ || true
       - uses: actions/upload-artifact@v4

@@ -8,8 +8,8 @@
     function directoryGrantValid(g) {
       return g is map && g.keys().hasOnly(['role','rights','farms'])
         && g.role is string && g.role.size() >= 2 && g.role.size() <= 70
-        && g.rights is list && g.rights.size() <= 6
-        && g.rights.hasOnly(['band.reports','band.reports.write','band.sales','band.sales.write','band.expenses','band.expenses.write'])
+        && g.rights is list && g.rights.size() <= 7
+        && g.rights.hasOnly(['band.reports','band.reports.write','band.sales','band.sales.write','band.expenses','band.expenses.write','band.result'])
         && (!g.rights.hasAny(['band.reports.write']) || g.rights.hasAny(['band.reports']))
         && (!g.rights.hasAny(['band.sales.write']) || g.rights.hasAny(['band.sales']))
         && (!g.rights.hasAny(['band.expenses.write']) || g.rights.hasAny(['band.expenses']))

@@ -6,7 +6,7 @@ import {cloudServices} from '../cloudBackup/services';
 import {markDirectoryResponseRead} from './useDirectoryAlerts';
 const access=require('../access/model.cjs');
 const {buildGrant,sharedRights}=require('../sharedWorkspace/grant.cjs');
-const rightsLabel={'band.reports':'Rapports · lecture','band.reports.write':'Rapports · saisie','band.sales':'Ventes · lecture','band.sales.write':'Ventes · saisie','band.expenses':'Dépenses · lecture','band.expenses.write':'Dépenses · saisie'};
+const rightsLabel={'band.reports':'Rapports · lecture','band.reports.write':'Rapports · saisie','band.sales':'Ventes · lecture','band.sales.write':'Ventes · saisie','band.expenses':'Dépenses · lecture','band.expenses.write':'Dépenses · saisie','band.result':'Résultat · lecture'};
 const label=status=>({pending:'En attente de réponse',accepted:'Demande acceptée',refused:'Demande refusée',revoked:'Accès retiré'}[status]??'Demande');
 const auth=()=>cloudServices?.auth;
 const api=()=>cloudServices?.joinRequests;
@@ -113,7 +113,7 @@ export function JoinDetail({state,route,go}){
   {row?<><RequestSummary row={row} owner={owner}/>
    {!owner&&row.status==='accepted'&&row.grant?<Action label="Ouvrir l’entreprise" onPress={()=>go({name:'shared-company',orgId:row.orgId})}/>:null}
    {owner&&['pending','accepted'].includes(row.status)?<>
-    <Section>Rôle et accès</Section><Text style={ui.muted}>Sélectionnez les fermes et bandes accessibles. Aucun accès aux données non sélectionnées. Les droits actuellement pris en charge concernent les rapports, les ventes et les dépenses manuelles.</Text>
+    <Section>Rôle et accès</Section><Text style={ui.muted}>Sélectionnez les fermes et bandes accessibles. Aucun accès aux données non sélectionnées. Les droits actuellement pris en charge concernent les rapports, les ventes, les dépenses manuelles et le résultat.</Text>
     {[{id:'guest',label:'Invité · consultation de la fiche',rights:[]},...(org.roles??[])].map(r=><Tile key={r.id} title={(role===r.id?'✓ ':'')+r.label} detail={(r.rights??[]).filter(x=>sharedRights.includes(x)).map(x=>rightsLabel[x]).join(' · ')||'Entreprise uniquement'} onPress={()=>Role(r.id)}/>)}
     {org.farms.map(f=><React.Fragment key={f.id}><Toggle title={f.name} value={farms.includes(f.id)} onChange={v=>{Farms(old=>v?[...new Set([...old,f.id])]:old.filter(x=>x!==f.id));if(!v)Bands(old=>old.filter(x=>!x.startsWith(f.id+'/')));}}/>
      {farms.includes(f.id)?f.bands.filter(b=>!b.archived).map(b=><Toggle key={b.id} title={b.name} value={bands.includes(f.id+'/'+b.id)} onChange={v=>Bands(old=>v?[...new Set([...old,f.id+'/'+b.id])]:old.filter(x=>x!==f.id+'/'+b.id))}/>):null}</React.Fragment>)}

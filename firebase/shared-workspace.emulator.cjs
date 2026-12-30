@@ -48,8 +48,9 @@ test('two independent accounts: invite, explicit scoped grant, submit report and
  assert.equal(remote.revision,1);assert.equal(remote.payload.sacks,3.5);
  const ownerRow=await records(owner).get(scope,'report',date,oid);assert.deepEqual(ownerRow,remote);
  assert.equal((await records(owner).list(scope,'report',null,oid)).items.length,1);
- const sync=kind=>syncOwnerScope({api:records(owner),scope,kind,uid:oid,getState:()=>state,commit:async fn=>{state=fn(state);return state;}});
- assert.equal((await sync('report')).received,1);assert.equal(getBand(state,scope).live,97);assert.equal(getBand(state,scope).sacks,3.5);
+ const caches={report:{},sale:{}};
+ const sync=kind=>syncOwnerScope({api:records(owner),scope,kind,uid:oid,cache:caches[kind],getState:()=>state,commit:async fn=>{state=fn(state);return state;}});
+ assert.equal((await sync('report')).received,1);assert.ok(caches.report.watermark);assert.equal(getBand(state,scope).live,97);assert.equal(getBand(state,scope).sacks,3.5);
  assert.strictEqual(receiveRecord(state,scope,ownerRow),state);
  assert.deepEqual(await records(member).save(scope,'report',date,draft,'test-op-00001',null,mid),remote);
  await assert.rejects(records(owner).save(scope,'report',date,{...draft,deaths:4},'test-op-00002',null,oid),/autre saisie/);

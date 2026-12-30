@@ -20,6 +20,21 @@
         && d.updatedAt == request.time;
     }
     // Minimal report product catalogue; never publishes purchase prices or stock levels.
+    // The result is a read-only projection of the owner's calculated totals,
+    // not a copy of the farm's underlying private accounting or counterparties.
+    match /frammanagerSharedWorkspacesV1/{org}/farms/{farm}/bands/{band}/meta/band-result {
+      allow get: if sharedRight(org,farm,band,'band.result');
+      allow create, update: if directoryIsOwner(org)
+        && request.resource.data.keys().hasOnly(['received','live','deaths','consumed','sacks','charges','sales','balance','unpriced','provisional','updatedAt'])
+        && request.resource.data.received is int && request.resource.data.live is int
+        && request.resource.data.deaths is int && request.resource.data.consumed is int
+        && request.resource.data.sacks is number && request.resource.data.charges is number
+        && request.resource.data.sales is number && request.resource.data.balance is number
+        && request.resource.data.unpriced is int && request.resource.data.provisional is bool
+        && request.resource.data.balance == request.resource.data.sales - request.resource.data.charges
+        && request.resource.data.updatedAt == request.time;
+      allow list, delete: if false;
+    }
     match /frammanagerSharedWorkspacesV1/{org}/farms/{farm}/bands/{band}/meta/report-catalog {
       allow get: if sharedRight(org,farm,band,'band.reports');
       allow create, update: if directoryIsOwner(org)

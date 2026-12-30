@@ -29,3 +29,19 @@ test('only explicitly accepted scopes owned by the current linked account are sy
  assert.deepEqual(scopesFor(s,[r], 'outsider'),[]);
  assert.deepEqual(scopesFor(s,[{...r,status:'revoked'}], 'owner'),[]);
 });
+test('incremental cache keeps unchanged rows, rereads only last timestamp, and preserves watermark on failure',async()=>{
+ const {loadScope}=require('./owner-sync.cjs'),cache={};
+ const rows=[{date:'2026-12-01',revision:1},{date:'2026-12-02',revision:1}];
+ let calls=[],phase=0;
+ const api={listChanges:async(s,k,since,after)=>{
+  calls.push({since,after});
+  if(phase===0)return after?{items:[rows[1]],invalid:[],last:{stamp:'2026-12-02T00:00:00Z',date:rows[1].date},next:null}:{items:[rows[0]],invalid:[],last:{stamp:'2026-12-01T00:00:00Z',date:rows[0].date},next:{stamp:'2026-12-01T00:00:00Z',date:rows[0].date}};
+  if(phase===1)throw Error('offline');
+  return {items:[{...rows[0],revision:2}],invalid:[],last:{stamp:'2026-12-03T00:00:00Z',date:rows[0].date},next:null};
+ }};
+ assert.equal((await loadScope(api,scope,'report','owner',cache)).items.length,2);
+ assert.equal(cache.watermark,'2026-12-02T00:00:00Z');
+ phase=1;await assert.rejects(loadScope(api,scope,'report','owner',cache),/offline/);assert.equal(cache.watermark,'2026-12-02T00:00:00Z');
+ phase=2;const next=await loadScope(api,scope,'report','owner',cache);
+ assert.equal(next.items.length,2);assert.equal(next.items.find(r=>r.date===rows[0].date).revision,2);assert.equal(cache.watermark,'2026-12-03T00:00:00Z');assert.equal(calls.at(-1).since,'2026-12-02T00:00:00Z');
+});

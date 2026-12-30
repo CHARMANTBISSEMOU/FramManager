@@ -2,6 +2,7 @@
 const {idOK}=require('../publicDirectory/model.cjs');
 const reports=require('../reports/model.cjs'),sales=require('../sales/model.cjs');
 const {validatedCatalog}=require('./catalog.cjs');
+const {validateResult}=require('./result.cjs');
 const MAX_BYTES=18000,LIMIT=30;
 const validDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
 const names={report:'reports',sale:'sales',expense:'expenses'};
@@ -81,6 +82,25 @@ function createSharedRecords({projectId,auth,fetchImpl=globalThis.fetch,emulator
   for(const doc of docs){const date=doc.name?.split('/').at(-1);try{items.push(parse(doc,kind,date));}catch{invalid.push({date,error:'Déclaration distante non conforme : isolée sans écraser les données locales.'});}}
   return {items,invalid,next:docs.length===LIMIT?docs.at(-1).name.split('/').at(-1):null};
  }
+ // Server-timed changes, including updates to older dates and expense tombstones.
+ // The next poll includes the last timestamp again to avoid losing equal-time writes.
+ async function listChanges(scope,kind,since=null,after=null,expectedUid){
+  const s=await identity(expectedUid),parent=path(scope,kind);
+  const query={from:[{collectionId:names[kind]}],orderBy:[{field:{fieldPath:'updatedAt'},direction:'ASCENDING'},{field:{fieldPath:'__name__'},direction:'ASCENDING'}],limit:LIMIT};
+  if(since)query.where={fieldFilter:{field:{fieldPath:'updatedAt'},op:'GREATER_THAN_OR_EQUAL',value:{timestampValue:since}}};
+  if(after)query.startAt={values:[{timestampValue:after.stamp},{referenceValue:root+path(scope,kind,after.date)}],before:false};
+  const rows=await request(s,parent+':runQuery','POST',{structuredQuery:query});
+  if(!Array.isArray(rows))throw Error('Liste des changements indisponible.');
+  const docs=rows.flatMap(r=>r.document?[r.document]:[]),items=[],invalid=[];
+  let last=null;
+  for(const doc of docs){
+   const date=doc.name?.split('/').at(-1),stamp=doc.fields?.updatedAt?.timestampValue;
+   if(!validKey(kind,date)||typeof stamp!=='string'||!Number.isFinite(Date.parse(stamp)))throw Error('Position de synchronisation invalide.');
+   last={stamp,date};
+   try{items.push(parse(doc,kind,date));}catch{invalid.push({date,error:'Déclaration distante non conforme : isolée sans écraser les données locales.'});}
+  }
+  return {items,invalid,last,next:docs.length===LIMIT?last:null};
+ }
  async function save(scope,kind,date,payload,mutationId,baseRevision,expectedUid){
   if(!validMutation(mutationId)||!(baseRevision===null||Number.isSafeInteger(baseRevision)&&baseRevision>=1))throw Error('Révision invalide.');
   const encoded=encodePayload(kind,date,payload),p=path(scope,kind,date),s=await identity(expectedUid);
@@ -121,6 +141,32 @@ function createSharedRecords({projectId,auth,fetchImpl=globalThis.fetch,emulator
   const saved=parseCatalog(await request(s,p,'GET',undefined,true));if(JSON.stringify(saved)!==raw)throw Error('Catalogue non confirmé.');
   return {published:true};
  }
- return {get,list,save,getCatalog,publishCatalog};
+ function resultPath(scope){return path(scope,'report')+'/meta/band-result';}
+ function parseResult(doc){
+  if(!doc)return null;
+  const f=doc.fields??{},value={};
+  for(const k of ['received','live','deaths','consumed','sacks','charges','sales','balance','unpriced']){
+   if(f[k]?.integerValue===undefined&&f[k]?.doubleValue===undefined)throw Error('Bilan en ligne illisible.');
+   value[k]=Number(f[k].integerValue??f[k].doubleValue);
+  }
+  value.provisional=f.provisional?.booleanValue;
+  return {...validateResult(value),updatedAt:f.updatedAt?.timestampValue??null};
+ }
+ async function getResult(scope,expectedUid){
+  const s=await identity(expectedUid);return parseResult(await request(s,resultPath(scope),'GET',undefined,true));
+ }
+ async function publishResult(scope,result,expectedUid){
+  const value=validateResult(result),s=await identity(expectedUid),p=resultPath(scope);
+  const current=await request(s,p,'GET',undefined,true);
+  const before=parseResult(current);
+  if(before&&JSON.stringify(validateResult(before))===JSON.stringify(value))return {unchanged:true};
+  const fields=Object.fromEntries(Object.entries(value).map(([k,v])=>[k,typeof v==='boolean'?{booleanValue:v}:Number.isSafeInteger(v)?intValue(v):{doubleValue:v}]));
+  const writes=[{update:{name:root+p,fields},currentDocument:current?{updateTime:current.updateTime}:{exists:false},updateTransforms:[{fieldPath:'updatedAt',setToServerValue:'REQUEST_TIME'}]}];
+  await request(s,':commit','POST',{writes});
+  const confirmed=parseResult(await request(s,p,'GET',undefined,true));
+  if(!confirmed||JSON.stringify(validateResult(confirmed))!==JSON.stringify(value))throw Error('Bilan non confirmé.');
+  return {published:true};
+ }
+ return {get,list,listChanges,save,getCatalog,publishCatalog,getResult,publishResult};
 }
 module.exports={createSharedRecords,normalize,encodePayload,parse,validDate,validKey,rightFor,MAX_BYTES};

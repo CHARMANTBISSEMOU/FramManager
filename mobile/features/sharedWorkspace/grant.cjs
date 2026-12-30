@@ -3,7 +3,7 @@ const {idOK}=require('../publicDirectory/model.cjs');
 const access=require('../access/model.cjs');
 // Only modules whose remote granular records are implemented can be granted.
 // Sending an invitation never exposes backups, capital or unrelated farms.
-const sharedRights=['band.reports','band.reports.write','band.sales','band.sales.write','band.expenses','band.expenses.write'];
+const sharedRights=['band.reports','band.reports.write','band.sales','band.sales.write','band.expenses','band.expenses.write','band.result'];
 const validName=v=>typeof v==='string'&&v.trim().length>1&&v.length<=70;
 function validateGrant(grant){
  if(!grant||!validName(grant.role)||!Array.isArray(grant.rights)||grant.rights.length>sharedRights.length||

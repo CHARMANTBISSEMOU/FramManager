@@ -1,0 +1,21 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const a=require('../access/model.cjs'),{createLocalProfile}=require('../access/local-profile.cjs'),{bandResult,validateResult}=require('./result.cjs'),{buildGrant}=require('./grant.cjs'),{scopesFor}=require('./owner-sync.cjs');
+const reports=require('../reports/model.cjs'),sales=require('../sales/model.cjs');
+test('Director grant and private financial projection match owner ledger',()=>{
+ const scope={orgId:'org',farmId:'farm',bandId:'band'};
+ let s=createLocalProfile(a.initialState(),'local-owner-result-001','PDG fictif');
+ s=a.createCompany(s,{id:'org',name:'Entreprise'});
+ s=a.updatePublicProfile(s,'org',{published:true,description:'Fiche',onlineUid:'cloud-a'});
+ s=a.createFarm(s,'org',{id:'farm',name:'Ferme'});
+ s=a.createBand(s,'org','farm',{id:'band',name:'Bande',type:'Poulets de chair',arrivalDate:'2026-12-01',received:100});
+ const g=buildGrant(a.orgOf(s,'org'),s.session,'director',['farm'],['farm/band']);
+ assert.deepEqual(g.rights,['band.result']);
+ assert.deepEqual(scopesFor(s,[{orgId:'org',status:'accepted',grant:g}],'cloud-a'),[{scope,kinds:['result']}]);
+ let b=a.orgOf(s,'org').farms[0].bands[0];
+ b=reports.addExpense(b,{id:'fictitious-expense',date:'2026-12-02',category:'misc',label:'Transport fictif',amount:2000});
+ b=sales.saveSale(b,'2026-12-02',[{id:'fake-line',label:'Client fictif',quantity:10,unitPrice:3500,discount:0}],'fake-sale-000');
+ const r=bandResult({...b,private:'hidden'});
+ assert.equal(r.charges,2000);assert.equal(r.sales,35000);assert.equal(r.balance,33000);assert.equal(r.live,90);assert.equal(r.provisional,true);assert.equal(r.private,undefined);
+ assert.throws(()=>validateResult({...r,balance:0}),/incohérent/);
+});

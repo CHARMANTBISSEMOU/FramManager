@@ -3,6 +3,8 @@ import {AppState} from 'react-native';
 import {cloudServices} from '../cloudBackup/services';
 const {scopesFor,syncOwnerScope}=require('./owner-sync.cjs');
 const {reportCatalog}=require('./catalog.cjs');
+const {bandResult}=require('./result.cjs');
+const {getBand}=require('./reconcile.cjs');
 export default function useOwnerSync(state,commit,directory,ready){
  const latest=useRef({state,commit,directory}),running=useRef(false),[status,S]=useState({conflicts:[],error:null,checkedAt:null});
  latest.current={state,commit,directory};
@@ -10,7 +12,7 @@ export default function useOwnerSync(state,commit,directory,ready){
  const scopeKey=JSON.stringify(scopesFor(state,directory.received??[],uid));
  useEffect(()=>{
   if(!cloudServices)return;
-  let active=true;const catalogs=new Map();
+  let active=true;const catalogs=new Map(),records=new Map();
   S({conflicts:[],error:null,checkedAt:null});
   const run=async()=>{
    if(!active||!ready||!uid||!cloudServices||running.current||AppState.currentState!=='active')return;
@@ -22,8 +24,15 @@ export default function useOwnerSync(state,commit,directory,ready){
     for(const {scope,kinds} of scopes)for(const kind of kinds){
      if(!alive())return;
      try{
+      if(kind==='result'){
+       const b=getBand(latest.current.state,scope);if(!b)continue;
+       const value=bandResult(b),key='result:'+JSON.stringify(scope),signature=JSON.stringify(value),prior=catalogs.get(key);
+       if(prior?.signature!==signature||Date.now()-prior.checkedAt>300000){await cloudServices.sharedRecords.publishResult(scope,value,uid);catalogs.set(key,{signature,checkedAt:Date.now()});}
+       continue;
+      }
       if(kind==='report')try{const items=reportCatalog(latest.current.state,scope),key=JSON.stringify(scope),signature=JSON.stringify(items),prior=catalogs.get(key);if(prior?.signature!==signature||Date.now()-prior.checkedAt>300000){await cloudServices.sharedRecords.publishCatalog(scope,items,uid);catalogs.set(key,{signature,checkedAt:Date.now()});}}catch(e){error=e.message;}
-      const result=await syncOwnerScope({api:cloudServices.sharedRecords,scope,kind,uid,getState:()=>latest.current.state,commit:async f=>{const next=await latest.current.commit(f);latest.current.state=next;return next;},alive});
+      const cacheKey=JSON.stringify(scope)+':'+kind,cache=records.get(cacheKey)??{};records.set(cacheKey,cache);
+      const result=await syncOwnerScope({api:cloudServices.sharedRecords,scope,kind,uid,cache,getState:()=>latest.current.state,commit:async f=>{const next=await latest.current.commit(f);latest.current.state=next;return next;},alive});
       conflicts.push(...result.conflicts);
      }catch(e){error=e.message;}
     }
