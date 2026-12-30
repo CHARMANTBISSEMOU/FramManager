@@ -26,6 +26,11 @@ function renameCompany(s,id,rawName){
  if(title===o.name)return s;
  return patchOrg(s,id,old=>({...old,name:title}));
 }
+function updatePublicProfile(s,id,{published,description,onlineUid=null}){
+ const o=orgOf(s,id);check(o&&o.owner===s.session&&memberOf(o,s.session),'Seul le PDG peut modifier la fiche publique.');
+ const desc=String(description??'').trim();check(desc.length<=240,'Description trop longue.');
+ return patchOrg(s,id,old=>({...old,published:published===true,description:desc,directoryOnlineUid:published&&onlineUid?onlineUid:null}));
+}
 function updateCompanyPhoto(s,id,photo){
  const o=orgOf(s,id);check(o&&o.owner===s.session&&memberOf(o,s.session),'Seul le PDG peut modifier la photo du profil.');
  check(photo===null||/^file:\/\/[^\r\n]+$/i.test(photo),'Photo locale invalide.');
@@ -186,4 +191,4 @@ function addMessage(s,id,text) {
  const message={author:s.session,text:label(text,500)};
  return {...s,requests:s.requests.map(x=>x.id===id?{...x,messages:[...x.messages,message]}:x)};
 }
-module.exports={all,initialState,orgOf,memberOf,can,canFarm,canBand,companies,directory,publicCard,activeBands,createCompany,renameCompany,updateCompanyPhoto,createFarm,updateFarm,addFarmCatalogItem,createBand,updateBand,archiveBand,canTrashBand,trashBand,trashEntries,restoreBand,revokeFarm,manageMember,saveRole,rotateCode,lookupInvitation,acceptInvitation,requestAccess,decideAccess,addMessage};
+module.exports={all,initialState,orgOf,memberOf,can,canFarm,canBand,companies,directory,publicCard,activeBands,createCompany,renameCompany,updatePublicProfile,updateCompanyPhoto,createFarm,updateFarm,addFarmCatalogItem,createBand,updateBand,archiveBand,canTrashBand,trashBand,trashEntries,restoreBand,revokeFarm,manageMember,saveRole,rotateCode,lookupInvitation,acceptInvitation,requestAccess,decideAccess,addMessage};

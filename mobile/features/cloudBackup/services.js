@@ -2,6 +2,7 @@ import {Platform} from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 const {createFirebaseAuth}=require('../access/firebase-auth.cjs');
 const {createFirestoreBackup}=require('./firestore.cjs');
+const {createPublicDirectory}=require('../publicDirectory/transport.cjs');
 const {createBackupSync}=require('./sync.cjs');
 const {createActivityReporting}=require('./admin-activity.cjs');
 const {createLocalSyncDiagnostics}=require('./local-diagnostics.cjs');
@@ -19,12 +20,13 @@ function configure(){
   }:undefined;
   const auth=createFirebaseAuth({projectId,apiKey,sessionStore});
   const backup=createFirestoreBackup({projectId,auth});
+  const publicDirectory=createPublicDirectory({projectId,auth});
   const syncDiagnostics=createLocalSyncDiagnostics({getIdentity:()=>{const u=auth.getCurrentUser();return u?u.uid+':'+auth.getSessionVersion():null;}});
   const diagnosticDelivery=process.env.EXPO_PUBLIC_FRAMMANAGER_SYNC_DIAGNOSTICS==='true'?createDiagnosticDelivery({auth,transport:createDiagnosticsTransport({projectId,auth})}):null;
   const activityReporting=process.env.EXPO_PUBLIC_FRAMMANAGER_SYNC_DIAGNOSTICS==='true'?createActivityReporting({projectId,auth}):null;
   auth.subscribe(()=>{syncDiagnostics.refresh();diagnosticDelivery?.refresh();activityReporting?.refresh();});
   const onDiagnostic=row=>{syncDiagnostics.add(row);if(diagnosticDelivery?.add(row))diagnosticDelivery.flush();};
-  return {auth,backup,syncDiagnostics,diagnosticDelivery,activityReporting,sync:createBackupSync({auth,backup,onDiagnostic,onVerified:()=>diagnosticDelivery?.resolved()})};
+  return {auth,backup,publicDirectory,syncDiagnostics,diagnosticDelivery,activityReporting,sync:createBackupSync({auth,backup,publicDirectory,onDiagnostic,onVerified:()=>diagnosticDelivery?.resolved()})};
  }catch{return null;}
 }
 export const cloudServices=configure();

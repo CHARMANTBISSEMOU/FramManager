@@ -16,7 +16,7 @@ jobs:
     params:
       platform: android
       channel: preview
-      message: "Comptes partenaires : capital global, mouvements entre fermes, historique et droits"
+      message: "Annuaire public Firebase : publication des fiches et consultation sur tous les téléphones"
     hooks:
       before_update:
         - run: |

@@ -70,7 +70,7 @@ function exportFile(state,at=new Date().toISOString()){
  const omission={membres:0,invitations:0,messages:0,demandes:state.requests.length,liaisons:0,fichiers:0};
  const organisations=state.organisations.map(o=>{
   omission.membres+=o.members.length-1;omission.invitations+=(o.invitations??[]).length;omission.messages+=(o.companyChat??[]).length;
-  const {companyChat,...business}=o;
+  const {companyChat,directoryOnlineUid,...business}=o;
   return {...business,published:false,invitations:[],members:[{id:state.session,name:state.localProfile.name,role:'owner',active:true,farms:[],bands:[]}]};
  });
  const candidate={schema:1,session:state.session,localProfile:{id:state.session,name:state.localProfile.name},organisations,requests:[],feedStores:state.feedStores??[],

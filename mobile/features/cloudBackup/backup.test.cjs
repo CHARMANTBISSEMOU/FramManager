@@ -276,3 +276,19 @@ test('copie distante absente après suppression : recrée uniquement si elle res
  assert.equal((await sync.flush(io)).revision,1);
  assert.equal((await t.service.verify(local,'userA')).matched,true);
 });
+test('réinitialisation retire uniquement les fiches publiées sous le compte courant',async()=>{
+ const {createBackupSync}=require('./sync.cjs'),t=testApi(),auth={getCurrentUser:()=>({uid:'userA',emailVerified:true})};
+ let origin=fixture();origin.organisations[0].published=true;origin.organisations[0].directoryOnlineUid='userA';
+ origin=createCompany(origin,{id:'private-fake',name:'Entreprise privée'});
+ const receipt=await t.service.save(origin,null,'userA');let local={...origin,cloudBackupMeta:{...receipt,localMutation:0}};
+ const db=createLocalState({getItem:async()=>JSON.stringify(local),setItem:async(_,raw)=>{local=JSON.parse(raw);}});await db.load();
+ const cleared=[];let fail=true;
+ const publicDirectory={remove:async(id,uid)=>{cleared.push([id,uid]);if(fail)throw Error('Annuaire inaccessible');return true;}};
+ const sync=createBackupSync({auth,backup:t.service,publicDirectory});
+ const io={getState:()=>local,commit:f=>db.commit(f),expectedUid:'userA',expectedMutation:0,confirmation:'EFFACER',operationId:'test-reset-public',newProfileId:'local-reset-test'};
+ await assert.rejects(sync.resetWorkspace(io),/Annuaire inaccessible/);
+ assert.equal(local.organisations.length,2);assert.equal((await t.service.read()).state.organisations.length,2);
+ fail=false;await sync.resetWorkspace({...io,operationId:'test-reset-public-retry'});
+ assert.deepEqual(local.organisations,[]);
+ assert.deepEqual(cleared,[['org','userA'],['org','userA']]);
+});

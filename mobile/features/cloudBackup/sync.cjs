@@ -5,7 +5,7 @@ const conflicts=require('./conflict.cjs');
 const errorCode=e=>e?.code==='conflict'?'sync-conflict':
  ['invalid','unconfirmed'].includes(e?.code)?'sync-verification-failed':
  e?.code==='local-receipt'?'storage-write-failed':null;
-function createBackupSync({auth,backup,onDiagnostic=()=>{},onVerified=()=>{}}){
+function createBackupSync({auth,backup,publicDirectory,onDiagnostic=()=>{},onVerified=()=>{}}){
  let queue=Promise.resolve();
  const serial=work=>{const run=queue.then(work);queue=run.catch(()=>{});return run;};
  function identity(getState,expectedUid){
@@ -131,6 +131,13 @@ function createBackupSync({auth,backup,onDiagnostic=()=>{},onVerified=()=>{}}){
    // fragments atomically; a verified empty snapshot remains for this account.
    const remote=await backup.status(expectedUid);
    if(account()?.uid!==expectedUid||remote&&remote.uid!==expectedUid)throw Error('Le compte a changé.');
+   // Remove only explicitly published, owner-bound public cards, never another user's.
+   for(const org of locked.organisations??[]){
+    if(!org.directoryOnlineUid)continue;
+    if(org.directoryOnlineUid!==expectedUid||!publicDirectory)throw Error('Retirez d’abord la fiche publique depuis le compte qui l’a publiée.');
+    if(account()?.uid!==expectedUid||mutationOf(getState())!==pending.mutation)throw Error('Le compte ou les données ont changé.');
+    await publicDirectory.remove(org.id,expectedUid);
+   }
    const receipt=await backup.clearWorkspace(blank,remote?.revision??null,expectedUid);
    if(account()?.uid!==expectedUid)throw Error('Le compte a changé. Vos données locales sont conservées.');
    return commit(current=>{

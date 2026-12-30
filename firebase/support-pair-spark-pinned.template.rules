@@ -322,6 +322,44 @@ service cloud.firestore {
       }
     }
 
+    // Public self-declared profile only. A separate immutable claim keeps UID private.
+    function directoryVerified() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function directoryId(id) { return id.matches('^[a-zA-Z0-9_-]{1,100}$'); }
+    function directoryOwnerPath(id) {
+      return /databases/$(database)/documents/frammanagerDirectoryOwnersV1/$(id);
+    }
+    function directoryPublicPath(id) {
+      return /databases/$(database)/documents/frammanagerPublicDirectoryV1/$(id);
+    }
+    function directoryIsOwner(id) {
+      return directoryVerified() && get(directoryOwnerPath(id)).data.ownerUid == request.auth.uid;
+    }
+    function directoryValidCard(d) {
+      return d.keys().hasAll(['name','description','registered','published'])
+        && d.keys().hasOnly(['name','description','registered','published'])
+        && d.name is string && d.name.size() >= 2 && d.name.size() <= 70
+        && d.description is string && d.description.size() <= 240
+        && d.registered is string && d.registered.size() >= 1 && d.registered.size() <= 80
+        && d.published == true;
+    }
+    match /frammanagerDirectoryOwnersV1/{id} {
+      allow get: if directoryVerified() && (!exists(directoryOwnerPath(id)) || directoryIsOwner(id));
+      allow list, update, delete: if false;
+      allow create: if directoryVerified() && directoryId(id)
+        && request.resource.data.keys().hasOnly(['ownerUid'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && directoryValidCard(getAfter(directoryPublicPath(id)).data);
+    }
+    match /frammanagerPublicDirectoryV1/{id} {
+      allow get: if !exists(directoryPublicPath(id)) || resource.data.published == true;
+      allow list: if resource.data.published == true && request.query.limit <= 30;
+      allow create, update: if directoryVerified() && directoryId(id)
+        && getAfter(directoryOwnerPath(id)).data.ownerUid == request.auth.uid
+        && directoryValidCard(request.resource.data);
+      allow delete: if directoryIsOwner(id);
+    }
     match /{document=**} { allow read, write: if false; }
   }
 }

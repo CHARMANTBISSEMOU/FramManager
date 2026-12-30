@@ -17,6 +17,7 @@ const stock=require('../inventory/model.cjs');
 const profiles=require('./local-profile.cjs');
 const textSize=require('../layout/text-size.cjs');
 import SyncStatus from '../cloudBackup/SyncStatus';
+import {DirectoryList,RemotePublicCard,DirectoryPublish} from '../publicDirectory/Screens';
 const {safeConsoleUrl}=require('./admin-console-url.cjs');
 const adminConsoleUrl=safeConsoleUrl(process.env.EXPO_PUBLIC_ADMIN_CONSOLE_URL);
 const {effectiveAmount}=require('../bandSettings/model.cjs');
@@ -73,7 +74,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
  const Err=error?<Text accessibilityRole="alert" style={ui.error}>{error}</Text>:null;
  const Notice=notice?<Text style={ui.note} accessibilityLiveRegion="polite">{notice}</Text>:null;
  const openWithSession=target=>state.session?go(target):go({name:'login',resume:target});
- const protectedOrg=['company','company-settings','company-activities','company-farms','company-edit','company-evolution','company-modules','company-invitations','farm-invitations','roles','role-edit','member-role','create-farm','join-farm','requests','farm','farm-settings-menu','farm-history','farm-modules','farm-access','farm-settings','create-band','archives','band-trash','band-delete','band'];
+ const protectedOrg=['company','company-settings','company-public-directory','company-activities','company-farms','company-edit','company-evolution','company-modules','company-invitations','farm-invitations','roles','role-edit','member-role','create-farm','join-farm','requests','farm','farm-settings-menu','farm-history','farm-modules','farm-access','farm-settings','create-band','archives','band-trash','band-delete','band'];
  if(protectedOrg.includes(name)&&!member)return <Intro title="Espace indisponible" caption="Ce compte n’a pas accès à cette entreprise."/>;
  if(['farm','farm-settings-menu','farm-history','farm-modules','farm-access','farm-settings','create-band','archives','band-trash','band-delete','band'].includes(name)&&!farmOK)return <Intro title="Ferme indisponible" caption="Ce compte n’a pas accès à cette ferme."/>;
  if(['band','band-delete'].includes(name)&&!bandOK)return <Intro title="Bande indisponible" caption="Ce compte n’a pas accès à cette bande."/>;
@@ -85,7 +86,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
      <Text style={ui.muted}>Utilisez un code d’invitation pour rejoindre.</Text>
      {!!state.session&&<><Section>Mes entreprises</Section>{my.length?my.map(x=><Tile key={x.id} title={x.name} icon={x.photo?undefined:'♙'} onPress={()=>go({name:'company',orgId:x.id})}>{x.photo&&avatar(x.photo)}<Text style={[ui.badge,ui.member]}>● Membre</Text></Tile>):<Text style={ui.muted}>Vous ne faites encore partie d’aucune entreprise.</Text>}</>}
      <Section>Annuaire public</Section></>}
-     {m.directory(state).map(x=><Tile key={x.id} title={x.name} icon={x.photo?undefined:'♙'} onPress={()=>go({name:'public',orgId:x.id})}>{x.photo&&avatar(x.photo)}<View style={ui.row}><Text style={ui.badge}>{m.memberOf(m.orgOf(state,x.id),state.session)?'Membre':'Non membre'}</Text><Text style={ui.muted}>Fiche publique</Text></View></Tile>)}
+     <DirectoryList state={state} go={go} home={name==='home'} avatar={avatar}/>
    </>;
  }
  if(name==='settings'&&adminOpen&&nativeAdminReady)return <NativeAdmin onClose={()=>setAdminOpen(false)}/>;
@@ -154,6 +155,8 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
     <Action mode="bare" label="Continuer sans compte" onPress={back}/>
    </>;
  }
+ if(name==='public-remote')return <RemotePublicCard id={orgId}/>;
+ if(name==='company-public-directory')return <DirectoryPublish state={state} orgId={orgId} commit={commit} go={go}/>;
  if(name==='public'){
   const publicData=m.publicCard(o);
   if(!publicData)return <Intro title="Fiche indisponible"/>;
@@ -180,9 +183,9 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
    if(!state.session)return <Intro title="Connexion requise"/>;
    return <><Intro title="Créer une entreprise" caption="Un espace pour vos fermes et votre équipe."/>
     <Field label="Nom de l’entreprise" placeholder="Ferme Horizon" value={draft.name} onChangeText={v=>set('name',v)} maxLength={70}/>
-    <View style={ui.cluster}><Toggle title="Activer une fiche publique" detail={'Ex. « Élevage de volailles à Mfou. »\nVos données internes restent privées.'} value={draft.published} onChange={v=>set('published',v)}/></View>
+    <View style={ui.cluster}><Toggle title="Préparer une fiche publique" detail={'Ex. « Élevage de volailles à Mfou. »\nVos données internes restent privées. Publiez ensuite la fiche en ligne.'} value={draft.published} onChange={v=>set('published',v)}/></View>
     {draft.published&&<Field label="Description publique" value={draft.description} onChangeText={v=>set('description',v)} multiline maxLength={240}/>}
-    {Err}<View style={ui.cluster}><Action label="Créer l’entreprise" onPress={()=>{const id=uid();run(s=>m.createCompany(s,{...draft,id,registered:new Intl.DateTimeFormat('fr-FR',{month:'long',year:'numeric'}).format(new Date())}),()=>go({name:'company',orgId:id},{replace:true}));}}/></View>
+    {Err}<View style={ui.cluster}><Action label="Créer l’entreprise" onPress={()=>{const id=uid();run(s=>m.createCompany(s,{...draft,id,registered:new Intl.DateTimeFormat('fr-FR',{month:'long',year:'numeric'}).format(new Date())}),()=>{go({name:'company',orgId:id},{replace:true});if(draft.published)go({name:'company-public-directory',orgId:id});});}}/></View>
    </>;
  }
  if(name==='join'||name==='join-farm'){
@@ -199,7 +202,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
    if(o.owner!==state.session||!member)return <Intro title="Modification non autorisée" caption="Seul le PDG peut modifier le nom."/>;
    return <><Intro title="Modifier l’entreprise" kicker={o.name} caption="Les fermes, bandes, membres et liaisons sont conservés."/>
     <Field label="Nom de l’entreprise" value={draft.name} onChangeText={v=>set('name',v)} maxLength={70}/>
-    {Err}<Action label="Enregistrer le nom" onPress={()=>run(s=>m.renameCompany(s,orgId,draft.name),back)}/>
+    {Err}<Action label="Enregistrer le nom" onPress={()=>run(s=>m.renameCompany(s,orgId,draft.name),()=>o.directoryOnlineUid?go({name:'company-public-directory',orgId},{replace:true}):back())}/>
     <Action label="Annuler" mode="outline" onPress={back}/>
    </>;
  }
@@ -209,6 +212,7 @@ export default function AccessScreens({state,route,go,back,reset,commit}) {
     <Section>Profil</Section>
     <Tile title={o.name} detail={owner?'Votre entreprise':'Nom de l’entreprise'}>{o.photo&&avatar(o.photo)}</Tile>
     {owner&&<><Action compact mode="outline" label="Modifier l’entreprise" onPress={()=>orgTarget('company-edit')}/>
+     <Tile title="Fiche publique · Annuaire" detail="Publier, actualiser ou retirer la fiche en ligne" onPress={()=>orgTarget('company-public-directory')}/>
      <View style={ui.row}><Action compact mode="outline" label={o.photo?'Changer la photo de profil':'Ajouter une photo de profil'} onPress={companyPhoto}/>{o.photo&&<Action compact mode="quiet" label="Retirer la photo" onPress={()=>run(s=>m.updateCompanyPhoto(s,orgId,null))}/>}</View></>}
     {partners.canRead(o,state.session)&&<><Section>Finances</Section><Tile title="Comptes des partenaires" detail="Comptes communs à toutes les fermes" onPress={()=>go({name:'partners-home',orgId})}/></>}
     {allowed('company.invite')&&<><Section>Équipe et accès</Section><Tile title="Invitations" detail="Codes, membres et rôles selon vos droits" onPress={()=>orgTarget('company-invitations')}/></>}
