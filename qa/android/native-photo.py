@@ -38,8 +38,8 @@ def select_photo():
   root=owner.dump()
   if owner.search(root,r"Changer la photo de profil"):break
   owner.screenshot("photo-picker-"+str(attempt))
-  if optional_tap(owner,r"fram-photo-recette"):continue
-  if optional_tap(owner,r"^(Crop|Done|Apply|Enregistrer|Rogner|Valider|Save)$"):continue
+  if optional_tap(owner,r"^fram-photo-recette\.png(?:,|$)"):continue
+  if optional_tap(owner,r"^(Crop|Done|Apply|Enregistrer|Rogner|Valider|Save|OK|Choose|Select|Use photo)$"):continue
   if optional_tap(owner,r"^(Allow|Autoriser|While using the app|While using this app)$"):continue
   for label in [r"^Downloads$",r"^Téléchargements$",r"^Images$",r"^Photos$",r"Show roots|Open navigation drawer|Afficher les racines|Ouvrir le menu"]:
    if label not in opened and optional_tap(owner,label):opened.add(label);break
