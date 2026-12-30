@@ -59,7 +59,7 @@ function createJoinRequests({projectId,auth,fetchImpl=globalThis.fetch,emulatorO
   try{await call(s,':commit','POST',{writes:[write]});}catch(e){const confirmed=await doc(s,id).catch(()=>null);if(!confirmed)throw e;}
   const saved=parse(await doc(s,id));if(!saved||saved.requesterUid!==s.uid||saved.orgId!==orgId)throw Error('Envoi non confirmé.');return saved;
  }
- async function respond(id,decision,answer,expectedUid,grant){
+ async function respond(id,decision,answer,expectedUid,grant,expectedUpdatedAt){
   answer=String(answer??'').trim();
   if(!['accepted','refused','revoked'].includes(decision)||answer.length>500)throw Error('Réponse invalide.');
   if(decision==='accepted')validateGrant(grant);
@@ -67,6 +67,7 @@ function createJoinRequests({projectId,auth,fetchImpl=globalThis.fetch,emulatorO
   if(!before)throw Error('Demande introuvable.');
   const matches=row=>row?.status===decision&&row.answer===answer&&(decision!=='accepted'||JSON.stringify(stable(row.grant))===JSON.stringify(stable(grant)));
   if(matches(before))return before;
+  if(expectedUpdatedAt!==undefined&&before.updatedAt!==expectedUpdatedAt)throw Error('Cette demande a changé sur un autre appareil. Revenez puis rouvrez-la avant de modifier.');
   if(!(before.status==='pending'&&['accepted','refused'].includes(decision)||before.status==='accepted'&&['accepted','revoked'].includes(decision)))throw Error('Cette demande a déjà reçu une réponse.');
   const fields={status:str(decision),answer:str(answer),...(decision==='accepted'?{grant:encode(grant)}:{})};
   const write={update:{name:old.name,fields},updateMask:{fieldPaths:['status','answer','grant']},currentDocument:{updateTime:old.updateTime},updateTransforms:[{fieldPath:'updatedAt',setToServerValue:'REQUEST_TIME'}]};
