@@ -1,13 +1,13 @@
-name: FramManager Recette droits individuels
+name: FramManager Recette calendrier partagé
 on:
   push:
-    branches: [work/android-qa-permissions]
+    branches: [work/android-qa-period]
   workflow_dispatch:
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: frammanager-qa-individual-permissions
+  group: frammanager-qa-shared-period
   cancel-in-progress: true
 jobs:
   test-android:
@@ -21,7 +21,7 @@ jobs:
       EXPO_PUBLIC_FRAMMANAGER_FIREBASE_API_KEY: fake-only-emulator
       CI: 'true'
       # Reuse the exact signed QA APK: only the robot's off-screen assertion changed.
-      FRAM_QA_REUSE_RUN: '52834643447'
+      FRAM_QA_REUSE_RUN: ''
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -119,7 +119,7 @@ jobs:
           mkdir -p qa/android/evidence
           npm install --prefix /tmp/fram-firebase-cli --no-audit --no-fund firebase-tools@16.0.1
           cd firebase
-          /tmp/fram-firebase-cli/node_modules/.bin/firebase emulators:exec --project demo-frammanager --only auth,firestore 'node ../qa/android/seed-accounts.cjs && python3 ../qa/android/native-personal-permissions.py'
+          /tmp/fram-firebase-cli/node_modules/.bin/firebase emulators:exec --project demo-frammanager --only auth,firestore 'node ../qa/android/seed-accounts.cjs && python3 ../qa/android/native-shared-period.py'
       - name: Collect native logs even on failure
         if: always()
         timeout-minutes: 3

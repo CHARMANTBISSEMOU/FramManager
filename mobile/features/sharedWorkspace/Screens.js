@@ -2,6 +2,7 @@ import React,{useEffect,useState,useRef} from 'react';
 import {AppState,Alert,View} from 'react-native';
 import Storage from 'expo-sqlite/kv-store';
 import {Text} from '../layout/AppText';
+import {PeriodFields} from '../PeriodFields';
 import {Intro,Field,Action,Tile,Section,ui} from '../access/chrome';
 import {cloudServices} from '../cloudBackup/services';
 const {hasRight}=require('./grant.cjs');
@@ -10,6 +11,7 @@ const {collectPages}=require('../publicDirectory/alerts.cjs');
 const {dailyTotals}=require('./totals.cjs');
 const {normalizeMovement}=require('./stock-command.cjs');
 const {heatingTotal}=require('../reports/model.cjs');
+const periods=require('./period.cjs');
 const id=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
 const today=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
 const kindTitle={report:'Rapports',sale:'Ventes',expense:'Dépenses manuelles',result:'Résultat'};
@@ -54,7 +56,6 @@ export default function SharedScreens({route,go,back}){
  const bandStatus=useBandStatus(route,uid);
  const grant=member?.status==='accepted'?member.grant:null;
  const farm=grant?.farms?.[route.farmId],band=farm?.bands?.[route.bandId];
- const [date,D]=useState(today);
  if(!grant)return <Intro title={!uid?'Connexion enregistrée indisponible':member?'Accès indisponible':'Vérification de l’accès…'} caption={error||'Cet espace partagé exige uniquement une session associée et des droits actifs.'}/>;
  if(route.name==='shared-company')return <><Intro kicker="Entreprise partagée" title={member.companyName} caption={'Rôle : '+grant.role}/><Section>Fermes accessibles</Section>
   {Object.entries(grant.farms).map(([fid,f])=><Tile key={fid} title={f.name} onPress={()=>go({name:'shared-farm',orgId:route.orgId,farmId:fid})}/>)}
@@ -74,12 +75,41 @@ export default function SharedScreens({route,go,back}){
  if(route.name==='shared-band')return <><Intro title={band.name} kicker={farm.name} caption={bandStatus.status==='archived'?'Archivée · Consultation uniquement':undefined}/>{Object.entries(kindTitle).filter(([k])=>hasRight(grant,route.farmId,route.bandId,right(k))).map(([k,t])=><Tile key={k} title={k==='expense'?'Dépenses':t} onPress={()=>go({...route,name:k==='result'?'shared-result':k==='expense'?'shared-expense-hub':'shared-period',kind:k})}/>)}</>;
  if(!hasRight(grant,route.farmId,route.bandId,right(route.kind)))return <Intro title="Droit de consultation absent"/>;
  if(route.name==='shared-result')return <Result uid={uid} route={route} title={band.name}/>;
- if(route.name==='shared-period')return <><Intro title={kindTitle[route.kind]} kicker={band.name}/><Field label="Date de consultation ou de saisie" value={date} onChangeText={D} placeholder="AAAA-MM-JJ"/>
-  <Action label="Ouvrir cette journée" disabled={!validDate(date)||date<band.arrivalDate} onPress={()=>go({...route,name:'shared-entry',date})}/></>;
+ if(route.name==='shared-period')return <SharedPeriod uid={uid} route={route} band={band} go={go}/>;
  const writable=bandStatus.status==='active'&&hasRight(grant,route.farmId,route.bandId,right(route.kind)+'.write');
  if(route.name==='shared-expense-hub'||route.name==='shared-expense-costs')return <CostOverview uid={uid} route={route} title={band.name} go={go}/>;
  if(route.name==='shared-expenses')return <ExpenseList uid={uid} route={route} title={band.name} writable={writable} go={go}/>;
- return <Entry key={[uid,route.orgId,route.farmId,route.bandId,route.kind,route.date].join('/')} uid={uid} route={route} writable={writable} title={band.name} band={band} back={back}/>;
+ return <Entry key={[uid,route.orgId,route.farmId,route.bandId,route.kind,route.date,writable,route.period?.start,route.period?.end].join('/')} uid={uid} route={route} writable={writable} title={band.name} band={band} back={back} go={go}/>;
+}
+
+
+// Same calendar component as the PDG's reports and sales screens.
+// Mark only dates actually confirmed in the scoped online journal.
+function SharedPeriod({uid,route,band,go}){
+ const first=today()<band.arrivalDate?band.arrivalDate:today(),[start,S]=useState(first),[end,F]=useState(first);
+ const [open,O]=useState(false),[existing,X]=useState({}),[loading,L]=useState(false),[error,E]=useState(''),[partial,P]=useState(false);
+ const scope={orgId:route.orgId,farmId:route.farmId,bandId:route.bandId};
+ useEffect(()=>{
+  if(!open)return;
+  let alive=true,busy=false;
+  async function load(){if(busy||!alive)return;busy=true;L(true);E('');
+   try{let invalid=false;const rows=await collectPages(async cursor=>{const page=await cloudServices.sharedRecords.list(scope,route.kind,cursor,uid);if(page.invalid?.length)invalid=true;return page;});if(alive){X(periods.recordedDates(rows));P(invalid);}}
+   catch(e){if(alive){P(true);E(e.message||'Historique indisponible.');}}
+   finally{busy=false;if(alive)L(false);}
+  }
+  void load();const timer=setInterval(()=>{if(AppState.currentState==='active')void load();},15000);
+  return()=>{alive=false;clearInterval(timer);};
+ },[open,uid,route.orgId,route.farmId,route.bandId,route.kind]);
+ const openDays=(a,z)=>{try{const period=periods.selectedPeriod(band,a,z);go({...route,name:'shared-entry',date:period.start,period});}catch(e){E(e.message);}};
+ let selected;try{selected=periods.selectedPeriod(band,start,end);}catch{}
+ return <><Intro title={kindTitle[route.kind]} kicker={band.name}/>
+ <Action label="Aujourd’hui" disabled={today()<band.arrivalDate} onPress={()=>openDays(today(),today())}/>
+ <Action mode="outline" label={open?'Fermer le calendrier':'Choisir une période'} onPress={()=>O(v=>!v)}/>
+ {open?<><Text style={ui.muted}>{loading?'Chargement des jours renseignés…':'● Date déjà enregistrée en ligne.'}</Text>
+ {(partial||error)?<Text style={ui.note}>Historique incomplet. Ouvrez une date pour vérifier son contenu avant modification.</Text>:null}
+ <PeriodFields b={band} start={start} end={end} setStart={S} setEnd={F} existing={existing}/>
+ <Action label={selected?'Ouvrir '+selected.count+' jour'+(selected.count===1?'':'s'):'Ouvrir la période'} disabled={!selected} onPress={()=>openDays(start,end)}/></>:null}
+ {error?<Text accessibilityRole="alert" style={ui.error}>{error}</Text>:null}</>;
 }
 
 function SharedInventory({uid,route,title,writable,go}){
@@ -229,15 +259,16 @@ function ExpenseList({uid,route,title,writable,go}){
  {next?<Action mode="outline" label="Afficher la suite" disabled={busy} onPress={()=>load(true)}/>:null}
  <Action mode="quiet" label="Actualiser" disabled={busy} onPress={()=>load()}/></>;
 }
-function Entry({uid,route,writable,title,band,back}){
+function Entry({uid,route,writable,title,band,back,go}){
  const {kind,date}=route,scope={orgId:route.orgId,farmId:route.farmId,bandId:route.bandId};
  const [draft,D]=useState(null),[record,R]=useState(null),[busy,B]=useState(false),[msg,M]=useState(''),[err,E]=useState(''),[catalog,C]=useState([]),[catalogIndex,CI]=useState(null),[search,Q]=useState(''),[history,H]=useState(null),[historyPartial,HP]=useState(false);
- const key='frammanager.shared.draft.'+[uid,scope.orgId,scope.farmId,scope.bandId,kind,date].join('.');
+ const prefix=periods.draftPrefix(uid,scope,kind),key=periods.dateKey(prefix,date);
+ const moves=kind==='expense'?null:periods.dayMoves(band,route.period,date);
  const working=useRef(null),tail=useRef(Promise.resolve()),alive=useRef(true),lock=useRef(false),dirty=useRef(false),historyBusy=useRef(false);
  function persist(next){working.current=next;D(next);const task=tail.current.catch(()=>{}).then(()=>Storage.setItem(key,JSON.stringify(next)));tail.current=task;task.catch(()=>{if(alive.current)E('Le brouillon local n’a pas été confirmé. Réessayez avant de quitter.');});return task;}
  async function refreshHistory(){
   if(kind==='expense'||historyBusy.current)return;historyBusy.current=true;
-  try{let partial=false;const rows=await collectPages(async cursor=>{const page=await cloudServices.sharedRecords.list(scope,kind,cursor,uid);if(page.invalid?.length)partial=true;return page;});if(alive.current){H(rows);HP(partial);}}catch{if(alive.current)HP(true);}
+  try{let partial=false;const rows=await collectPages(async cursor=>{const page=await cloudServices.sharedRecords.list(scope,kind,cursor,uid);if(page.invalid?.length)partial=true;return page;});if(alive.current){let combined=rows;if(writable){try{const local=await periods.scopedDrafts(Storage,prefix,band.arrivalDate,date);const byDate=new Map(rows.map(r=>[r.date,r]));for(const r of local.valid)if(periods.shouldSend(kind,r.draft))byDate.set(r.date,{kind,date:r.date,payload:r.draft.payload});combined=[...byDate.values()];partial=partial||local.invalid.length>0;}catch{partial=true;}}if(alive.current){H(combined);HP(partial);}}}catch{if(alive.current)HP(true);}
   if(kind==='report')try{const choices=await cloudServices.sharedRecords.getCatalog(scope,uid);if(alive.current)C(choices);}catch{}
   historyBusy.current=false;
  }
@@ -245,7 +276,7 @@ function Entry({uid,route,writable,title,band,back}){
   try{
    const stored=await Storage.getItem(key),pending=stored?JSON.parse(stored):null;
    const row=await cloudServices.sharedRecords.get(scope,kind,date,uid);
-   if(!alive.current)return;
+   if(!alive.current||lock.current)return;
    R(row);
    if(dirty.current&&working.current)return;
    if(pending&&writable){dirty.current=true;working.current=pending;D(pending);M('Brouillon conservé sur cet appareil.');}
@@ -267,12 +298,37 @@ function Entry({uid,route,writable,title,band,back}){
   }catch(e){if(alive.current){E(e.message);if(e.code==='conflict'&&e.record)R(e.record);}}
   finally{lock.current=false;if(alive.current)B(false);}
  }
+
+ async function moveDay(next){
+  if(!next||lock.current)return;
+  lock.current=true;B(true);E('');
+  try{await tail.current;if(alive.current)go({...route,date:next,period:moves.period},{replace:true});}
+  catch{if(alive.current)E('Le brouillon n’a pas été enregistré. Réessayez avant de changer de jour.');}
+  finally{lock.current=false;if(alive.current)B(false);}
+ }
+ async function saveAll(){
+  if(lock.current||!writable||!moves||!working.current)return;
+  lock.current=true;B(true);E('');M('');
+  try{
+   if(dirty.current)await persist(working.current);await tail.current;
+   const result=await periods.savePeriodDrafts({storage:Storage,api:cloudServices.sharedRecords,scope,uid,kind,band,period:moves.period,alive:()=>alive.current});
+   if(!alive.current)return;
+   const current=result.saved.find(r=>r.date===date);
+   if(current){dirty.current=false;R(current);const next={payload:current.payload,baseRevision:current.revision,mutationId:id()};working.current=next;D(next);}
+   const conflict=result.failed.find(x=>x.date===date&&x.record);if(conflict)R(conflict.record);
+   M(result.saved.length+' jour(s) enregistré(s) et relu(s) en ligne.'+(result.empty.length?' '+result.empty.length+' brouillon(s) vide(s) conservé(s).':''));
+   if(result.failed.length)E(result.failed.map(r=>r.date+' : '+r.message).join('\n'));
+   void refreshHistory();
+  }catch(e){if(alive.current)E(e.message);}
+  finally{lock.current=false;if(alive.current)B(false);}
+ }
  if(!draft)return <Intro title={kindTitle[kind]} caption={err||'Chargement de la journée…'}/>;
  const payload=draft.payload;
  const totals=history&&kind!=='expense'?dailyTotals(history,kind,date,payload):null;
  const set=(k,v)=>change({...payload,[k]:v});
  const field=(label,k,keyboardType)=>writable?<Field key={k} label={label} value={text(payload[k])} onChangeText={v=>set(k,v)} keyboardType={keyboardType}/>:<Tile key={k} title={label} detail={text(payload[k])||'Non renseigné'}/>;
  return <><Intro title={kindTitle[kind]} kicker={title} caption={(kind==='expense'?(payload.date??''):date)+(writable?' · Saisie partagée':' · Consultation')}/>
+ {moves?.period.count>1?<><View style={ui.pair}><Action compact mode="quiet" label="‹ Jour précédent" disabled={busy||!moves.previous} onPress={()=>moveDay(moves.previous)}/><Action compact mode="quiet" label="Jour suivant ›" disabled={busy||!moves.next} onPress={()=>moveDay(moves.next)}/></View><Text style={ui.note}>Jour {moves.number} · {moves.index} sur {moves.period.count}</Text></>:null}
  {record?<Text style={ui.muted}>Version en ligne : {record.revision}</Text>:null}
  {kind==='expense'?<>
   {field('Date de la dépense','date')}{field('Libellé de la dépense','label')}{field('Montant (FCFA)','amount','number-pad')}
@@ -298,7 +354,7 @@ function Entry({uid,route,writable,title,band,back}){
   {writable?<Action mode="outline" label="Ajouter une ligne" onPress={()=>set('lines',[...payload.lines,{id:id(),label:'',quantity:'',unitPrice:'',discount:'0'}])}/>:null}
  </>}
  {err?<Text accessibilityRole="alert" style={ui.error}>{err}</Text>:null}{msg?<Text style={ui.note}>{msg}</Text>:null}
- {writable?<Action label={busy?'Enregistrement…':kind==='expense'?'Enregistrer la dépense':'Enregistrer la journée'} disabled={busy||kind==='expense'&&(!validDate(payload.date)||payload.date<band.arrivalDate||payload.deleted===true)} onPress={()=>save()}/>:null}
+ {writable?<Action label={busy?'Enregistrement…':kind==='expense'?'Enregistrer la dépense':moves?.period.count>1?'Tout enregistrer':'Enregistrer la journée'} disabled={busy||kind==='expense'&&(!validDate(payload.date)||payload.date<band.arrivalDate||payload.deleted===true)} onPress={()=>moves?.period.count>1?saveAll():save()}/>:null}
  {writable&&kind==='expense'&&record&&!record.payload.deleted?<Action mode='danger' label='Supprimer la dépense' disabled={busy} onPress={()=>Alert.alert('Supprimer cette dépense ?', 'La version précédente reste dans l’historique distant.',[{text:'Annuler',style:'cancel'},{text:'Confirmer',onPress:()=>save(true)}])}/>:null}
  {writable&&record&&record.revision!==draft.baseRevision?<Action mode="outline" label="Consulter la version distante" onPress={()=>Alert.alert('Version distante','La version '+record.revision+' est déjà en ligne. Votre brouillon est conservé.',[{text:'Fermer'}])}/>:null}
  </>;
