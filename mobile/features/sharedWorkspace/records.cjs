@@ -1,6 +1,7 @@
 'use strict';
 const {idOK}=require('../publicDirectory/model.cjs');
 const reports=require('../reports/model.cjs'),sales=require('../sales/model.cjs');
+const {validatedCatalog}=require('./catalog.cjs');
 const MAX_BYTES=18000,LIMIT=30;
 const validDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
 const names={report:'reports',sale:'sales',expense:'expenses'};
@@ -100,6 +101,26 @@ function createSharedRecords({projectId,auth,fetchImpl=globalThis.fetch,emulator
   if(!same(confirmed))throw Error('Transmission non confirmée. Conservez la saisie.');
   return confirmed;
  }
- return {get,list,save};
+ function catalogPath(scope){return path(scope,'report')+'/meta/report-catalog';}
+ function parseCatalog(doc){
+  if(!doc)return [];
+  const raw=doc.fields?.catalog?.stringValue;
+  if(typeof raw!=='string'||raw.length>25000)throw Error('Catalogue en ligne illisible.');
+  return validatedCatalog(JSON.parse(raw));
+ }
+ async function getCatalog(scope,expectedUid){
+  const s=await identity(expectedUid);return parseCatalog(await request(s,catalogPath(scope),'GET',undefined,true));
+ }
+ async function publishCatalog(scope,catalog,expectedUid){
+  const normalized=validatedCatalog(catalog),raw=JSON.stringify(normalized),s=await identity(expectedUid),p=catalogPath(scope);
+  if(raw.length>25000)throw Error('Catalogue partagé trop volumineux.');
+  const current=await request(s,p,'GET',undefined,true);
+  if(current&&JSON.stringify(parseCatalog(current))===raw)return {unchanged:true};
+  const writes=[{update:{name:root+p,fields:{catalog:stringValue(raw)}},currentDocument:current?{updateTime:current.updateTime}:{exists:false},updateTransforms:[{fieldPath:'updatedAt',setToServerValue:'REQUEST_TIME'}]}];
+  await request(s,':commit','POST',{writes});
+  const saved=parseCatalog(await request(s,p,'GET',undefined,true));if(JSON.stringify(saved)!==raw)throw Error('Catalogue non confirmé.');
+  return {published:true};
+ }
+ return {get,list,save,getCatalog,publishCatalog};
 }
 module.exports={createSharedRecords,normalize,encodePayload,parse,validDate,validKey,rightFor,MAX_BYTES};

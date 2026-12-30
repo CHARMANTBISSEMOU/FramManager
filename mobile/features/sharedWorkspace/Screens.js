@@ -6,6 +6,9 @@ import {Intro,Field,Action,Tile,Section,ui} from '../access/chrome';
 import {cloudServices} from '../cloudBackup/services';
 const {hasRight}=require('./grant.cjs');
 const {validDate,rightFor}=require('./records.cjs');
+const {collectPages}=require('../publicDirectory/alerts.cjs');
+const {dailyTotals}=require('./totals.cjs');
+const {heatingTotal}=require('../reports/model.cjs');
 const id=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
 const today=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
 const kindTitle={report:'Rapports',sale:'Ventes',expense:'Dépenses manuelles'};
@@ -80,21 +83,28 @@ function ExpenseList({uid,route,title,writable,go}){
 }
 function Entry({uid,route,writable,title,band,back}){
  const {kind,date}=route,scope={orgId:route.orgId,farmId:route.farmId,bandId:route.bandId};
- const [draft,D]=useState(null),[record,R]=useState(null),[busy,B]=useState(false),[msg,M]=useState(''),[err,E]=useState('');
+ const [draft,D]=useState(null),[record,R]=useState(null),[busy,B]=useState(false),[msg,M]=useState(''),[err,E]=useState(''),[catalog,C]=useState([]),[catalogIndex,CI]=useState(null),[search,Q]=useState(''),[history,H]=useState(null),[historyPartial,HP]=useState(false);
  const key='frammanager.shared.draft.'+[uid,scope.orgId,scope.farmId,scope.bandId,kind,date].join('.');
- const working=useRef(null),tail=useRef(Promise.resolve()),alive=useRef(true),lock=useRef(false),dirty=useRef(false);
+ const working=useRef(null),tail=useRef(Promise.resolve()),alive=useRef(true),lock=useRef(false),dirty=useRef(false),historyBusy=useRef(false);
  function persist(next){working.current=next;D(next);const task=tail.current.catch(()=>{}).then(()=>Storage.setItem(key,JSON.stringify(next)));tail.current=task;task.catch(()=>{if(alive.current)E('Le brouillon local n’a pas été confirmé. Réessayez avant de quitter.');});return task;}
+ async function refreshHistory(){
+  if(kind==='expense'||historyBusy.current)return;historyBusy.current=true;
+  try{let partial=false;const rows=await collectPages(async cursor=>{const page=await cloudServices.sharedRecords.list(scope,kind,cursor,uid);if(page.invalid?.length)partial=true;return page;});if(alive.current){H(rows);HP(partial);}}catch{if(alive.current)HP(true);}
+  if(kind==='report')try{const choices=await cloudServices.sharedRecords.getCatalog(scope,uid);if(alive.current)C(choices);}catch{}
+  historyBusy.current=false;
+ }
  async function load(){
   try{
    const stored=await Storage.getItem(key),pending=stored?JSON.parse(stored):null;
    const row=await cloudServices.sharedRecords.get(scope,kind,date,uid);
    if(!alive.current)return;
    R(row);
+   if(dirty.current&&working.current)return;
    if(pending&&writable){dirty.current=true;working.current=pending;D(pending);M('Brouillon conservé sur cet appareil.');}
    else{const next={payload:row?.payload??blank(kind),baseRevision:row?.revision??null,mutationId:id()};working.current=next;D(next);}
   }catch(e){if(alive.current)E(e.message);}
  }
- useEffect(()=>{alive.current=true;void load();const timer=setInterval(()=>{if(!lock.current&&!dirty.current&&AppState.currentState==='active')void load();},6000);return()=>{alive.current=false;clearInterval(timer);};},[]);
+ useEffect(()=>{alive.current=true;void load();void refreshHistory();const timer=setInterval(()=>{if(!lock.current&&!dirty.current&&AppState.currentState==='active')void load();},6000);const historyTimer=setInterval(()=>{if(AppState.currentState==='active')void refreshHistory();},30000);return()=>{alive.current=false;clearInterval(timer);clearInterval(historyTimer);};},[]);
  function change(payload){if(writable&&!lock.current&&working.current){dirty.current=true;void persist({...working.current,payload}).catch(()=>{});}}
  async function save(deleted=false){
   if(lock.current||!writable||!working.current)return;lock.current=true;B(true);E('');M('');
@@ -105,12 +115,13 @@ function Entry({uid,route,writable,title,band,back}){
    await tail.current;
    await Storage.removeItem(key);
    if(kind==='expense'&&deleted){if(alive.current)back();return;}
-   if(alive.current){dirty.current=false;R(row);const next={payload:row.payload,baseRevision:row.revision,mutationId:id()};working.current=next;D(next);M('Enregistré en ligne et relu depuis Firebase.');}
+   if(alive.current){dirty.current=false;R(row);const next={payload:row.payload,baseRevision:row.revision,mutationId:id()};working.current=next;D(next);M('Enregistré en ligne et relu depuis Firebase.');void refreshHistory();}
   }catch(e){if(alive.current){E(e.message);if(e.code==='conflict'&&e.record)R(e.record);}}
   finally{lock.current=false;if(alive.current)B(false);}
  }
  if(!draft)return <Intro title={kindTitle[kind]} caption={err||'Chargement de la journée…'}/>;
  const payload=draft.payload;
+ const totals=history&&kind!=='expense'?dailyTotals(history,kind,date,payload):null;
  const set=(k,v)=>change({...payload,[k]:v});
  const field=(label,k,keyboardType)=>writable?<Field key={k} label={label} value={text(payload[k])} onChangeText={v=>set(k,v)} keyboardType={keyboardType}/>:<Tile key={k} title={label} detail={text(payload[k])||'Non renseigné'}/>;
  return <><Intro title={kindTitle[kind]} kicker={title} caption={(kind==='expense'?(payload.date??''):date)+(writable?' · Saisie partagée':' · Consultation')}/>
@@ -119,10 +130,19 @@ function Entry({uid,route,writable,title,band,back}){
   {field('Date de la dépense','date')}{field('Libellé de la dépense','label')}{field('Montant (FCFA)','amount','number-pad')}
   {writable&&!record?<><Section>Catégorie</Section>{Object.entries(expenseCategories).filter(([k])=>k!=='feedManual'||band?.feedCostMode==='manual').map(([k,t])=><Tile key={k} title={(payload.category===k?'✓ ':'')+t} onPress={()=>set('category',k)}/>)}</>:<Tile title='Catégorie' detail={expenseCategories[payload.category]??payload.category}/>}
  </>:kind==='report'?<>
-  {field('Mortalités','deaths','number-pad')}{field('Poulets consommés','consumed','number-pad')}{field('Aliment consommé (sacs)','sacks','decimal-pad')}{field('Chauffage (FCFA)','heating','number-pad')}{field('Observations','observations')}
-  {(payload.products??[]).map((p,i)=>writable?<View key={p.id??i} style={ui.box}><Field label={'Produit vétérinaire '+(i+1)} value={p.name??''} onChangeText={v=>set('products',payload.products.map((x,n)=>n===i?{...x,name:v,catalogId:undefined,price:null,priceBasis:undefined}:x))}/><Field label='Quantité consommée' value={text(p.quantity)} keyboardType='decimal-pad' onChangeText={v=>set('products',payload.products.map((x,n)=>n===i?{...x,quantity:v}:x))}/><View style={ui.pair}>{['g','ml'].map(unit=><Action key={unit} compact mode={p.unit===unit?'primary':'outline'} label={unit} onPress={()=>set('products',payload.products.map((x,n)=>n===i?{...x,unit,catalogId:undefined,price:null,priceBasis:undefined}:x))}/>)}</View><Action mode='quiet' label='Retirer le produit' onPress={()=>set('products',payload.products.filter((_,n)=>n!==i))}/></View>:<Tile key={p.id??i} title={p.name} detail={text(p.quantity)+' '+(p.unit??'')}/>)}
+  <View style={ui.pair}><View style={ui.fill}>{field('Mortalités','deaths','number-pad')}</View><View style={ui.fill}><Tile title="Cumul mortalités" detail={totals?String(totals.deaths):'En attente'}/></View></View>
+  {field('Poulets consommés','consumed','number-pad')}
+  <View style={ui.pair}><View style={ui.fill}>{field('Aliment consommé (sacs)','sacks','decimal-pad')}</View><View style={ui.fill}><Tile title="Cumul sacs" detail={totals?String(totals.sacks):'En attente'}/></View></View>
+  {(historyPartial||totals?.partial)?<Text style={ui.muted}>Cumul partiel, données manquantes ou non conformes.</Text>:null}
+  <Section>Chauffage</Section>
+  {writable?<><View style={ui.pair}>{['Bois','Charbon','Gaz'].map(type=><Action key={type} compact mode={payload.fuel?.type===type?'primary':'outline'} label={type} onPress={()=>change({...payload,heating:null,fuel:{type,quantity:'',price:''}})}/>)}</View>{payload.fuel?.type?<><Field label="Quantité de chauffage" keyboardType="decimal-pad" value={text(payload.fuel.quantity)} onChangeText={v=>set('fuel',{...payload.fuel,quantity:v})}/><Field label="Prix unitaire du chauffage" keyboardType="number-pad" value={text(payload.fuel.price)} onChangeText={v=>set('fuel',{...payload.fuel,price:v})}/><Tile title="Montant total du jour" detail={heatingTotal(payload)===null?'À compléter':heatingTotal(payload)+' FCFA'}/><Action compact mode="quiet" label="Retirer le détail du chauffage" onPress={()=>change({...payload,fuel:null,heating:null})}/></>:field('Chauffage (FCFA)','heating','number-pad')}</>:<Tile title={payload.fuel?.type??'Chauffage'} detail={heatingTotal(payload)===null?'Non renseigné':heatingTotal(payload)+' FCFA'}/>}
+  {field('Observations','observations')}
+  {(payload.products??[]).map((p,i)=>writable?<View key={p.id??i} style={ui.box}>{catalog.length?<Action compact mode="outline" label="Choisir dans la pharmacie" onPress={()=>{CI(catalogIndex===i?null:i);Q('');}}/>:null}
+   {catalogIndex===i?<><Field label="Rechercher un produit" value={search} onChangeText={Q}/>{catalog.filter(v=>v.name.toLowerCase().includes(search.toLowerCase())).slice(0,8).map((v,index)=><Tile key={v.catalogId??index} title={v.name} detail={v.unit??'Choisir g ou ml'} onPress={()=>{set('products',payload.products.map((x,n)=>n===i?{...x,name:v.name,catalogId:v.catalogId,unit:v.unit??x.unit??'g',quantity:v.unit&&x.unit&&v.unit!==x.unit?'':x.quantity,price:null,priceBasis:undefined}:x));CI(null);}}/>)}</>:null}
+   <Field label={'Produit vétérinaire '+(i+1)} value={p.name??''} onChangeText={v=>set('products',payload.products.map((x,n)=>n===i?{...x,name:v,catalogId:undefined,price:null,priceBasis:undefined}:x))}/><Field label='Quantité consommée' value={text(p.quantity)} keyboardType='decimal-pad' onChangeText={v=>set('products',payload.products.map((x,n)=>n===i?{...x,quantity:v}:x))}/><View style={ui.pair}>{['g','ml'].map(unit=><Action key={unit} compact mode={p.unit===unit?'primary':'outline'} label={unit} onPress={()=>set('products',payload.products.map((x,n)=>n===i&&x.unit!==unit?{...x,unit,quantity:'',catalogId:undefined,price:null,priceBasis:undefined}:x))}/>)}</View><Action mode='quiet' label='Retirer le produit' onPress={()=>set('products',payload.products.filter((_,n)=>n!==i))}/></View>:<Tile key={p.id??i} title={p.name} detail={text(p.quantity)+' '+(p.unit??'')}/>)}
   {writable?<Action mode='outline' label='Ajouter un produit vétérinaire' onPress={()=>set('products',[...(payload.products??[]),{id:id(),name:'',quantity:'',unit:'g',price:null}])}/>:null}
  </>:<>
+  {totals?<Tile title="Cumul des ventes" detail={totals.quantity+' sujets · '+totals.net+' FCFA'}/>:<Text style={ui.muted}>Cumul en cours de chargement…</Text>}
   {payload.lines.map((line,i)=><View key={line.id} style={ui.box}>
     {writable?['label','quantity','unitPrice','discount'].map((k,j)=><Field key={k} label={['Client / libellé','Quantité','Prix unitaire','Remise'][j]} keyboardType={j?'number-pad':undefined} value={text(line[k])} onChangeText={v=>set('lines',payload.lines.map((l,n)=>n===i?{...l,[k]:v}:l))}/>):<Tile title={line.label} detail={line.quantity+' · '+line.net+' FCFA'}/>}
    {writable&&payload.lines.length>1?<Action mode="quiet" label="Retirer cette ligne" onPress={()=>set('lines',payload.lines.filter((_,n)=>n!==i))}/>:null}

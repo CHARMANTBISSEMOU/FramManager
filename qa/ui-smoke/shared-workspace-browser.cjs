@@ -38,6 +38,7 @@ export const cloudServices={auth,publicDirectory:createPublicDirectory(options),
  os={...os,organisations:os.organisations.map(o=>({...o,roles:o.roles.map(r=>r.id==='manager'?{...r,rights:[...r.rights,'band.expenses','band.expenses.write']}:r)}))};
  os=access.createFarm(os,'visual-company',{id:'visual-farm',name:'Ferme visuelle'});
  os=access.createBand(os,'visual-company','visual-farm',{id:'visual-band',name:'Bande visuelle',type:'Poulets de chair',arrivalDate:'2026-12-01',received:100});
+ os={...os,organisations:os.organisations.map(o=>({...o,farms:o.farms.map(f=>({...f,preferences:{...f.preferences,vetProducts:['Vitamine fictive']}}))}))};
  const ms=createLocalProfile(access.initialState(),'local-visual-member','Membre fictif');
  const rgba=Buffer.alloc(32*32*4);for(let i=0;i<rgba.length;i+=4){rgba[i]=33;rgba[i+1]=120;rgba[i+2]=70;rgba[i+3]=255;}
  const photoB64=makePublicThumbnail(new Uint8Array(jpeg({width:32,height:32,data:rgba},80).data));
@@ -92,7 +93,20 @@ export const cloudServices={auth,publicDirectory:createPublicDirectory(options),
   await mp.getByRole('button',{name:/Entreprise visuelle Membre · Gestionnaire/}).click();await mp.getByRole('button',{name:/Ferme visuelle/}).click();
   await mp.getByRole('button',{name:/Bande visuelle/}).click();await mp.getByRole('button',{name:'Rapports'}).click();
   await mp.getByLabel('Date de consultation ou de saisie').fill('2026-12-02');await mp.getByRole('button',{name:'Ouvrir cette journée'}).click();
-  await mp.getByLabel('Mortalités').fill('2');await mp.getByLabel('Aliment consommé (sacs)').fill('3.5');await mp.getByRole('button',{name:'Enregistrer la journée'}).click();
+  await mp.getByLabel('Mortalités').fill('2');await mp.getByLabel('Aliment consommé (sacs)').fill('3.5');
+  await mp.getByText('Cumul sacs',{exact:true}).waitFor();
+  await mp.getByRole('button',{name:'Bois',exact:true}).click();
+  await mp.getByLabel('Quantité de chauffage').fill('2');await mp.getByLabel('Prix unitaire du chauffage').fill('500');
+  await mp.getByText('1000 FCFA',{exact:true}).waitFor();await snap(mp,'15-chauffage-total');
+  await mp.getByRole('button',{name:'Retirer le détail du chauffage'}).click();
+  await mp.getByRole('button',{name:'Ajouter un produit vétérinaire'}).click();
+  await mp.getByRole('button',{name:'Choisir dans la pharmacie'}).waitFor({timeout:35000});
+  await mp.getByRole('button',{name:'Choisir dans la pharmacie'}).click();
+  await mp.getByRole('button',{name:/Vitamine fictive/}).click();
+  assert.equal(await mp.getByLabel('Produit vétérinaire 1').inputValue(),'Vitamine fictive');
+  await snap(mp,'16-produit-catalogue');
+  await mp.getByRole('button',{name:'Retirer le produit'}).click();
+  await mp.getByRole('button',{name:'Enregistrer la journée'}).click();
   await mp.getByText('Enregistré en ligne et relu depuis Firebase.',{exact:true}).waitFor();await snap(mp,'06-rapport-distant-confirme');
   await op.bringToFront();
   await op.waitForFunction(()=>{const s=JSON.parse(localStorage.getItem('frammanager-v2-local-state-v1')||'{}');return s.organisations?.[0]?.farms?.[0]?.bands?.[0]?.reports?.['2026-12-02']?.deaths===2;},{},{timeout:35000});
@@ -114,6 +128,6 @@ export const cloudServices={auth,publicDirectory:createPublicDirectory(options),
   await mp.bringToFront();await mp.getByRole('button',{name:'Supprimer la dépense'}).click();await mp.getByText('Dépenses manuelles',{exact:true}).waitFor();await op.bringToFront();await op.waitForFunction(()=>!(JSON.parse(localStorage.getItem('frammanager-v2-local-state-v1')).organisations[0].farms[0].bands[0].manualExpenses??[]).some(x=>x.label==='Transport fictif'),{},{timeout:35000});await snap(op,'14-depense-supprimee');
   await mp.reload();await mp.waitForFunction(()=>window.fixtureSessionRestored===true);await mp.getByRole('button',{name:/Entreprise visuelle Membre · Gestionnaire/}).waitFor({timeout:30000});await snap(mp,'10-apres-redemarrage');
   await op.reload();await op.waitForFunction(()=>window.fixtureSessionRestored===true);assert.equal(await op.evaluate(()=>JSON.parse(localStorage.getItem('frammanager-v2-local-state-v1')).organisations[0].farms[0].bands[0].live),88);
-  console.log('VISUAL_BROWSER_OK: fifteen captured screens; two browser contexts, actual Firebase Auth/Firestore emulators, remote report, sale, manual expense creation/correction/deletion received, local stock updated, session restored.');
+  console.log('VISUAL_BROWSER_OK: seventeen captured screens; two browser contexts, actual Firebase Auth/Firestore emulators, remote report, sale, manual expense creation/correction/deletion received, local stock updated, session restored.');
  }finally{await browser?.close();await new Promise(r=>server.close(r));}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -19,6 +19,15 @@
         && d.revision is int && d.revision >= 1
         && d.updatedAt == request.time;
     }
+    // Minimal report product catalogue; never publishes purchase prices or stock levels.
+    match /frammanagerSharedWorkspacesV1/{org}/farms/{farm}/bands/{band}/meta/report-catalog {
+      allow get: if sharedRight(org,farm,band,'band.reports');
+      allow create, update: if directoryIsOwner(org)
+        && request.resource.data.keys().hasOnly(['catalog','updatedAt'])
+        && request.resource.data.catalog is string && request.resource.data.catalog.size() <= 25000
+        && request.resource.data.updatedAt == request.time;
+      allow list, delete: if false;
+    }
     match /frammanagerSharedWorkspacesV1/{org}/farms/{farm}/bands/{band}/{kind}/{date} {
       function recordPath() { return /databases/$(database)/documents/frammanagerSharedWorkspacesV1/$(org)/farms/$(farm)/bands/$(band)/$(kind)/$(date); }
       function versionPath(id) { return /databases/$(database)/documents/frammanagerSharedWorkspacesV1/$(org)/farms/$(farm)/bands/$(band)/$(kind)/$(date)/versions/$(id); }

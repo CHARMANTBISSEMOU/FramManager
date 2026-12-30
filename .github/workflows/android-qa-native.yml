@@ -48,6 +48,17 @@ jobs:
               content=content.replace('<application ', '<application android:usesCleartextTraffic="true" ', 1)
               p.write_text(content)
           PY
+      - name: Prepare Android emulator and system image
+        run: |
+          set -eux
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' | head -1)"
+          test -x "$SDKMANAGER"
+          "$SDKMANAGER" 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64'
+          "$ANDROID_HOME/emulator/emulator" -accel-check
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          df -h .
       - name: Build embedded JS Android APK for emulator
         working-directory: mobile/android
         run: ./gradlew :app:assembleRelease -PreactNativeArchitectures=x86_64 --no-daemon --stacktrace
@@ -58,16 +69,15 @@ jobs:
           APKANALYZER="$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/apkanalyzer' | head -1)"
           [ -n "$APKANALYZER" ]
           "$APKANALYZER" manifest application-id "$apk" | grep -Fx com.charmantbissemou.frammanagerrecette
-      - name: Install Android emulator and isolated device image
+      - name: Start two Android emulators and install isolated APK
         run: |
           set -eux
-          test -e /dev/kvm
-          sudo chmod 666 /dev/kvm
-          sdkmanager 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64'
-          echo no | avdmanager create avd --force --name framqa-owner --package 'system-images;android-35;google_apis;x86_64' --device pixel_2
-          echo no | avdmanager create avd --force --name framqa-member --package 'system-images;android-35;google_apis;x86_64' --device pixel_2
-          emulator -avd framqa-owner -port 5554 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 1536 -cores 2 > /tmp/fram-owner-emu.log 2>&1 &
-          emulator -avd framqa-member -port 5556 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 1536 -cores 2 > /tmp/fram-member-emu.log 2>&1 &
+          AVDMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/avdmanager' | head -1)"
+          test -x "$AVDMANAGER"
+          echo no | "$AVDMANAGER" create avd --force --name framqa-owner --package 'system-images;android-35;google_apis;x86_64' --device pixel_2
+          echo no | "$AVDMANAGER" create avd --force --name framqa-member --package 'system-images;android-35;google_apis;x86_64' --device pixel_2
+          "$ANDROID_HOME/emulator/emulator" -avd framqa-owner -port 5554 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 1536 -cores 2 > /tmp/fram-owner-emu.log 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd framqa-member -port 5556 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 1536 -cores 2 > /tmp/fram-member-emu.log 2>&1 &
           for d in emulator-5554 emulator-5556; do
             timeout 300 adb -s "$d" wait-for-device
             for n in $(seq 1 90); do

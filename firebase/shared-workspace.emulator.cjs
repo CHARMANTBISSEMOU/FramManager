@@ -38,6 +38,12 @@ test('two independent accounts: invite, explicit scoped grant, submit report and
  await joins(owner).respond(row.id,'accepted','Droits définis',oid,grant);
  const membership=(await joins(member).listMine()).items.find(x=>x.id===row.id);
  assert.equal(membership.status,'accepted');assert.deepEqual(membership.grant,grant);
+ const catalog=[{name:'Vitamine fictive',catalogId:'vet-fake',unit:'g',stock:42,price:1000}];
+ await records(owner).publishCatalog(scope,catalog,oid);
+ assert.deepEqual(await records(member).getCatalog(scope,mid),[{name:'Vitamine fictive',catalogId:'vet-fake',unit:'g'}]);
+ await assert.rejects(records(member).publishCatalog(scope,[],mid),/Droits/);
+ await assert.rejects(records(outsider).getCatalog(scope,outsider.getCurrentUser().uid),/Droits/);
+ await assert.rejects(records(member).getCatalog({...scope,bandId:'ungranted'},mid),/Droits/);
  const remote=await records(member).save(scope,'report',date,draft,'test-op-00001',null,mid);
  assert.equal(remote.revision,1);assert.equal(remote.payload.sacks,3.5);
  const ownerRow=await records(owner).get(scope,'report',date,oid);assert.deepEqual(ownerRow,remote);
