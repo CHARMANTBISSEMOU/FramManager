@@ -40,6 +40,9 @@ def fill_sale(d,name,text):
  d.adb("shell","input","text",text.replace(" ","%s"));time.sleep(0.5)
  d.screenshot("sales-"+name.split()[0]+"-typed")
  value(d,name,text)
+ # Keyboard is now visibly active; dismiss before targeting the next field.
+ d.hide_keyboard();time.sleep(0.5)
+ value(d,name,text)
 owner.launch();member.launch()
 owner.tap(r"Créer une entreprise");owner.fill(r"Votre nom","PDG QA");owner.tap(r"Créer et continuer")
 owner.fill(r"Nom de l’entreprise","Entreprise Native QA");owner.tap(r"Créer l’entreprise")
