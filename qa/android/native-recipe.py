@@ -155,7 +155,10 @@ def run_setup():
  owner.tap(r"Fermes et bandes accessibles");owner.enable_switch(r"^Ferme Native QA$");owner.enable_switch(r"^Bande Native QA$")
  owner.screenshot("05-droits");owner.tap_at_bottom(r"Accepter et attribuer les droits");owner.tap(r"^Confirmer$")
  owner.wait(r"Mettre à jour les droits",seconds=45,scroll=True)
- owner.swipe(down=True);owner.swipe(down=True);owner.wait(r"Demande acceptée",seconds=30);owner.screenshot("05b-acceptee");checkpoint("demande et acceptation avec droits")
+ for _ in range(7):
+  if owner.search(owner.dump(),r"Demande acceptée"):break
+  owner.swipe(down=True)
+ owner.wait(r"Demande acceptée",seconds=30);owner.screenshot("05b-acceptee");checkpoint("demande et acceptation avec droits")
  member.home();member.wait(r"Entreprise Native QA.*Membre.*Gestionnaire|Membre.*Gestionnaire",seconds=45)
  member.screenshot("06-membre")
 
@@ -182,7 +185,10 @@ def run_core():
  owner.home();owner.tap(r"Entreprise Native QA");owner.tap(r"Demandes d’intégration");owner.tap(r"Membre Native")
  owner.tap(r"Modèles de droits");owner.tap(r"^Comptable$");owner.tap_at_bottom(r"Mettre à jour les droits");owner.tap(r"^Confirmer$")
  owner.wait(r"Mettre à jour les droits",seconds=45,scroll=True)
- owner.swipe(down=True);owner.swipe(down=True);owner.wait(r"Demande acceptée",seconds=30)
+ for _ in range(7):
+  if owner.search(owner.dump(),r"Demande acceptée"):break
+  owner.swipe(down=True)
+ owner.wait(r"Demande acceptée",seconds=30)
  member.home();member.wait(r"Membre.*Comptable",seconds=45)
  member.tap(r"Entreprise Native QA.*Membre.*Comptable");member.tap(r"Ferme Native QA");member.tap(r"Bande Native QA")
  member.wait(r"Dépenses");member.wait(r"Résultat");member.screenshot("11-droits-comptable")

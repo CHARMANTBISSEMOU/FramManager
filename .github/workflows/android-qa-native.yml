@@ -21,7 +21,7 @@ jobs:
       EXPO_PUBLIC_FRAMMANAGER_FIREBASE_API_KEY: fake-only-emulator
       CI: 'true'
       # Changed application source: compile a fresh QA APK.
-      FRAM_QA_REUSE_RUN: ''
+      FRAM_QA_REUSE_RUN: '52843058180'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -83,7 +83,7 @@ jobs:
           path: mobile/android/app/build/outputs/apk/release
       - name: Verify reused QA APK checksum
         if: env.FRAM_QA_REUSE_RUN != ''
-        run: echo '155ee783b604e94102e8dc22d51e423c36a04b12bc09907a94be054c1b688408  mobile/android/app/build/outputs/apk/release/app-release.apk' | sha256sum -c -
+        run: echo '2b22bf19888a8c7e383b8c63f22b5fd3665f51ec7bc879206d91a0284116fabf  mobile/android/app/build/outputs/apk/release/app-release.apk' | sha256sum -c -
       - name: Build embedded JS Android APK for emulator
         if: env.FRAM_QA_REUSE_RUN == ''
         working-directory: mobile/android
