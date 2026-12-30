@@ -26,15 +26,15 @@ function renameCompany(s,id,rawName){
  if(title===o.name)return s;
  return patchOrg(s,id,old=>({...old,name:title}));
 }
-function updatePublicProfile(s,id,{published,description,onlineUid=null}){
+function updatePublicProfile(s,id,{published,description,onlineUid=null,includePhoto}){
  const o=orgOf(s,id);check(o&&o.owner===s.session&&memberOf(o,s.session),'Seul le PDG peut modifier la fiche publique.');
  const desc=String(description??'').trim();check(desc.length<=240,'Description trop longue.');
- return patchOrg(s,id,old=>({...old,published:published===true,description:desc,directoryOnlineUid:published&&onlineUid?onlineUid:null}));
+ return patchOrg(s,id,old=>({...old,published:published===true,description:desc,directoryOnlineUid:published&&onlineUid?onlineUid:null,...(typeof includePhoto==='boolean'?{directoryPhotoVisibility:includePhoto}:{})}));
 }
 function updateCompanyPhoto(s,id,photo){
  const o=orgOf(s,id);check(o&&o.owner===s.session&&memberOf(o,s.session),'Seul le PDG peut modifier la photo du profil.');
  check(photo===null||/^file:\/\/[^\r\n]+$/i.test(photo),'Photo locale invalide.');
- return patchOrg(s,id,x=>({...x,photo}));
+ return patchOrg(s,id,x=>({...x,photo,directoryPhotoRemoved:photo===null}));
 }
 function addFarmCatalogItem(s,id,fid,catalog,value){
  const o=assertRight(s,id,'farm.settings'),f=o.farms.find(x=>x.id===fid);

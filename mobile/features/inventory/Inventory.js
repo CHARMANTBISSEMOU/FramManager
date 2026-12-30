@@ -5,6 +5,8 @@ import {Action,Tile,Intro,Field,Section,ui} from '../access/chrome';
 import * as Picker from 'expo-image-picker';
 import { File,Paths } from 'expo-file-system';
 import VetProductFields,{measureName,priceFormat} from './VetProductFields';
+import {StockHistory} from '../sharedWorkspace/Screens';
+import {cloudServices} from '../cloudBackup/services';
 const vet=require('./conditionnement.cjs');
 const stock=require('./model.cjs');
 const {pharmacyActions}=require('../navigation/modules.cjs');
@@ -54,6 +56,9 @@ export default function Inventory({state,route,go,back,commit}){
  const packageLabel=pack=>pack?pack.type+' de '+n.format(pack.capacity)+' '+pack.measure:'';
 
  const caption=farm.name+' · '+moduleTitle;
+ const onlineUid=cloudServices?.auth.getCurrentUser()?.uid;
+ const onlineOwner=!!(onlineUid&&company.owner===state.session&&company.directoryOnlineUid===onlineUid);
+ if(name==='inventory-remote-movements')return onlineOwner?<StockHistory uid={onlineUid} route={{...route,stockKind:route.allStock?null:kind}} title={farm.name}/>:<Intro title="Déclarations distantes non autorisées"/>;
  if(name==='inventory-list'){
   const declared=kind==='vet'&&!archived?stock.declaredVetProducts(farm,data,company,state.session):[];
   const selected=data.items.filter(i=>i.archived===archived&&i.name.toLocaleLowerCase('fr').includes(search.trim().toLocaleLowerCase('fr')));
@@ -64,6 +69,7 @@ export default function Inventory({state,route,go,back,commit}){
     {canWrite&&<Action mode="outline" label="Actualiser les prix manquants des bandes" disabled={busy} onPress={()=>save(s=>stock.refreshVetPrices(s,orgId,farmId,makeId()),()=>Alert.alert('Prix actualisés','Les prix déjà confirmés sont conservés. Les dates sans prix applicable restent à compléter.'))}/>}
     {pharmacyActions.filter(a=>a.id==='forecast'||canWrite).map(a=><Action key={a.id} mode="outline" label={a.label} onPress={()=>goTo(a.route,{subject:a.subject})}/>)}
    </>}
+   {onlineOwner?<Tile title="Déclarations distantes" detail="Mouvements transmis et état de traitement" onPress={()=>goTo('inventory-remote-movements')}/>:null}
    <Field label="Rechercher" value={search} onChangeText={setSearch} placeholder={'Nom de l’'+(kind==='feed'?'aliment':'article')}/>
    <View style={ui.row}><Action compact mode={archived?'outline':'primary'} label="En service" onPress={()=>toggleArchived(false)}/><Action compact mode={archived?'primary':'outline'} label="Archivés" onPress={()=>toggleArchived(true)}/></View>
    {selected.length?selected.map(i=><Tile key={i.id} title={i.name} detail={n.format(stock.availableMilli(data,i.id)/1000)+' '+i.unit+' en stock · '+(kind==='vet'&&i.category?i.category+' · ':'')+priceLabel(i)} onPress={()=>goTo('inventory-item',{itemId:i.id})}/>):<Text style={ui.muted}>{search?'Aucun résultat.':archived?'Aucun article archivé.':'Aucun article enregistré dans cette ferme.'}</Text>}
@@ -141,7 +147,7 @@ export default function Inventory({state,route,go,back,commit}){
    <Section>Historique des mouvements</Section>
    {movements.length?movements.map(m=><View key={m.id} style={ui.box}>
     <Text style={ui.tileTitle}>{m.deltaMilli>0?'+':m.deltaMilli<0?'−':''}{n.format(Math.abs(m.deltaMilli)/1000)} {current.unit}</Text>
-    <Text style={ui.muted}>{m.date+' · '+(m.reverses?'Annulation : ':m.corrects?'Rectifié : ':'')+m.reason}</Text>
+    <Text style={ui.muted}>{m.date+' · '+(m.reverses?'Annulation : ':m.corrects?'Rectifié : ':'')+m.reason+(m.sharedCommandId?' · Déclaration distante':'')}</Text>
     {m.countedMilli!=null&&<Text style={ui.muted}>Comptage physique : {n.format(m.countedMilli/1000)} {current.unit}</Text>}
     {movements.some(x=>x.reverses===m.id)&&<Text style={ui.muted}>Mouvement remplacé ou annulé</Text>}
     {m.receipt&&<Text style={ui.muted}>{m.receipt.count!=null?m.receipt.count+' × '+m.receipt.capacity+' '+m.receipt.measure+' · ':''}{m.receipt.amountTotal==null?'Prix non renseigné':money(m.receipt.amountTotal)+' · '+money(m.receipt.rate)+' / '+m.receipt.rateUnit}</Text>}

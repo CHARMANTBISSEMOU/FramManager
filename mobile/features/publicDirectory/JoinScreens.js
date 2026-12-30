@@ -1,10 +1,13 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {Alert,AppState} from 'react-native';
 import {Text} from '../layout/AppText';
-import {Action,Field,Intro,Tile,Section,ui} from '../access/chrome';
+import {Action,Field,Intro,Tile,Section,Toggle,ui} from '../access/chrome';
 import {cloudServices} from '../cloudBackup/services';
+import {markDirectoryResponseRead} from './useDirectoryAlerts';
 const access=require('../access/model.cjs');
-const label=status=>({pending:'En attente de réponse',accepted:'Demande acceptée',refused:'Demande refusée'}[status]??'Demande');
+const {buildGrant,sharedRights}=require('../sharedWorkspace/grant.cjs');
+const rightsLabel={'band.reports':'Rapports · lecture','band.reports.write':'Rapports · saisie','band.sales':'Ventes · lecture','band.sales.write':'Ventes · saisie','band.expenses':'Dépenses · lecture','band.expenses.write':'Dépenses · saisie','band.result':'Résultat · lecture','farm.inventory.view':'Magasin et pharmacie · lecture','farm.inventory.manage':'Stocks · déclarer un mouvement'};
+const label=status=>({pending:'En attente de réponse',accepted:'Demande acceptée',refused:'Demande refusée',revoked:'Accès retiré'}[status]??'Demande');
 const auth=()=>cloudServices?.auth;
 const api=()=>cloudServices?.joinRequests;
 function useOnlineUser(){
@@ -13,11 +16,13 @@ function useOnlineUser(){
 }
 function connection(user,go){
  if(user?.emailVerified)return null;
+ const recovery=auth()?.sessionRecoveryState?.();
+ if(['pending','offline','storage-error'].includes(recovery))return <Text style={ui.note}>Récupération automatique de la connexion enregistrée. Vos données locales restent accessibles.</Text>;
  return <><Text style={ui.note}>Un compte Firebase avec une adresse vérifiée est nécessaire pour envoyer ou consulter vos demandes privées.</Text><Action mode="outline" label="Connexion Firebase" onPress={()=>go({name:'cloud-account'})}/></>;
 }
 function RequestSummary({row,owner=false}){
  return <><Tile title={label(row.status)} detail={row.companyName}/><Section>{owner?'Message du demandeur':'Votre demande'}</Section><Text style={ui.note}>{row.message}</Text>
- {row.status!=='pending'?<><Section>Réponse du PDG</Section><Text style={ui.note}>{row.answer||'Aucun commentaire supplémentaire.'}</Text>{row.status==='accepted'?<Text style={ui.muted}>La décision est enregistrée. L’accès aux fermes et données métier doit être configuré séparément ; il n’est pas accordé automatiquement par cette réponse.</Text>:null}</>:null}</>;
+ {row.status!=='pending'?<><Section>Réponse du PDG</Section><Text style={ui.note}>{row.answer||'Aucun commentaire supplémentaire.'}</Text>{row.status==='accepted'?<Text style={ui.muted}>{row.grant?'Rôle : '+row.grant.role+' · '+Object.keys(row.grant.farms).length+' ferme(s) autorisée(s).':'Ancienne demande acceptée. Le PDG doit définir les droits avant l’accès.'}</Text>:null}</>:null}</>;
 }
 export function JoinForm({state,orgId,go}){
  const user=useOnlineUser(),uid=user?.uid;
@@ -28,6 +33,7 @@ export function JoinForm({state,orgId,go}){
    if(user?.emailVerified){const existing=await api().mine(orgId);if(active&&existing){R(existing);B(false);return;}}
    const value=await cloudServices.publicDirectory.get(orgId);if(active){C(value);if(!value)E('Cette entreprise n’est plus publiée.');}
   }catch(e){if(active)E(e.message);}finally{if(active)B(false);}})();return()=>{active=false;};},[orgId,uid,user?.emailVerified]);
+ useEffect(()=>{if(!uid||!user?.emailVerified||row?.status!=='pending')return;let active=true;const timer=setInterval(async()=>{if(!active||AppState.currentState!=='active')return;try{const updated=await api().mine(orgId);if(active&&updated&&auth()?.getCurrentUser()?.uid===uid){R(updated);if(updated.status!=='pending')void markDirectoryResponseRead(uid,updated).catch(()=>{});}}catch{}},6000);return()=>{active=false;clearInterval(timer);};},[uid,user?.emailVerified,orgId,row?.status]);
  async function submit(expectedUid){
   if(lock.current||!card)return;lock.current=true;B(true);E('');
   try{const result=await api().send({orgId,companyName:card.name,name,message},expectedUid);
@@ -37,7 +43,7 @@ export function JoinForm({state,orgId,go}){
  return <><Intro title="Demande d’intégration" kicker={row?.companyName??card?.name} caption="Envoyez votre demande directement au responsable de cette entreprise."/>
   {busy&&!row?<Text style={ui.muted}>Chargement…</Text>:null}
   {error?<Text accessibilityRole="alert" style={ui.error}>{error}</Text>:null}
-  {!user?.emailVerified?connection(user,go):row?<RequestSummary row={row}/>:card?<><Field label="Votre nom complet" value={name} onChangeText={N} maxLength={70}/><Field label="Votre message au PDG" value={message} onChangeText={M} multiline maxLength={500}/>
+  {!user?.emailVerified?connection(user,go):row?<><RequestSummary row={row}/>{row.status==='accepted'&&row.grant?<Action label="Ouvrir l’entreprise" onPress={()=>go({name:'shared-company',orgId})}/>:null}</>:card?<><Field label="Votre nom complet" value={name} onChangeText={N} maxLength={70}/><Field label="Votre message au PDG" value={message} onChangeText={M} multiline maxLength={500}/>
    <Text style={ui.muted}>Votre nom et ce message seront transmis uniquement au PDG. Votre adresse de connexion n’est pas publiée.</Text>
    <Action label="Envoyer la demande" disabled={busy||name.trim().length<2||message.trim().length<2} onPress={()=>submit(uid)}/></>:null}
   <Action mode="quiet" label="Mes demandes envoyées" onPress={()=>go({name:'directory-join-mine'})}/>
@@ -49,8 +55,8 @@ export function JoinInboxTile({org,go}){
   const load=async()=>{if(!user?.emailVerified){D('Connectez Firebase pour consulter les demandes');return;}
    try{const result=await api().listReceived(org.id);if(active){const n=result.items.filter(r=>r.status==='pending').length;D(n?(result.next?'Au moins ':'')+n+' demande(s) en attente':result.next?'Consulter toutes les demandes':'Aucune demande en attente');}}
    catch{if(active)D('Consulter et actualiser les demandes');}};
-  void load();const sub=AppState.addEventListener('change',v=>{if(v==='active')void load();});
-  return()=>{active=false;sub.remove();};
+  void load();const sub=AppState.addEventListener('change',v=>{if(v==='active')void load();});const timer=setInterval(()=>{if(AppState.currentState==='active')void load();},6000);
+  return()=>{active=false;sub.remove();clearInterval(timer);};
  },[org.id,user?.uid,user?.emailVerified]);
  return <Tile title="Demandes d’intégration" detail={detail} onPress={()=>go({name:'directory-join-received',orgId:org.id})}/>;
 }
@@ -74,7 +80,7 @@ export function JoinList({state,orgId,received,go}){
   }catch(e){if(live.current&&seq.current===n){E(e.message);if(!more){R([]);L(false);}}}
   finally{lock.current=false;if(live.current&&seq.current===n)B(false);}
  }
- useEffect(()=>{live.current=true;seq.current++;lock.current=false;R([]);X(null);L(false);E('');B(false);void refresh();const sub=AppState.addEventListener('change',v=>{if(v==='active')void refresh();});return()=>{live.current=false;seq.current++;sub.remove();};},[orgId,received,uid,user?.emailVerified]);
+ useEffect(()=>{live.current=true;seq.current++;lock.current=false;R([]);X(null);L(false);E('');B(false);void refresh();const sub=AppState.addEventListener('change',v=>{if(v==='active')void refresh();});const timer=setInterval(()=>{if(AppState.currentState==='active'&&!next)void refresh();},6000);return()=>{live.current=false;seq.current++;sub.remove();clearInterval(timer);};},[orgId,received,uid,user?.emailVerified]);
  if(!allowed)return <Intro title="Demandes non autorisées"/>;
  return <><Intro title={received?'Demandes d’intégration reçues':'Mes demandes envoyées'} kicker={received?org.name:undefined}/>
   {connection(user,go)}
@@ -88,15 +94,18 @@ export function JoinList({state,orgId,received,go}){
 export function JoinDetail({state,route,go}){
  const user=useOnlineUser(),uid=user?.uid,org=access.orgOf(state,route.orgId);
  const owner=route.received&&org?.owner===state.session&&!!access.memberOf(org,state.session);
- const [row,R]=useState(null),[answer,A]=useState(''),[busy,B]=useState(false),[error,E]=useState('');
+ const [row,R]=useState(null),[answer,A]=useState(''),[role,Role]=useState('guest'),[farms,Farms]=useState([]),[bands,Bands]=useState([]),[busy,B]=useState(false),[error,E]=useState('');
  const lock=useRef(false),live=useRef(true);
  useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
  useEffect(()=>{let active=true;R(null);E('');B(false);
-  if(user?.emailVerified&&(!route.received||owner)){B(true);api().get(route.requestId).then(r=>{if(active){R(r);if(!r)E('Demande introuvable.');}}).catch(e=>{if(active)E(e.message);}).finally(()=>{if(active)B(false);});}
+  if(user?.emailVerified&&(!route.received||owner)){B(true);api().get(route.requestId).then(r=>{if(active){R(r);if(!r)E('Demande introuvable.');else if(!route.received)void markDirectoryResponseRead(uid,r).catch(()=>{});else if(r.grant){Role(org?.roles.find(x=>x.label===r.grant.role)?.id??'guest');Farms(Object.keys(r.grant.farms));Bands(Object.entries(r.grant.farms).flatMap(([f,v])=>Object.keys(v.bands).map(b=>f+'/'+b)));}}}).catch(e=>{if(active)E(e.message);}).finally(()=>{if(active)B(false);});}
   return()=>{active=false;};},[route.requestId,uid,user?.emailVerified,owner,route.received]);
+ useEffect(()=>{if(route.received||!uid||!row||!user?.emailVerified)return;let active=true;const timer=setInterval(async()=>{if(!active||AppState.currentState!=='active')return;try{const updated=await api().get(route.requestId);if(active&&updated&&auth()?.getCurrentUser()?.uid===uid){R(updated);void markDirectoryResponseRead(uid,updated).catch(()=>{});}}catch{}},6000);return()=>{active=false;clearInterval(timer);};},[route.requestId,route.received,uid,user?.emailVerified,!!row]);
  async function respond(decision,expectedUid){
   if(lock.current||!owner)return;lock.current=true;B(true);E('');
-  try{const result=await api().respond(row.id,decision,answer,expectedUid);if(live.current&&auth()?.getCurrentUser()?.uid===expectedUid)R(result);}
+  try{const grant=decision==='accepted'?buildGrant(org,state.session,role,farms,bands):undefined;
+   if(grant){for(const [farmId,farm] of Object.entries(grant.farms))for(const bandId of Object.keys(farm.bands))await cloudServices.sharedRecords.publishBandStatus({orgId:org.id,farmId,bandId},org.farms.find(f=>f.id===farmId)?.bands.find(b=>b.id===bandId)?.archived?'archived':'active',expectedUid);}
+   const result=await api().respond(row.id,decision,answer,expectedUid,grant);if(live.current&&auth()?.getCurrentUser()?.uid===expectedUid)R(result);}
   catch(e){if(live.current)E(e.message);}finally{lock.current=false;if(live.current)B(false);}
  }
  if(route.received&&!owner)return <Intro title="Demande non autorisée"/>;
@@ -104,8 +113,15 @@ export function JoinDetail({state,route,go}){
   {connection(user,go)}{busy&&!row?<Text style={ui.muted}>Chargement…</Text>:null}
   {error?<Text accessibilityRole="alert" style={ui.error}>{error}</Text>:null}
   {row?<><RequestSummary row={row} owner={owner}/>
-   {owner&&row.status==='pending'?<><Field label="Réponse facultative au demandeur" value={answer} onChangeText={A} multiline maxLength={500}/>
-    <Action label="Accepter la demande" disabled={busy} onPress={()=>Alert.alert('Accepter la demande ?', 'Cette décision sera transmise au demandeur. Elle n’ouvre pas automatiquement l’accès aux données privées.',[{text:'Annuler',style:'cancel'},{text:'Accepter',onPress:()=>respond('accepted',uid)}])}/>
-    <Action mode="outline" label="Refuser la demande" disabled={busy} onPress={()=>Alert.alert('Refuser la demande ?', 'Votre réponse sera transmise au demandeur.',[{text:'Annuler',style:'cancel'},{text:'Refuser',style:'destructive',onPress:()=>respond('refused',uid)}])}/></>:null}</>:null}
+   {!owner&&row.status==='accepted'&&row.grant?<Action label="Ouvrir l’entreprise" onPress={()=>go({name:'shared-company',orgId:row.orgId})}/>:null}
+   {owner&&['pending','accepted'].includes(row.status)?<>
+    <Section>Rôle et accès</Section><Text style={ui.muted}>Sélectionnez les fermes et bandes accessibles. Aucun accès aux données non sélectionnées. Les droits actuellement pris en charge concernent les rapports, les ventes, les dépenses manuelles, le résultat et les mouvements de stock.</Text>
+    {[{id:'guest',label:'Invité · consultation de la fiche',rights:[]},...(org.roles??[])].map(r=><Tile key={r.id} title={(role===r.id?'✓ ':'')+r.label} detail={sharedRights.filter(x=>r.rights?.includes(x)||x==='farm.inventory.view'&&r.rights?.includes('farm.inventory.manage')).map(x=>rightsLabel[x]).join(' · ')||'Entreprise uniquement'} onPress={()=>Role(r.id)}/>)}
+    {org.farms.map(f=><React.Fragment key={f.id}><Toggle title={f.name} value={farms.includes(f.id)} onChange={v=>{Farms(old=>v?[...new Set([...old,f.id])]:old.filter(x=>x!==f.id));if(!v)Bands(old=>old.filter(x=>!x.startsWith(f.id+'/')));}}/>
+     {farms.includes(f.id)?f.bands.map(b=><Toggle key={b.id} title={b.name+(b.archived?' · Archivée':'')} value={bands.includes(f.id+'/'+b.id)} onChange={v=>Bands(old=>v?[...new Set([...old,f.id+'/'+b.id])]:old.filter(x=>x!==f.id+'/'+b.id))}/>):null}</React.Fragment>)}
+    <Field label="Réponse facultative au demandeur" value={answer} onChangeText={A} multiline maxLength={500}/>
+    <Action label={row.status==='accepted'?'Mettre à jour les droits':'Accepter et attribuer les droits'} disabled={busy} onPress={()=>Alert.alert('Confirmer les droits ?', 'Seuls les droits et bandes choisis seront accessibles sur l’autre appareil.',[{text:'Annuler',style:'cancel'},{text:'Confirmer',onPress:()=>respond('accepted',uid)}])}/>
+    <Action mode="outline" label={row.status==='accepted'?'Retirer l’accès':'Refuser la demande'} disabled={busy} onPress={()=>Alert.alert(row.status==='accepted'?'Retirer l’accès ?':'Refuser la demande ?', 'La réponse sera transmise au demandeur.',[{text:'Annuler',style:'cancel'},{text:'Confirmer',style:'destructive',onPress:()=>respond(row.status==='accepted'?'revoked':'refused',uid)}])}/></>:null}</>:null}
+
  </>;
 }

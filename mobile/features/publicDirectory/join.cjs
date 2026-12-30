@@ -1,18 +1,20 @@
 'use strict';
 const {idOK}=require('./model.cjs');
+const {validateGrant,grantFromField,encode}=require('../sharedWorkspace/grant.cjs');
 const COLLECTION='frammanagerPublicJoinRequestsV1',LIMIT=30;
 const str=stringValue=>({stringValue});
 const uidOK=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(v);
 const keyFor=(orgId,uid)=>{if(!idOK(orgId)||!uidOK(uid))throw Error('Demande invalide.');return orgId+'~'+uid;};
 const keyOK=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,100}~[a-zA-Z0-9_-]{1,128}$/.test(v);
 const value=(f,k)=>f?.[k]?.stringValue;
+const stable=v=>Array.isArray(v)?v.map(stable):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])])):v;
 function parse(doc){
  if(!doc)return null;
  const f=doc.fields,id=doc.name?.split('/').at(-1),orgId=value(f,'orgId'),requesterUid=value(f,'requesterUid');
  const companyName=value(f,'companyName'),name=value(f,'name'),message=value(f,'message'),status=value(f,'status'),answer=value(f,'answer');
  if(!keyOK(id)||!idOK(orgId)||!uidOK(requesterUid)||id!==keyFor(orgId,requesterUid)||
-  typeof companyName!=='string'||typeof name!=='string'||typeof message!=='string'||typeof answer!=='string'||!['pending','accepted','refused'].includes(status))throw Error('Demande en ligne illisible.');
- return {id,orgId,requesterUid,companyName,name,message,status,answer,createdAt:f.createdAt?.timestampValue,updatedAt:f.updatedAt?.timestampValue};
+  typeof companyName!=='string'||typeof name!=='string'||typeof message!=='string'||typeof answer!=='string'||!['pending','accepted','refused','revoked'].includes(status))throw Error('Demande en ligne illisible.');
+ return {id,orgId,requesterUid,companyName,name,message,status,answer,createdAt:f.createdAt?.timestampValue,updatedAt:f.updatedAt?.timestampValue,grant:grantFromField(f.grant)};
 }
 function createJoinRequests({projectId,auth,fetchImpl=globalThis.fetch,emulatorOrigin}){
  if(!/^[a-z][a-z0-9-]{4,29}$/.test(projectId??'')||typeof fetchImpl!=='function')throw Error('Demandes non configurées.');
@@ -57,15 +59,19 @@ function createJoinRequests({projectId,auth,fetchImpl=globalThis.fetch,emulatorO
   try{await call(s,':commit','POST',{writes:[write]});}catch(e){const confirmed=await doc(s,id).catch(()=>null);if(!confirmed)throw e;}
   const saved=parse(await doc(s,id));if(!saved||saved.requesterUid!==s.uid||saved.orgId!==orgId)throw Error('Envoi non confirmé.');return saved;
  }
- async function respond(id,decision,answer,expectedUid){
+ async function respond(id,decision,answer,expectedUid,grant){
   answer=String(answer??'').trim();
-  if(!['accepted','refused'].includes(decision)||answer.length>500)throw Error('Réponse invalide.');
+  if(!['accepted','refused','revoked'].includes(decision)||answer.length>500)throw Error('Réponse invalide.');
+  if(decision==='accepted')validateGrant(grant);
   const s=await identity(expectedUid),old=await doc(s,id),before=parse(old);
   if(!before)throw Error('Demande introuvable.');
-  if(before.status!=='pending'){if(before.status===decision&&before.answer===answer)return before;throw Error('Cette demande a déjà reçu une réponse.');}
-  const write={update:{name:old.name,fields:{status:str(decision),answer:str(answer)}},updateMask:{fieldPaths:['status','answer']},currentDocument:{updateTime:old.updateTime},updateTransforms:[{fieldPath:'updatedAt',setToServerValue:'REQUEST_TIME'}]};
-  try{await call(s,':commit','POST',{writes:[write]});}catch(e){const confirmed=parse(await doc(s,id).catch(()=>null));if(confirmed?.status!==decision||confirmed?.answer!==answer)throw e;}
-  const saved=parse(await doc(s,id));if(saved?.status!==decision||saved.answer!==answer)throw Error('Réponse non confirmée.');return saved;
+  const matches=row=>row?.status===decision&&row.answer===answer&&(decision!=='accepted'||JSON.stringify(stable(row.grant))===JSON.stringify(stable(grant)));
+  if(matches(before))return before;
+  if(!(before.status==='pending'&&['accepted','refused'].includes(decision)||before.status==='accepted'&&['accepted','revoked'].includes(decision)))throw Error('Cette demande a déjà reçu une réponse.');
+  const fields={status:str(decision),answer:str(answer),...(decision==='accepted'?{grant:encode(grant)}:{})};
+  const write={update:{name:old.name,fields},updateMask:{fieldPaths:['status','answer','grant']},currentDocument:{updateTime:old.updateTime},updateTransforms:[{fieldPath:'updatedAt',setToServerValue:'REQUEST_TIME'}]};
+  try{await call(s,':commit','POST',{writes:[write]});}catch(e){const confirmed=parse(await doc(s,id).catch(()=>null));if(!matches(confirmed))throw e;}
+  const saved=parse(await doc(s,id));if(!matches(saved))throw Error('Réponse non confirmée.');return saved;
  }
  return {mine,get,listMine:after=>list('requesterUid',null,after),listReceived:(orgId,after)=>list('orgId',orgId,after),send,respond};
 }

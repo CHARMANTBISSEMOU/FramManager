@@ -1,0 +1,139 @@
+    // Scoped operational records, never a projection of a private account backup.
+    function sharedGrant(org) {
+      return get(directoryJoinPath(org + '~' + request.auth.uid)).data;
+    }
+    function sharedScope(org,farm,band) {
+      return directoryVerified() && (directoryIsOwner(org)
+        || (exists(directoryJoinPath(org + '~' + request.auth.uid))
+          && sharedGrant(org).status == 'accepted'
+          && 'grant' in sharedGrant(org)
+          && farm in sharedGrant(org).grant.farms
+          && band in sharedGrant(org).grant.farms[farm].bands));
+    }
+    function sharedFarmRight(org,farm,right) {
+      return directoryVerified() && (directoryIsOwner(org)
+        || (exists(directoryJoinPath(org + '~' + request.auth.uid))
+          && sharedGrant(org).status == 'accepted'
+          && 'grant' in sharedGrant(org)
+          && sharedGrant(org).grant.rights.hasAny([right])
+          && farm in sharedGrant(org).grant.farms));
+    }
+    // Immutable employee declarations. The owner acknowledges only after
+    // applying the declaration to its real local ledger.
+    match /frammanagerSharedWorkspacesV1/{org}/farms/{farm}/stockCommands/{id} {
+      allow get: if sharedFarmRight(org,farm,'farm.inventory.manage');
+      allow list: if sharedFarmRight(org,farm,'farm.inventory.manage') && request.query.limit <= 30;
+      allow create: if sharedFarmRight(org,farm,'farm.inventory.manage')
+        && id.matches('^[A-Za-z0-9_-]{8,60}$')
+        && request.resource.data.keys().hasOnly(['kind','itemId','unit','direction','date','quantityMilli','reason','writerUid','status','createdAt'])
+        && request.resource.data.kind in ['feed','vet']
+        && directoryId(request.resource.data.itemId)
+        && request.resource.data.unit in ['sac','flacon','boîte','sachet','dose','ml','g','unité']
+        && request.resource.data.direction in ['in','out']
+        && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.quantityMilli is int && request.resource.data.quantityMilli > 0
+        && request.resource.data.quantityMilli <= 1000000000000
+        && request.resource.data.reason is string && request.resource.data.reason.size() >= 2 && request.resource.data.reason.size() <= 140
+        && request.resource.data.writerUid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time;
+      allow update: if directoryIsOwner(org)
+        && resource.data.status == 'pending'
+        && request.resource.data.status in ['applied','needs_review']
+        && request.resource.data.message is string && request.resource.data.message.size() <= 200
+        && request.resource.data.handledAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','message','handledAt']);
+      allow delete: if false;
+    }
+    match /frammanagerSharedWorkspacesV1/{org}/farms/{farm}/meta/inventory {
+      allow get: if sharedFarmRight(org,farm,'farm.inventory.view');
+      allow create, update: if directoryIsOwner(org)
+        && request.resource.data.keys().hasOnly(['stock','updatedAt'])
+        && request.resource.data.stock is string && request.resource.data.stock.size() <= 65000
+        && request.resource.data.updatedAt == request.time;
+      allow list, delete: if false;
+    }
+    function sharedStatusPath(org,farm,band) {
+      return /databases/$(database)/documents/frammanagerSharedWorkspacesV1/$(org)/farms/$(farm)/bands/$(band)/meta/band-status;
+    }
+    function sharedRight(org,farm,band,right) {
+      return directoryVerified() && (directoryIsOwner(org)
+        || (sharedScope(org,farm,band)
+          && sharedGrant(org).grant.rights.hasAny([right])
+          && exists(sharedStatusPath(org,farm,band))
+          && get(sharedStatusPath(org,farm,band)).data.status in ['active','archived']));
+    }
+    function sharedWritable(org,farm,band) {
+      return directoryIsOwner(org) || get(sharedStatusPath(org,farm,band)).data.status == 'active';
+    }
+    match /frammanagerSharedWorkspacesV1/{org}/farms/{farm}/bands/{band}/meta/band-status {
+      allow get: if sharedScope(org,farm,band);
+      allow create, update: if directoryIsOwner(org)
+        && request.resource.data.keys().hasOnly(['status','updatedAt'])
+        && request.resource.data.status in ['active','archived','removed']
+        && request.resource.data.updatedAt == request.time;
+      allow list, delete: if false;
+    }
+    function sharedRecordValid(d) {
+      return d.keys().hasOnly(['mutationId','writerUid','payload','revision','updatedAt'])
+        && d.mutationId is string && d.mutationId.matches('^[a-zA-Z0-9_-]{8,100}$')
+        && d.writerUid == request.auth.uid
+        && d.payload is string && d.payload.size() > 1 && d.payload.size() <= 18000
+        && d.revision is int && d.revision >= 1
+        && d.updatedAt == request.time;
+    }
+    // Minimal report product catalogue; never publishes purchase prices or stock levels.
+    // The result is a read-only projection of the owner's calculated totals,
+    // not a copy of the farm's underlying private accounting or counterparties.
+    match /frammanagerSharedWorkspacesV1/{org}/farms/{farm}/bands/{band}/meta/cost-summary {
+      allow get: if sharedRight(org,farm,band,'band.expenses');
+      allow create, update: if directoryIsOwner(org)
+        && request.resource.data.keys().hasOnly(['summary','updatedAt'])
+        && request.resource.data.summary is string && request.resource.data.summary.size() <= 65000
+        && request.resource.data.updatedAt == request.time;
+      allow list, delete: if false;
+    }
+    match /frammanagerSharedWorkspacesV1/{org}/farms/{farm}/bands/{band}/meta/band-result {
+      allow get: if sharedRight(org,farm,band,'band.result');
+      allow create, update: if directoryIsOwner(org)
+        && request.resource.data.keys().hasOnly(['received','live','deaths','consumed','sacks','charges','sales','balance','unpriced','provisional','updatedAt'])
+        && request.resource.data.received is int && request.resource.data.live is int
+        && request.resource.data.deaths is int && request.resource.data.consumed is int
+        && request.resource.data.sacks is number && request.resource.data.charges is number
+        && request.resource.data.sales is number && request.resource.data.balance is number
+        && request.resource.data.unpriced is int && request.resource.data.provisional is bool
+        && request.resource.data.balance == request.resource.data.sales - request.resource.data.charges
+        && request.resource.data.updatedAt == request.time;
+      allow list, delete: if false;
+    }
+    match /frammanagerSharedWorkspacesV1/{org}/farms/{farm}/bands/{band}/meta/report-catalog {
+      allow get: if sharedRight(org,farm,band,'band.reports');
+      allow create, update: if directoryIsOwner(org)
+        && request.resource.data.keys().hasOnly(['catalog','updatedAt'])
+        && request.resource.data.catalog is string && request.resource.data.catalog.size() <= 25000
+        && request.resource.data.updatedAt == request.time;
+      allow list, delete: if false;
+    }
+    match /frammanagerSharedWorkspacesV1/{org}/farms/{farm}/bands/{band}/{kind}/{date} {
+      function recordPath() { return /databases/$(database)/documents/frammanagerSharedWorkspacesV1/$(org)/farms/$(farm)/bands/$(band)/$(kind)/$(date); }
+      function versionPath(id) { return /databases/$(database)/documents/frammanagerSharedWorkspacesV1/$(org)/farms/$(farm)/bands/$(band)/$(kind)/$(date)/versions/$(id); }
+      function versionCreated(d) { return !exists(versionPath(d.mutationId)) && getAfter(versionPath(d.mutationId)).data == d; }
+      function right(write) {
+        return (kind == 'reports' && sharedRight(org,farm,band,write?'band.reports.write':'band.reports'))
+          || (kind == 'sales' && sharedRight(org,farm,band,write?'band.sales.write':'band.sales'))
+          || (kind == 'expenses' && sharedRight(org,farm,band,write?'band.expenses.write':'band.expenses'));
+      }
+      allow get: if right(false);
+      allow list: if right(false) && request.query.limit <= 30;
+      allow create: if right(true) && sharedWritable(org,farm,band) && (kind == 'expenses' ? directoryId(date) : date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+        && sharedRecordValid(request.resource.data) && request.resource.data.revision == 1 && versionCreated(request.resource.data);
+      allow update: if right(true) && sharedWritable(org,farm,band) && sharedRecordValid(request.resource.data)
+        && request.resource.data.revision == resource.data.revision + 1 && versionCreated(request.resource.data);
+      allow delete: if false;
+      match /versions/{op} {
+        allow get: if right(false);
+        allow create: if right(true) && sharedWritable(org,farm,band) && op == request.resource.data.mutationId
+          && sharedRecordValid(request.resource.data) && getAfter(recordPath()).data == request.resource.data;
+        allow list, update, delete: if false;
+      }
+    }

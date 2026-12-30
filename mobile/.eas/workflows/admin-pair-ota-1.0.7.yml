@@ -16,7 +16,7 @@ jobs:
     params:
       platform: android
       channel: preview
-      message: "Annuaire Firebase : photos publiques et demandes privées d’intégration au PDG"
+      message: "Collaboration sécurisée : droits, rapports, ventes, dépenses, stock et connexion persistante"
     hooks:
       before_update:
         - run: |
