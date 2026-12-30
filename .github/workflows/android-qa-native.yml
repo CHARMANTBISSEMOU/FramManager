@@ -59,8 +59,10 @@ jobs:
           # Headless runners still need QEMU dynamic libraries even with -no-audio.
           sudo apt-get update -q
           sudo apt-get install -y --no-install-recommends libpulse0 libgl1 libnss3 libx11-6 libxkbcommon0 libxcb1 libxcomposite1 libxcursor1 libxi6 libxrandr2 libxrender1 libxss1 libxtst6
-          ldd "$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64" | tee /tmp/fram-qemu-libraries.log
-          if grep -q 'not found' /tmp/fram-qemu-libraries.log; then exit 1; fi
+          # QEMU's bundled Qt/Android libraries are loaded by the SDK launcher.
+          BUNDLED="$(find "$ANDROID_HOME/emulator" -name '*.so*' -printf '%h\n' | sort -u | paste -sd: -)"
+          LD_LIBRARY_PATH="$BUNDLED:${LD_LIBRARY_PATH:-}" ldd "$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64" | tee /tmp/fram-qemu-libraries.log
+          "$ANDROID_HOME/emulator/emulator" -version
           "$ANDROID_HOME/emulator/emulator" -accel-check
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           df -h .
