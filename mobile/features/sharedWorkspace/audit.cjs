@@ -63,18 +63,28 @@ function canRestore(b,row,remote){
 }
 // Resolve by publishing a new revision with a compare-and-swap. A stale
 // alert or an unconfirmed local edit must never replace a newer declaration.
-async function restoreChange({api,state,scope,row,uid,commit,mutationId}){
+function restoreMutation(row){
+ const str=row.id;let a=2166136261,b=2246822519;
+ for(let i=0;i<str.length;i++){a=Math.imul(a^str.charCodeAt(i),16777619);b=Math.imul(b^str.charCodeAt(i),3266489917);}
+ return 'undo-'+row.revision+'-'+(a>>>0).toString(36)+'-'+(b>>>0).toString(36);
+}
+async function restoreChange({api,state,scope,row,uid,commit,mutationId=restoreMutation(row)}){
  const b=getBand(state,scope),org=access.orgOf(state,scope.orgId);
  if(!b||b.archived||org.owner!==state.session||org.directoryOnlineUid!==uid)throw Error('Annulation réservée au PDG.');
  const actual=await api.get(scope,row.kind,row.date,uid);
- if(!canRestore(b,row,actual))throw Error('Cette saisie a changé depuis l’alerte. Vérifiez la version actuelle sans l’écraser.');
  const previous=row.previous??(row.kind==='expense'?{...row.payload,deleted:true}:{deleted:true});
- const confirmed=await api.save(scope,row.kind,row.date,previous,mutationId,row.revision,uid);
+ const already=actual?.writerUid===uid&&actual?.mutationId===mutationId&&actual?.revision===row.revision+1&&encodePayload(row.kind,row.date,actual.payload)===encodePayload(row.kind,row.date,previous);
+ if(!already&&!canRestore(b,row,actual))throw Error('Cette saisie a changé depuis l’alerte. Vérifiez la version actuelle sans l’écraser.');
+ const confirmed=already?actual:await api.save(scope,row.kind,row.date,previous,mutationId,row.revision,uid);
  return commit(s=>{
-  const current=getBand(s,scope);
-  if(!current||!canRestore(current,row,actual))throw Error('La version locale a changé. La restauration en ligne sera à rapprocher, sans écraser la saisie locale.');
-  const next=require('./reconcile.cjs').receiveRecord(s,scope,confirmed);
+  const current=getBand(s,scope),meta=current?.sharedRevisions?.[row.kind+'/'+row.date];
+  const canonical=current?require('./reconcile.cjs').localCanonical(current,row.kind,row.date):null;
+  const synced=meta?.revision===confirmed.revision&&meta?.mutationId===confirmed.mutationId&&canonical===meta.localValue;
+  const target={...row,writerUid:row.writerUid};
+  const original={kind:row.kind,date:row.date,revision:row.revision,mutationId:row.mutationId,writerUid:row.writerUid,payload:row.payload};
+  if(!synced&&(!current||!canRestore(current,target,original)))throw Error('La version locale a changé. La restauration en ligne sera à rapprocher, sans écraser la saisie locale.');
+  const next=synced?s:require('./reconcile.cjs').receiveRecord(s,scope,confirmed);
   return access.updateBand(next,scope.orgId,scope.farmId,scope.bandId,x=>({...x,sharedAudit:{...x.sharedAudit,[row.id]:{...x.sharedAudit[row.id],restoredBy:uid,restoreRevision:confirmed.revision,seen:true}}}),rightFor(row.kind)+'.write');
  });
 }
-module.exports={auditKey,auditVersions,groups,markSeen,canRestore,restoreChange};
+module.exports={auditKey,auditVersions,groups,markSeen,canRestore,restoreMutation,restoreChange};

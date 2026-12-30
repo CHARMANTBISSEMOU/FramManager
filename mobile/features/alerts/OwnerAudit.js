@@ -11,7 +11,7 @@ function dateLabel(value){return new Intl.DateTimeFormat('fr-FR',{dateStyle:'lon
 export default function OwnerAudit({state,route,go,commit}){
  const groups=audit.groups(state);
  const group=groups.find(g=>g.id===route.groupId&&Object.entries(g.scope).every(([k,v])=>route[k]===v));
- const [month,M]=useState(()=>group?.days.at(-1)?.slice(0,7)??new Date().toISOString().slice(0,7));
+ const [month,M]=useState(()=>route.date?.slice(0,7)??group?.days.at(-1)?.slice(0,7)??new Date().toISOString().slice(0,7));
  const [day,D]=useState(route.date??null),[error,E]=useState(''),[busy,B]=useState(false),[notice,N]=useState('');
  async function open(g){try{await commit(s=>audit.markSeen(s,g.scope,g.rows.map(r=>r.id)));go({name:'owner-audit-days',...g.scope,groupId:g.id});}catch(e){E(e.message);}}
  if(route.name==='owner-audit')return <><Intro title="Modifications des collaborateurs" caption="Historique des nouvelles saisies et des corrections reçues."/>
@@ -33,7 +33,7 @@ export default function OwnerAudit({state,route,go,commit}){
   if(busy||!selected)return;B(true);E('');N('');
   try{
    const uid=cloudServices?.auth.getCurrentUser()?.uid;
-   await audit.restoreChange({api:cloudServices.sharedRecords,state,scope:group.scope,row:selected,uid,commit,mutationId:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10)});
+   await audit.restoreChange({api:cloudServices.sharedRecords,state,scope:group.scope,row:selected,uid,commit,mutationId:audit.restoreMutation(selected)});
    N('Annulation enregistrée. L’ancienne et la nouvelle version restent consultables.');
   }catch(e){E(e.message);}finally{B(false);}
  }
@@ -45,7 +45,7 @@ export default function OwnerAudit({state,route,go,commit}){
   {selected.restoredBy||notice?<Text style={ui.note}>{notice||'Annulation déjà enregistrée.'}</Text>:null}{error?<Text accessibilityRole="alert" style={ui.error}>{error}</Text>:null}
  </>;
  return <><Intro title={group.author} kicker={group.company+' / '+group.band} caption={kindText[group.kind]+' · '+group.days.length+' jour(s) concerné(s)'}/>
-  <Calendar month={month} increment={i=>M(new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5))-1+i,1)).toISOString().slice(0,7))} onPick={D} selected={day} existing={Object.fromEntries(group.days.map(x=>[x,true]))} onlyMarked markLabel="modification reçue" b={b}/>
+  <Calendar month={month} increment={i=>M(new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5))-1+i,1)).toISOString().slice(0,7))} onPick={d=>go({...route,date:d},{replace:true})} selected={day} existing={Object.fromEntries(group.days.map(x=>[x,true]))} onlyMarked markLabel="modification reçue" b={b}/>
   {day?<><Section>{dateLabel(day)}</Section>
   {rows.map(r=><Tile key={r.id} title={r.previous?'Modification de saisie':'Nouvelle saisie'} detail={'Révision '+r.revision+(r.updatedAt?' · '+new Date(r.updatedAt).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}):'')} onPress={()=>go({name:'owner-audit-detail',...group.scope,groupId:group.id,date:day,rowId:r.id})}/>)}
   {rows[0]?<Action label={'Ouvrir '+(group.kind==='report'?'le rapport':group.kind==='sale'?'les ventes':'la dépense')} onPress={()=>openRecord(rows[0])}/>:null}</>:<Text style={ui.muted}>Choisissez un jour signalé pour voir ses modifications.</Text>}
