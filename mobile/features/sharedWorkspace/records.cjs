@@ -24,6 +24,7 @@ function normalize(kind,date,payload){
   const {attachment,...safe}=entry;
   return {...safe,...(payload.deleted===true?{deleted:true}:{})};
  }
+ if(payload.deleted===true)return kind==='report'?{deleted:true,deaths:0,consumed:0,sacks:0,products:[],ration:'',observations:'',heating:null,fuel:null}:{deleted:true,lines:[]};
  const b=blank(date);
  if(kind==='report'){
   const draft={deaths:payload.deaths,sacks:payload.sacks,consumed:payload.consumed,ration:payload.ration,observations:payload.observations,
@@ -46,7 +47,9 @@ function parse(doc,kind,date){
  if(!doc)return null;
  const f=doc.fields,revision=Number(f?.revision?.integerValue),mutationId=f?.mutationId?.stringValue,raw=f?.payload?.stringValue,writerUid=f?.writerUid?.stringValue;
  if(!Number.isSafeInteger(revision)||revision<1||!validMutation(mutationId)||typeof raw!=='string'||raw.length>MAX_BYTES||typeof writerUid!=='string')throw Error('Déclaration en ligne illisible.');
- return {kind,date,revision,mutationId,writerUid,payload:normalize(kind,date,JSON.parse(raw)),updatedAt:f.updatedAt?.timestampValue};
+ const payload=normalize(kind,date,JSON.parse(raw));
+ if(kind!=='expense'&&Boolean(payload.deleted)!==Boolean(f.voided?.booleanValue))throw Error('Annulation distante non conforme.');
+ return {kind,date,revision,mutationId,writerUid,payload,updatedAt:f.updatedAt?.timestampValue};
 }
 function createSharedRecords({projectId,auth,fetchImpl=globalThis.fetch,emulatorOrigin}){
  if(!/^[a-z][a-z0-9-]{4,29}$/.test(projectId??'')||typeof fetchImpl!=='function')throw Error('Espace partagé non configuré.');
@@ -105,6 +108,19 @@ function createSharedRecords({projectId,auth,fetchImpl=globalThis.fetch,emulator
   }
   return {items,invalid,last,next:docs.length===LIMIT?last:null};
  }
+ // Historic versions are immutable and only the owner may list them.
+ // Starting at the previous known revision retains the precise before/after.
+ async function listVersions(scope,kind,date,fromRevision,throughRevision,after,expectedUid) {
+  const s=await identity(expectedUid),parent=path(scope,kind,date);
+  if(!Number.isSafeInteger(fromRevision)||fromRevision<1||!Number.isSafeInteger(throughRevision)||throughRevision<fromRevision)throw Error('Révisions invalides.');
+  const query={from:[{collectionId:'versions'}],orderBy:[{field:{fieldPath:'revision'},direction:'ASCENDING'}],limit:LIMIT,
+   where:{compositeFilter:{op:'AND',filters:[{fieldFilter:{field:{fieldPath:'revision'},op:'GREATER_THAN_OR_EQUAL',value:intValue(fromRevision)}},{fieldFilter:{field:{fieldPath:'revision'},op:'LESS_THAN_OR_EQUAL',value:intValue(throughRevision)}}]}}};
+  if(after)query.startAt={values:[intValue(after)],before:false};
+  const rows=await request(s,parent+':runQuery','POST',{structuredQuery:query});
+  if(!Array.isArray(rows))throw Error('Historique distant indisponible.');
+  const items=rows.flatMap(r=>r.document?[parse(r.document,kind,date)]:[]);
+  return {items,next:items.length===LIMIT?items.at(-1).revision:null};
+ }
  async function save(scope,kind,date,payload,mutationId,baseRevision,expectedUid){
   if(!validMutation(mutationId)||!(baseRevision===null||Number.isSafeInteger(baseRevision)&&baseRevision>=1))throw Error('Révision invalide.');
   const encoded=encodePayload(kind,date,payload),p=path(scope,kind,date),s=await identity(expectedUid);
@@ -112,7 +128,7 @@ function createSharedRecords({projectId,auth,fetchImpl=globalThis.fetch,emulator
   const beforeDoc=await request(s,p,'GET',undefined,true),before=parse(beforeDoc,kind,date);
   if(same(before))return before;
   if((before?.revision??null)!==baseRevision)throw Object.assign(Error('Une autre saisie existe déjà. Comparez avant de remplacer.'),{code:'conflict',record:before});
-  const fields={mutationId:stringValue(mutationId),writerUid:stringValue(s.uid),payload:stringValue(encoded),revision:intValue((baseRevision??0)+1)};
+  const fields={mutationId:stringValue(mutationId),writerUid:stringValue(s.uid),payload:stringValue(encoded),revision:intValue((baseRevision??0)+1),...(kind!=='expense'&&payload.deleted===true?{voided:{booleanValue:true}}:{})};
   const transforms=[{fieldPath:'updatedAt',setToServerValue:'REQUEST_TIME'}];
   const writes=[{update:{name:root+p,fields},currentDocument:beforeDoc?{updateTime:beforeDoc.updateTime}:{exists:false},updateTransforms:transforms},{update:{name:root+p+'/versions/'+mutationId,fields},currentDocument:{exists:false},updateTransforms:transforms}];
   try{await request(s,':commit','POST',{writes});}catch(e){
@@ -327,6 +343,6 @@ function createSharedRecords({projectId,auth,fetchImpl=globalThis.fetch,emulator
   if(!confirmed||JSON.stringify(validateResult(confirmed))!==JSON.stringify(value))throw Error('Bilan non confirmé.');
   return {published:true};
  }
- return {get,list,listChanges,save,getCatalog,publishCatalog,getResult,publishResult,getBandCosts,publishBandCosts,getBandStatus,publishBandStatus,getFarmStock,publishFarmStock,getStockCommand,submitStockCommand,listStockCommands,acknowledgeStockCommand,getTariffs,publishTariffs,getTariffCommand,submitTariffCommand,listTariffCommands,acknowledgeTariffCommand};
+ return {get,list,listChanges,listVersions,save,getCatalog,publishCatalog,getResult,publishResult,getBandCosts,publishBandCosts,getBandStatus,publishBandStatus,getFarmStock,publishFarmStock,getStockCommand,submitStockCommand,listStockCommands,acknowledgeStockCommand,getTariffs,publishTariffs,getTariffCommand,submitTariffCommand,listTariffCommands,acknowledgeTariffCommand};
 }
 module.exports={createSharedRecords,normalize,encodePayload,parse,validDate,validKey,rightFor,MAX_BYTES};

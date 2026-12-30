@@ -61,7 +61,8 @@ function saveSale(b,date,lines,mutationId){
  const summary=compute(lines),prior=allSales(b)[date];
  const stock=b.live+(prior?.quantity??0);
  if(!Number.isSafeInteger(stock-summary.quantity))throw new Error('Le solde déclaré dépasse la limite prise en charge.');
- const sale={date,...summary,revision:(prior?.revision??0)+1,serverRevision:prior?.serverRevision??null};
+ const last=(b.localOutbox??[]).filter(x=>x.kind==='sale'&&x.key===date).at(-1);
+ const sale={date,...summary,revision:(prior?.revision??(last?.payload?.deleted?last.payload.revision:0)??0)+1,serverRevision:prior?.serverRevision??null};
  const salesRecords={...allSales(b),[date]:sale};
  const saleDelta=Object.values(salesRecords).reduce((x,y)=>safe(x+y.net),0);
  const {[date]:ignored,...saleDrafts}=allDrafts(b);

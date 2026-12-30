@@ -81,7 +81,7 @@ function saveReport(b,d,draft,mutationId,feedItems,state){
  });
  if(new Set(products.map(x=>x.id)).size!==products.length)throw new Error('Une ligne produit existe déjà.');
  if(!records(b)[d]&&[deaths,consumed,sacks,heating].every(x=>x===null)&&!ration&&!observations&&!products.length)throw new Error('Saisissez au moins une donnée. Un champ vide ne compte pas comme zéro.');
- const previous=records(b)[d], rev=(previous?.rev??0)+1;
+ const previous=records(b)[d], last=queue(b).filter(x=>x.kind==='report'&&x.key===d).at(-1), rev=(previous?.rev??(last?.payload?.deleted?last.payload.rev:0)??0)+1;
  const stockChange=(deaths??0)+(consumed??0)-(previous?.deaths??0)-(previous?.consumed??0);
  if(!Number.isSafeInteger(b.live-stockChange))throw new Error('Le solde déclaré dépasse la limite prise en charge.');
  const feedRate=previous&&(previous.sacks>0||previous.sacks===sacks)&&Object.hasOwn(previous,'feedRate')?previous.feedRate:

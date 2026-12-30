@@ -28,7 +28,7 @@ test('two independent accounts: invite, explicit scoped grant, submit report and
  state=access.createFarm(state,scope.orgId,{id:scope.farmId,name:'Ferme A'});
  state=access.createBand(state,scope.orgId,scope.farmId,{id:scope.bandId,name:'Bande A',type:'Poulets de chair',arrivalDate:'2026-12-01',received:100});
  const card={id:scope.orgId,name:'Entreprise fictive',description:'Fiche test',registered:'2026',published:true};
- await dir(owner).publish(card,oid);assert.equal((await dir(outsider).get(card.id)).id,card.id);
+ await dir(owner).publish(card,oid);state=access.updatePublicProfile(state,card.id,{published:true,description:card.description,onlineUid:oid});assert.equal((await dir(outsider).get(card.id)).id,card.id);
  const row=await joins(member).send({orgId:card.id,companyName:card.name,name:'Employé fictif',message:'Demande de test'},mid);
  assert.equal(row.status,'pending');assert.equal((await joins(owner).listReceived(card.id)).items[0].id,row.id);
  const date='2026-12-02',draft={deaths:2,consumed:1,sacks:3.5,products:[],observations:'Saisie distante fictive'};
@@ -89,6 +89,18 @@ test('two independent accounts: invite, explicit scoped grant, submit report and
  assert.equal((await records(member).get(scope,'report',date,mid)).revision,2);
  await assert.rejects(records(member).save(scope,'report',date,{...draft,deaths:8},'test-op-00006',2,mid),/Droits/);
  await assert.rejects(records(member).get(scope,'sale',date,mid),/Droits/);
+ const historyRows=(await records(owner).listVersions(scope,'report',date,1,2,null,oid)).items;
+ assert.equal(historyRows.length,2);assert.deepEqual(historyRows.map(r=>r.revision),[1,2]);
+ await assert.rejects(records(member).listVersions(scope,'report',date,1,2,null,mid),/Droits/);
+ await assert.rejects(records(outsider).listVersions(scope,'report',date,1,2,null,outsider.getCurrentUser().uid),/Droits/);
+ // Only owner may create an explicit cancellation. Member still sees the
+ // immutable history and cannot remove the active record outright.
+ await joins(owner).respond(row.id,'accepted','Droits de test',oid,grant);
+ await assert.rejects(records(member).save(scope,'report',date,{deleted:true},'member-void-01',2,mid),/Transmission|Droits/);
+ const tomb=await records(owner).save(scope,'report',date,{deleted:true},'owner-void-001',2,oid);
+ assert.equal(tomb.payload.deleted,true);assert.equal((await records(member).get(scope,'report',date,mid)).payload.deleted,true);
+ await sync('report');assert.equal(getBand(state,scope).reports[date],undefined);
+ const all=(await records(owner).listVersions(scope,'report',date,1,3,null,oid)).items;assert.equal(all.length,3);assert.equal(all[2].payload.deleted,true);
  await joins(owner).respond(row.id,'revoked','Fin de test',oid);
  assert.equal((await joins(member).mine(card.id)).status,'revoked');
  await assert.rejects(records(member).get(scope,'report',date,mid),/Droits/);
