@@ -1,13 +1,13 @@
-name: FramManager Recette droits individuels
+name: FramManager Recette reconnexion Firebase numérique
 on:
   push:
-    branches: [work/android-qa-permissions]
+    branches: [work/android-qa-refresh]
   workflow_dispatch:
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: frammanager-qa-individual-permissions
+  group: frammanager-qa-refresh-numeric
   cancel-in-progress: true
 jobs:
   test-android:
@@ -21,7 +21,7 @@ jobs:
       EXPO_PUBLIC_FRAMMANAGER_FIREBASE_API_KEY: fake-only-emulator
       CI: 'true'
       # Reuse the exact signed QA APK: only the robot's off-screen assertion changed.
-      FRAM_QA_REUSE_RUN: '52834643447'
+      FRAM_QA_REUSE_RUN: ''
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -38,6 +38,18 @@ jobs:
           env -u FRAMMANAGER_QA_BUILD -u EXPO_PUBLIC_FRAMMANAGER_QA_BUILD -u EXPO_PUBLIC_FRAMMANAGER_QA_EMULATOR -u EXPO_PUBLIC_FRAMMANAGER_FIREBASE_PROJECT_ID -u EXPO_PUBLIC_FRAMMANAGER_FIREBASE_API_KEY node --test $(find features -name '*.test.cjs')
           npx expo config --json > /tmp/fram-config.json
           node -e "const n=require('/tmp/fram-config.json'); if(n.android.package!=='com.charmantbissemou.frammanagerrecette'||n.updates.enabled!==false||n.updates.url) throw Error('Unsafe QA configuration')"
+      - name: Route only QA authentication to the numeric-project emulator proxy
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('mobile/features/cloudBackup/services.js')
+          s=p.read_text()
+          old="const authOptions=emu?{emulatorOrigin:'http://10.0.2.2:9099'}:{};"
+          assert old in s
+          new="const authOptions=emu?{fetchImpl:(url,options)=>{if(!/^https:\\/\\/(identitytoolkit|securetoken)\\.googleapis\\.com\\//.test(url))throw Error('QA authentication only');return fetch(url.replace('https://','http://10.0.2.2:9199/'),options);}}:{};"
+          p.write_text(s.replace(old,new,1))
+          PY
+          git diff --exit-code -- mobile/features/access/firebase-auth.cjs
       - name: Generate isolated Android project
         working-directory: mobile
         run: |
@@ -119,7 +131,7 @@ jobs:
           mkdir -p qa/android/evidence
           npm install --prefix /tmp/fram-firebase-cli --no-audit --no-fund firebase-tools@16.0.1
           cd firebase
-          /tmp/fram-firebase-cli/node_modules/.bin/firebase emulators:exec --project demo-frammanager --only auth,firestore 'node ../qa/android/seed-accounts.cjs && python3 ../qa/android/native-personal-permissions.py'
+          /tmp/fram-firebase-cli/node_modules/.bin/firebase emulators:exec --project demo-frammanager --only auth,firestore 'bash ../qa/android/run-refresh.sh'
       - name: Collect native logs even on failure
         if: always()
         timeout-minutes: 3

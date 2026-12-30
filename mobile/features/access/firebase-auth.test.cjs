@@ -365,3 +365,38 @@ test('an immediate online request after OTA waits for the saved session before d
  assert.equal(typeof token,'string');assert.equal(user.uid,'u');
  assert.equal(auth.sessionRecoveryState(),'saved');
 });
+
+// Production-shaped response: Secure Token API returns project NUMBER, while
+// the token audience/issuer contain the Firebase project ID.
+const sampleJwt=(claims)=>['eyJhbGciOiJSUzI1NiJ9',Buffer.from(JSON.stringify(claims)).toString('base64url'),'fixtureSignature'].join('.');
+test('REST réel : numéro de projet numérique, renouvellement après une heure et restauration sans mot de passe',async()=>{
+ const projectId='frammanager-production-test',uid='qa-firebase-user';
+ const store=memorySecureStore();let count=0,clock=0,signIns=0;
+ const token=sampleJwt({aud:projectId,iss:'https://securetoken.google.com/'+projectId,sub:uid,name:'Élève QA'});
+ const handler=async(url,opt)=>{
+  if(url.includes('signInWithPassword')){signIns++;return response({localId:uid,idToken:token,refreshToken:'initial',expiresIn:3600});}
+  if(url.includes('securetoken')){count++;assert.match(opt.body,new RegExp('refresh_token='+(count===1?'initial':'rotated-'+(count-1))));return response({user_id:uid,project_id:'123456789012',id_token:token,refresh_token:'rotated-'+count,expires_in:3600});}
+  return response({users:[{localId:uid,email:'qa@example.invalid',emailVerified:true}]});
+ };
+ const config={projectId,apiKey:'test-key',fetchImpl:handler,now:()=>clock,sessionStore:store};
+ const first=createFirebaseAuth(config);
+ await first.signIn('qa@example.invalid','fixture-only');
+ clock=3600001;
+ assert.equal((await first.maintainSession()).uid,uid);
+ assert.equal(JSON.parse(store.snapshot()).refreshToken,'rotated-1');
+ const reopened=createFirebaseAuth(config);
+ assert.equal((await reopened.restoreSession()).uid,uid);
+ assert.equal(JSON.parse(store.snapshot()).refreshToken,'rotated-2');
+ assert.equal(signIns,1);assert.equal(count,2);
+ assert.equal(reopened.sessionRecoveryState(),'saved');
+ assert.ok(!store.snapshot().includes('fixture-only'));
+});
+test('numéro de projet numérique : mauvais aud, issuer, sujet ou réponse invalide ne donnent jamais accès',async()=>{
+ const uid='qa-user',projectId='frammanager-production-test';
+ const good={aud:projectId,iss:'https://securetoken.google.com/'+projectId,sub:uid};
+ for(const token of [sampleJwt({...good,aud:'other-project'}),sampleJwt({...good,iss:'https://securetoken.google.com/other-project'}),sampleJwt({...good,sub:'other-user'}),'malformed']){
+  const store=memorySecureStore(JSON.stringify({version:1,projectId,uid,refreshToken:'initial'}));
+  const api=createFirebaseAuth({projectId,apiKey:'test-key',sessionStore:store,fetchImpl:async()=>response({user_id:uid,project_id:'123456789012',id_token:token,refresh_token:'invalid',expires_in:3600})});
+  assert.equal(await api.restoreSession(),null);assert.equal(api.getCurrentUser(),null);assert.equal(store.snapshot(),null);
+ }
+});
