@@ -16,6 +16,24 @@ function emailAddress(raw){
  if(email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw Error('Entrez une adresse e-mail valide.');
  return email;
 }
+// The Secure Token REST endpoint can return the numeric Google project number
+// rather than the human-readable Firebase ID. In that case check the audience,
+// issuer and subject of the ID token returned by the trusted HTTPS endpoint.
+// Firebase itself validates the token signature for all protected operations.
+function matchesRefreshProject(response,projectId,uid){
+ if(response?.project_id===projectId)return true;
+ const n=response?.project_id;
+ if(typeof n!=='string'||!/^\d{1,30}$/.test(n))return false;
+ const parts=String(response.id_token??'').split('.');
+ if(parts.length!==3||!parts[1]||parts[1].length>65536||!/^[A-Za-z0-9_-]+$/.test(parts[1]))return false;
+ try{
+  const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  let bits=0,acc=0,raw='';
+  for(const ch of parts[1]){acc=(acc<<6)|alphabet.indexOf(ch);bits+=6;if(bits>=8){bits-=8;raw+=String.fromCharCode((acc>>bits)&255);}}
+  const claims=JSON.parse(raw);
+  return claims?.aud===projectId&&claims.iss==='https://securetoken.google.com/'+projectId&&claims.sub===uid;
+ }catch{return false;}
+}
 function createFirebaseAuth({projectId,apiKey,fetchImpl=globalThis.fetch,emulatorOrigin,now=Date.now,sessionStore}={}){
  if(!/^[a-z][a-z0-9-]{4,29}$/.test(projectId??'')||!/^[a-z0-9_-]+$/i.test(apiKey??'')||typeof fetchImpl!=='function')throw Error('Connexion en ligne non configurée.');
  if(emulatorOrigin&&!/^http:\/\/(?:127\.0\.0\.1|localhost|10\.0\.2\.2):[1-9][0-9]{1,4}$/.test(emulatorOrigin))throw Error('Adresse de l’émulateur Firebase invalide.');
@@ -79,7 +97,7 @@ function createFirebaseAuth({projectId,apiKey,fetchImpl=globalThis.fetch,emulato
      restoreState='offline';return null;
     }
     if(e!==epoch)return null;
-    if(refreshed.user_id!==saved.uid||(!emulatorOrigin&&refreshed.project_id!==projectId)){await signOut();return null;}
+    if(refreshed.user_id!==saved.uid||(!emulatorOrigin&&!matchesRefreshProject(refreshed,projectId,saved.uid))){await signOut();return null;}
     const pending=tokens(refreshed.user_id,refreshed.id_token,refreshed.refresh_token,refreshed.expires_in);
     // Save a rotated credential before the lookup, which can fail offline.
     // The returned UID and project have already been checked; no session is
@@ -234,7 +252,7 @@ function createFirebaseAuth({projectId,apiKey,fetchImpl=globalThis.fetch,emulato
     throw Error(e.message);
    }
    if(requestEpoch!==epoch)return null;
-   if(a.user_id!==previous.uid||(!emulatorOrigin&&a.project_id!==projectId)){await signOut();return null;}
+   if(a.user_id!==previous.uid||(!emulatorOrigin&&!matchesRefreshProject(a,projectId,previous.uid))){await signOut();return null;}
    session={...tokens(a.user_id,a.id_token,a.refresh_token,a.expires_in),email:previous.email,emailVerified:previous.emailVerified};
    await saveSession(session,requestEpoch);
    return requestEpoch===epoch?session?.idToken??null:null;
