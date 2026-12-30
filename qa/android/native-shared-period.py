@@ -23,6 +23,19 @@ def choose_period(d,kind,marked=False):
 def value(d,name,expected):
  n=d.wait(name,seconds=60,editable=True,scroll=True)
  assert n.attrib.get('text')==expected,(name,n.attrib.get('text'),expected)
+def fill_sale(d,name,text):
+ # Dismiss the IME by tapping a noninteractive field label, never by hardware
+ # BACK: the latter can pop the app's navigation stack if the IME already hid.
+ n=d.wait(name,seconds=60,editable=True,scroll=True)
+ x,y=d.bounds(n);d.adb("shell","input","tap",str(x),str(y))
+ d.adb("shell","input","keyevent","123")
+ d.adb("shell","input","keyevent",*(["67"]*40))
+ d.adb("shell","input","text",text.replace(" ","%s"))
+ value(d,name,text)
+ for item in d.dump().iter("node"):
+  if item.attrib.get('class')=='android.widget.TextView' and re.fullmatch(name,item.attrib.get('text',''),re.I) and item.attrib.get('clickable')!='true' and d.bounds(item):
+   x,y=d.bounds(item);d.adb("shell","input","tap",str(x),str(y));break
+ d.wait(r"Saisie partagée|Cumul des ventes",seconds=20,scroll=True)
 owner.launch();member.launch()
 owner.tap(r"Créer une entreprise");owner.fill(r"Votre nom","PDG QA");owner.tap(r"Créer et continuer")
 owner.fill(r"Nom de l’entreprise","Entreprise Native QA");owner.tap(r"Créer l’entreprise")
@@ -50,8 +63,8 @@ member.fill(r"Aliment consommé \(sacs\)","4.5");member.tap_at_bottom(r"Tout enr
 member.wait(r"2 jour\(s\) enregistré\(s\)",seconds=90);member.screenshot("period-report-saved")
 enter_band(owner);owner.wait(r"97 sujets",seconds=90);owner.screenshot("period-report-owner")
 enter_band(member,True);choose_period(member,"Ventes")
-member.fill(r"Client / libellé","Client A");member.fill(r"Quantité","5");member.fill(r"Prix unitaire","3000");top(member);member.tap(r"Jour suivant")
-member.wait(r"2 sur 2",seconds=45);member.fill(r"Client / libellé","Client B");member.fill(r"Quantité","10");member.fill(r"Prix unitaire","3500")
+fill_sale(member,r"Client / libellé","Client A");fill_sale(member,r"Quantité","5");fill_sale(member,r"Prix unitaire","3000");top(member);member.tap(r"Jour suivant")
+member.wait(r"2 sur 2",seconds=45);fill_sale(member,r"Client / libellé","Client B");fill_sale(member,r"Quantité","10");fill_sale(member,r"Prix unitaire","3500")
 member.tap_at_bottom(r"Tout enregistrer");member.wait(r"2 jour\(s\) enregistré\(s\)",seconds=90);member.screenshot("period-sale-saved")
 enter_band(owner);owner.wait(r"82 sujets",seconds=90);owner.wait(r"50[\s\u202f]*000 FCFA",seconds=90,scroll=True);owner.screenshot("period-sale-owner")
 enter_band(member,True);choose_period(member,"Ventes",True)
