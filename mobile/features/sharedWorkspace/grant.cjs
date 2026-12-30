@@ -20,19 +20,44 @@ function validateGrant(grant){
  }
  return grant;
 }
-function buildGrant(org,session,roleId,selectedFarms,selectedBands){
+const prerequisites={'band.reports.write':'band.reports','band.sales.write':'band.sales','band.expenses.write':'band.expenses','farm.inventory.manage':'farm.inventory.view'};
+function toggleRight(current,right,enabled){
+ if(!sharedRights.includes(right)||typeof enabled!=='boolean')throw Error('Action non disponible à distance.');
+ const set=new Set(current);
+ if(enabled){set.add(right);if(prerequisites[right])set.add(prerequisites[right]);}
+ else{set.delete(right);for(const [child,parent] of Object.entries(prerequisites))if(parent===right)set.delete(child);}
+ return sharedRights.filter(x=>set.has(x));
+}
+function modelRights(role){
+ const rights=new Set((role?.rights??[]).filter(r=>sharedRights.includes(r)));
+ for(const right of [...rights])if(prerequisites[right])rights.add(prerequisites[right]);
+ return sharedRights.filter(x=>rights.has(x));
+}
+function buildPersonalGrant(org,session,position,selectedRights,selectedFarms,selectedBands,{allowIncomplete=false}={}){
  if(org?.owner!==session||!access.memberOf(org,session))throw Error('Seul le PDG peut attribuer les droits.');
- const role=org.roles.find(r=>r.id===roleId)|| (roleId==='guest'?{label:'Invité',rights:[]}:null);
- if(!role||roleId==='owner')throw Error('Choisissez un rôle.');
- const rights=sharedRights.filter(r=>role.rights.includes(r)||r==='farm.inventory.view'&&role.rights.includes('farm.inventory.manage'));
- const normalized=rights.filter(r=>!r.endsWith('.write')||rights.includes(r.slice(0,-6)));
+ if(!Array.isArray(selectedRights)||selectedRights.some(x=>!sharedRights.includes(x))||new Set(selectedRights).size!==selectedRights.length)throw Error('Droits non autorisés.');
+ const normalized=sharedRights.filter(x=>selectedRights.includes(x));
+ const title=String(position??'').trim()||'Collaborateur';
+ if(!validName(title))throw Error('Indiquez un poste de 2 à 70 caractères, ou laissez le champ vide.');
+ for(const [child,parent] of Object.entries(prerequisites))if(normalized.includes(child)&&!normalized.includes(parent))throw Error('Une saisie nécessite aussi le droit de consultation correspondant.');
  const farms={};
  for(const f of org.farms.filter(f=>selectedFarms.includes(f.id))){
   const bands={};
   for(const b of f.bands.filter(b=>selectedBands.includes(f.id+'/'+b.id)))bands[b.id]={name:b.name,arrivalDate:b.arrivalDate,...(normalized.includes('band.expenses')&&b.feedCostMode==='manual'?{feedCostMode:'manual'}:{})};
   farms[f.id]={name:f.name,bands};
  }
- return validateGrant({role:role.label,rights:normalized,farms});
+ if(!allowIncomplete){
+  if(normalized.some(r=>r.startsWith('farm.'))&&!Object.keys(farms).length)throw Error('Choisissez au moins une ferme pour les actions de stock.');
+  if(normalized.some(r=>r.startsWith('band.'))&&!Object.values(farms).some(f=>Object.keys(f.bands).length))throw Error('Choisissez au moins une bande pour les rapports, ventes, dépenses ou résultats.');
+ }
+ return validateGrant({role:title,rights:normalized,farms});
+}
+function buildGrant(org,session,roleId,selectedFarms,selectedBands){
+ if(org?.owner!==session||!access.memberOf(org,session))throw Error('Seul le PDG peut attribuer les droits.');
+ const role=org.roles.find(r=>r.id===roleId)|| (roleId==='guest'?{label:'Invité',rights:[]}:null);
+ if(!role||roleId==='owner')throw Error('Choisissez un rôle.');
+ const rights=sharedRights.filter(r=>role.rights.includes(r)||r==='farm.inventory.view'&&role.rights.includes('farm.inventory.manage'));
+ return buildPersonalGrant(org,session,role.label,rights.filter(r=>!r.endsWith('.write')||rights.includes(r.slice(0,-6))),selectedFarms,selectedBands,{allowIncomplete:true});
 }
 const hasRight=(grant,farmId,bandId,right)=>!!(grant?.farms?.[farmId]?.bands?.[bandId]&&grant.rights?.includes(right));
 function encode(v){
@@ -48,4 +73,4 @@ function decode(v){
  throw Error('Droits illisibles.');
 }
 const grantFromField=v=>v===undefined?null:validateGrant(decode(v));
-module.exports={sharedRights,validateGrant,buildGrant,hasRight,encode,decode,grantFromField};
+module.exports={sharedRights,prerequisites,toggleRight,modelRights,validateGrant,buildGrant,buildPersonalGrant,hasRight,encode,decode,grantFromField};

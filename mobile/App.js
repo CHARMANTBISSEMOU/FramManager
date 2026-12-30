@@ -112,7 +112,7 @@ function Parcours({updateReady}) {
  if(storageLoading)return <SafeAreaView style={ui.screen}><Text accessibilityLiveRegion="polite" style={ui.note}>Ouverture de votre espace…</Text></SafeAreaView>;
  return <TextSizeProvider value={state.devicePreferences?.textSize}><SafeAreaView style={ui.screen}>
   <StatusBar style="dark"/>
-  {process.env.EXPO_PUBLIC_FRAMMANAGER_QA_BUILD==='1'?<Text accessibilityLabel="Recette uniquement" style={{backgroundColor:'#FDECC8',textAlign:'center',padding:4,color:'#664400',fontWeight:'bold'}}>RECETTE · DONNÉES FICTIVES</Text>:null}
+  {process.env.EXPO_PUBLIC_FRAMMANAGER_QA_BUILD==='1'?<Text accessibilityLabel={Updates.isEnabled?"Recette uniquement · "+(Updates.isEmbeddedLaunch?"APK INITIAL":"OTA APPLIQUÉE"):"Recette uniquement"} style={{backgroundColor:'#FDECC8',textAlign:'center',padding:4,color:'#664400',fontWeight:'bold'}}>RECETTE · DONNÉES FICTIVES{Updates.isEnabled?' · '+(Updates.isEmbeddedLaunch?'APK INITIAL':'OTA APPLIQUÉE'):''}</Text>:null}
   <View style={isHome?[ui.top,ui.topHome]:ui.pageTop}>
     {isHome?<View style={ui.topRow}><View style={ui.logo} accessibilityLabel="FramManager"><Text style={ui.logoText}>FM</Text></View>
     </View>:<View style={ui.topRow}><Pressable accessibilityRole="button" accessibilityLabel="Retour" hitSlop={8} onPress={()=>salesForm&&salesRef.current?salesRef.current.requestBack():back()} style={({pressed})=>({width:44,height:44,borderRadius:22,backgroundColor:pressed?colors.soft:colors.base,alignItems:"center",justifyContent:"center"})}><Text style={{fontSize:30,lineHeight:32,color:colors.navy}}>‹</Text></Pressable>{settingsLabel&&

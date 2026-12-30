@@ -4,7 +4,7 @@ const {createFirebaseAuth}=require('../mobile/features/access/firebase-auth.cjs'
 const {createPublicDirectory}=require('../mobile/features/publicDirectory/transport.cjs');
 const {createJoinRequests}=require('../mobile/features/publicDirectory/join.cjs');
 const {createSharedRecords}=require('../mobile/features/sharedWorkspace/records.cjs');
-const {buildGrant}=require('../mobile/features/sharedWorkspace/grant.cjs');
+const {buildGrant,buildPersonalGrant,toggleRight}=require('../mobile/features/sharedWorkspace/grant.cjs');
 const {receiveRecord,getBand}=require('../mobile/features/sharedWorkspace/reconcile.cjs');
 const {syncOwnerScope}=require('../mobile/features/sharedWorkspace/owner-sync.cjs');
 const access=require('../mobile/features/access/model.cjs'),{createLocalProfile}=require('../mobile/features/access/local-profile.cjs');
@@ -33,7 +33,7 @@ test('two independent accounts: invite, explicit scoped grant, submit report and
  assert.equal(row.status,'pending');assert.equal((await joins(owner).listReceived(card.id)).items[0].id,row.id);
  const date='2026-12-02',draft={deaths:2,consumed:1,sacks:3.5,products:[],observations:'Saisie distante fictive'};
  await assert.rejects(records(member).save(scope,'report',date,draft,'test-op-00001',null,mid),/Droits/);
- const grant=buildGrant(access.orgOf(state,card.id),state.session,'manager',[scope.farmId],[scope.farmId+'/'+scope.bandId]);
+ const grant=buildPersonalGrant(access.orgOf(state,card.id),state.session,'Directeur général fictif',['band.reports','band.reports.write','band.sales','band.sales.write'],[scope.farmId],[scope.farmId+'/'+scope.bandId]);
  await assert.rejects(joins(member).respond(row.id,'accepted','Auto',mid,grant),/accès/);
  await records(owner).publishBandStatus(scope,'active',oid);
  await joins(owner).respond(row.id,'accepted','Droits définis',oid,grant);
@@ -78,6 +78,13 @@ test('two independent accounts: invite, explicit scoped grant, submit report and
  await assert.rejects(records(member).get(scope,'report',date,mid),/Droits/);
  await records(owner).publishBandStatus(scope,'active',oid);
  assert.equal((await records(member).get(scope,'report',date,mid)).revision,2);
+ const beforeRights=await joins(owner).get(row.id);
+ const direct=buildPersonalGrant(access.orgOf(state,card.id),state.session,grant.role,toggleRight(grant.rights,'band.sales.write',false),[scope.farmId],[scope.farmId+'/'+scope.bandId]);
+ const confirmed=await joins(owner).respond(row.id,'accepted','Même poste, sans saisie vente',oid,direct,beforeRights.updatedAt);
+ assert.equal(confirmed.grant.role,grant.role);assert(direct.rights.includes('band.sales'));assert(!direct.rights.includes('band.sales.write'));
+ assert.equal((await records(member).get(scope,'sale',date,mid)).payload.lines[0].quantity,10);
+ await assert.rejects(records(member).save(scope,'sale',date,{lines:[{id:'line-1',label:'Client QA',quantity:11,unitPrice:3500,discount:0}]},'tariff-personal-rights-001',1,mid),/Droits/);
+ await assert.rejects(joins(owner).respond(row.id,'accepted','Modification concurrente',oid,grant,beforeRights.updatedAt),/changé/);
  await joins(owner).respond(row.id,'accepted','Lecture uniquement',oid,{...grant,rights:['band.reports']});
  assert.equal((await records(member).get(scope,'report',date,mid)).revision,2);
  await assert.rejects(records(member).save(scope,'report',date,{...draft,deaths:8},'test-op-00006',2,mid),/Droits/);

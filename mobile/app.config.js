@@ -1,6 +1,8 @@
 const qaBuild=process.env.FRAMMANAGER_QA_BUILD==='1';
 const qaProject='frammanager-recette-android';
 const qaEmulator=process.env.EXPO_PUBLIC_FRAMMANAGER_QA_EMULATOR==='1';
+const qaOta=process.env.FRAMMANAGER_QA_OTA==='1';
+if(qaOta&&(!qaBuild||!qaEmulator||process.env.EXPO_PUBLIC_FRAMMANAGER_FIREBASE_PROJECT_ID!=='demo-frammanager'||process.env.EXPO_PUBLIC_FRAMMANAGER_FIREBASE_API_KEY!=='fake-only-emulator'))throw Error('La recette OTA doit rester sur émulateur et Firebase demo.');
 const expectedQaProject=qaEmulator?'demo-frammanager':qaProject;
 const clientProject=process.env.EXPO_PUBLIC_FRAMMANAGER_FIREBASE_PROJECT_ID;
 const clientQa=process.env.EXPO_PUBLIC_FRAMMANAGER_QA_BUILD==='1';
@@ -35,7 +37,7 @@ module.exports = {
     plugins: ['expo-sqlite','expo-secure-store', ['expo-image-picker', { microphonePermission: false }], 'expo-sharing', ['expo-audio', {microphonePermission:false,recordAudioAndroid:false,enableBackgroundPlayback:false,enableBackgroundRecording:false}],...(nativePush?[['expo-notifications',{defaultChannel:'organisation-alerts'}]]:[])],
     android: { icon: './assets/faremmanager-approved.png', package: packageName, versionCode: qaBuild?1:8, ...(nativePush?{googleServicesFile}:{}), blockedPermissions:['android.permission.RECORD_AUDIO'] },
     ios: { bundleIdentifier: packageName },
-    ...(qaBuild?{updates:{enabled:false},extra:{frammanagerQa:true}}:{}),
+    ...(qaBuild?{updates:qaOta?{enabled:true,url:'http://127.0.0.1:8765/manifest',checkAutomatically:'NEVER',fallbackToCacheTimeout:0}:{enabled:false},...(qaOta?{runtimeVersion:'frammanager-ota-qa-1.0.7'}:{}),extra:{frammanagerQa:true}}:{}),
     ...(projectId && {
       runtimeVersion: { policy: 'fingerprint' },
       updates: { url: 'https://u.expo.dev/' + projectId, checkAutomatically: 'NEVER', fallbackToCacheTimeout: 0 },
