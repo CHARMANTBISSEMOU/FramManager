@@ -1,15 +1,18 @@
 import {useEffect,useRef,useState} from 'react';
 import {AppState} from 'react-native';
 import {cloudServices} from '../cloudBackup/services';
-const {scopesFor,statusScopesFor,syncOwnerScope}=require('./owner-sync.cjs');
+const {scopesFor,statusScopesFor,stockScopesFor,syncOwnerScope}=require('./owner-sync.cjs');
 const {reportCatalog}=require('./catalog.cjs');
 const {bandResult}=require('./result.cjs');
+const {summarizeCosts}=require('./cost-summary.cjs');
+const {farmStock}=require('./inventory-view.cjs');
+const {ownedStockScopes,syncStockCommands}=require('./stock-sync.cjs');
 const {getBand}=require('./reconcile.cjs');
 export default function useOwnerSync(state,commit,directory,ready){
  const latest=useRef({state,commit,directory}),running=useRef(false),[status,S]=useState({conflicts:[],error:null,checkedAt:null});
  latest.current={state,commit,directory};
  const uid=cloudServices?.auth.getCurrentUser()?.uid;
- const scopeKey=JSON.stringify([scopesFor(state,directory.received??[],uid),statusScopesFor(state,directory.received??[],uid)]);
+ const scopeKey=JSON.stringify([scopesFor(state,directory.received??[],uid),statusScopesFor(state,directory.received??[],uid),stockScopesFor(state,directory.received??[],uid),ownedStockScopes(state,uid)]);
  useEffect(()=>{
   if(!cloudServices)return;
   let active=true;const catalogs=new Map(),records=new Map();
@@ -40,6 +43,31 @@ export default function useOwnerSync(state,commit,directory,ready){
       const cacheKey=JSON.stringify(scope)+':'+kind,cache=records.get(cacheKey)??{};records.set(cacheKey,cache);
       const result=await syncOwnerScope({api:cloudServices.sharedRecords,scope,kind,uid,cache,getState:()=>latest.current.state,commit:async f=>{const next=await latest.current.commit(f);latest.current.state=next;return next;},alive});
       conflicts.push(...result.conflicts);
+      if(kind==='expense'){
+       const b=getBand(latest.current.state,scope);
+       if(b){const data=summarizeCosts(b),key='costs:'+JSON.stringify(scope),signature=JSON.stringify(data),prior=catalogs.get(key);
+        if(prior?.signature!==signature||Date.now()-prior.checkedAt>300000){await cloudServices.sharedRecords.publishBandCosts(scope,data,uid);catalogs.set(key,{signature,checkedAt:Date.now()});}}
+      }
+
+     }catch(e){error=e.message;}
+    }
+    const activeManagers=new Set((latest.current.directory.received??[]).filter(r=>r.status==='accepted'&&r.grant?.rights.includes('farm.inventory.manage')).flatMap(r=>Object.keys(r.grant.farms).map(f=>r.orgId+'/'+f)));
+    for(const scope of ownedStockScopes(latest.current.state,uid)){
+     if(!alive())return;
+     const key='commands:'+scope.orgId+'/'+scope.farmId,prior=catalogs.get(key);
+     if(!activeManagers.has(scope.orgId+'/'+scope.farmId)&&prior&&Date.now()-prior.checkedAt<60000)continue;
+     try{
+      const result=await syncStockCommands({api:cloudServices.sharedRecords,scope,uid,getState:()=>latest.current.state,commit:async f=>{const next=await latest.current.commit(f);latest.current.state=next;return next;},alive});
+      catalogs.set(key,{checkedAt:Date.now()});
+      if(result.needsReview||result.invalid)error='Des déclarations de stock nécessitent une vérification.';
+     }catch(e){error=e.message;}
+    }
+    for(const scope of stockScopesFor(latest.current.state,latest.current.directory.received??[],uid)){
+     if(!alive())return;
+     try{
+      const d=new Date(),day=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+      const stock=farmStock(latest.current.state,scope,day),key='stock:'+JSON.stringify(scope),signature=JSON.stringify(stock),prior=catalogs.get(key);
+      if(prior?.signature!==signature||Date.now()-prior.checkedAt>300000){await cloudServices.sharedRecords.publishFarmStock(scope,stock,uid);catalogs.set(key,{signature,checkedAt:Date.now()});}
      }catch(e){error=e.message;}
     }
    }finally{running.current=false;if(alive())S({conflicts,error,checkedAt:Date.now()});}

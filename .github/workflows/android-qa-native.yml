@@ -20,8 +20,8 @@ jobs:
       EXPO_PUBLIC_FRAMMANAGER_FIREBASE_PROJECT_ID: demo-frammanager
       EXPO_PUBLIC_FRAMMANAGER_FIREBASE_API_KEY: fake-only-emulator
       CI: 'true'
-      # Temporarily replay the exact prior synthetic build to iterate on UI automation.
-      FRAM_QA_REUSE_RUN: '52793053308'
+      # Empty for the release-candidate recipe: always compile the checked-out source.
+      FRAM_QA_REUSE_RUN: ''
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

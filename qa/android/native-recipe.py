@@ -70,13 +70,12 @@ class Device:
   if re.search(r"mInputShown=true|mIsInputViewShown=true",state):self.adb("shell","input","keyevent","4");time.sleep(.3)
  def back(self):self.tap(r"^Retour$")
  def home(self):
-  try:self.tap(r"^Accueil$",scroll=False,seconds=8)
-  except AssertionError:
-   for _ in range(5):
-    self.back()
-    root=self.dump()
-    if self.search(root,r"^Accueil$"):self.tap(r"^Accueil$",scroll=False);return
-   raise
+  for _ in range(7):
+   root=self.dump()
+   if self.search(root,r"^Accueil$"):
+    self.tap(r"^Accueil$",scroll=False);return
+   self.back()
+  raise AssertionError(f"{self.serial}: impossible de rejoindre l’accueil")
  def launch(self):
   self.adb("shell","am","force-stop",PACKAGE)
   self.adb("shell","monkey","-p",PACKAGE,"-c","android.intent.category.LAUNCHER","1")
@@ -123,7 +122,7 @@ owner.fill(r"Description publique","Fiche fictive de recette")
 owner.tap(r"Publier dans l’annuaire");owner.tap(r"^Publier$")
 owner.wait(r"Fiche publiée et vérifiée en ligne",seconds=45)
 owner.screenshot("02-publie");checkpoint("publication dans annuaire de recette")
-member.home();member.tap(r"Actualiser l’annuaire");member.wait(r"Entreprise Native QA",seconds=45);member.tap(r"Entreprise Native QA")
+member.home();member.wait(r"Entreprise Native QA",seconds=45);member.screenshot("02b-annuaire-auto");member.tap(r"Entreprise Native QA")
 member.tap(r"Envoyer une demande d’intégration")
 member.fill(r"Votre nom complet","Membre Native");member.fill(r"Votre message au PDG","Demande native fictive")
 member.tap(r"^Envoyer la demande$");member.wait(r"En attente de réponse");member.screenshot("03-demande")
@@ -132,7 +131,8 @@ owner.tap(r"Entreprise Native QA");owner.tap(r"Demandes d’intégration");owner
 owner.tap(r"Gestionnaire")
 owner.tap(r"^Ferme Native QA$");owner.tap(r"^Bande Native QA$")
 owner.screenshot("05-droits");owner.tap(r"Accepter et attribuer les droits");owner.tap(r"^Confirmer$")
-owner.wait(r"Demande acceptée",seconds=45);checkpoint("demande et acceptation avec droits")
+owner.wait(r"Mettre à jour les droits",seconds=45,scroll=True)
+owner.swipe(down=True);owner.swipe(down=True);owner.wait(r"Demande acceptée",seconds=30);owner.screenshot("05b-acceptee");checkpoint("demande et acceptation avec droits")
 member.home();member.wait(r"Entreprise Native QA.*Membre.*Gestionnaire|Membre.*Gestionnaire",seconds=45)
 member.screenshot("06-membre");member.tap(r"Entreprise Native QA.*Membre.*Gestionnaire")
 member.tap(r"Ferme Native QA");member.tap(r"Bande Native QA");member.tap(r"^Rapports$")
@@ -154,17 +154,23 @@ owner.wait(r"88 sujets",seconds=40);checkpoint("connexion et écritures conserv�
 # Change only the role of the same member; its selected farm and band remain.
 owner.home();owner.tap(r"Entreprise Native QA");owner.tap(r"Demandes d’intégration");owner.tap(r"Membre Native")
 owner.tap(r"Comptable");owner.tap(r"Mettre à jour les droits");owner.tap(r"^Confirmer$")
-owner.wait(r"Demande acceptée",seconds=45)
+owner.wait(r"Mettre à jour les droits",seconds=45,scroll=True)
+owner.swipe(down=True);owner.swipe(down=True);owner.wait(r"Demande acceptée",seconds=30)
 member.home();member.wait(r"Membre.*Comptable",seconds=45)
 member.tap(r"Entreprise Native QA.*Membre.*Comptable");member.tap(r"Ferme Native QA");member.tap(r"Bande Native QA")
-member.wait(r"Dépenses manuelles");member.wait(r"Résultat");member.screenshot("11-droits-comptable")
+member.wait(r"Dépenses");member.wait(r"Résultat");member.screenshot("11-droits-comptable")
 assert not member.search(member.dump(),r"^Rapports$"),"Le comptable ne doit pas voir la saisie des rapports"
+grouped_expenses=member.search(member.dump(),r"^Dépenses$") is not None
+if grouped_expenses:
+ member.tap(r"^Dépenses$");member.wait(r"Coût de l’aliment");member.screenshot("11b-depenses-groupees")
 member.tap(r"Dépenses manuelles");member.tap(r"Nouvelle dépense")
 member.fill(r"Date de la dépense",time.strftime("%Y-%m-%d"));member.fill(r"Libellé de la dépense","Transport QA");member.fill(r"Montant \(FCFA\)","12000")
 member.tap(r"Enregistrer la dépense");member.wait(r"Enregistré en ligne et relu depuis Firebase",seconds=45)
 member.screenshot("12-depense-saisie")
 owner.home();owner.tap(r"Entreprise Native QA");owner.tap(r"Ferme Native QA");owner.tap(r"Bande Native QA")
 owner.wait(r"12[\s\u202f]*000 FCFA",seconds=60,scroll=True);owner.screenshot("13-depense-recue")
-member.back();member.back();member.tap(r"^Résultat$")
+member.back();member.back()
+if grouped_expenses:member.back()
+member.tap(r"^Résultat$")
 member.wait(r"23[\s\u202f]*000 FCFA.*Provisoire",seconds=60,scroll=True);member.screenshot("14-bilan-comptable")
 checkpoint("réattribution des droits, dépense comptable distante, bilan 23 000 FCFA")

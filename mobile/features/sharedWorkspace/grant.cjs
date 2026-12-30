@@ -3,12 +3,13 @@ const {idOK}=require('../publicDirectory/model.cjs');
 const access=require('../access/model.cjs');
 // Only modules whose remote granular records are implemented can be granted.
 // Sending an invitation never exposes backups, capital or unrelated farms.
-const sharedRights=['band.reports','band.reports.write','band.sales','band.sales.write','band.expenses','band.expenses.write','band.result'];
+const sharedRights=['band.reports','band.reports.write','band.sales','band.sales.write','band.expenses','band.expenses.write','band.result','farm.inventory.view','farm.inventory.manage'];
 const validName=v=>typeof v==='string'&&v.trim().length>1&&v.length<=70;
 function validateGrant(grant){
  if(!grant||!validName(grant.role)||!Array.isArray(grant.rights)||grant.rights.length>sharedRights.length||
  !grant.rights.every(x=>sharedRights.includes(x))||new Set(grant.rights).size!==grant.rights.length||
  !grant.rights.every(x=>!x.endsWith('.write')||grant.rights.includes(x.slice(0,-6)))||
+ (grant.rights.includes('farm.inventory.manage')&&!grant.rights.includes('farm.inventory.view'))||
  !grant.farms||typeof grant.farms!=='object'||Array.isArray(grant.farms)||Object.keys(grant.farms).length>30)throw Error('Droits d’intégration invalides.');
  let total=0;
  for(const [fid,f] of Object.entries(grant.farms)){
@@ -23,7 +24,7 @@ function buildGrant(org,session,roleId,selectedFarms,selectedBands){
  if(org?.owner!==session||!access.memberOf(org,session))throw Error('Seul le PDG peut attribuer les droits.');
  const role=org.roles.find(r=>r.id===roleId)|| (roleId==='guest'?{label:'Invité',rights:[]}:null);
  if(!role||roleId==='owner')throw Error('Choisissez un rôle.');
- const rights=sharedRights.filter(r=>role.rights.includes(r));
+ const rights=sharedRights.filter(r=>role.rights.includes(r)||r==='farm.inventory.view'&&role.rights.includes('farm.inventory.manage'));
  const normalized=rights.filter(r=>!r.endsWith('.write')||rights.includes(r.slice(0,-6)));
  const farms={};
  for(const f of org.farms.filter(f=>selectedFarms.includes(f.id))){

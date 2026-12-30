@@ -329,6 +329,7 @@ export default function AccessScreens({state,route,go,back,reset,commit,director
  if(name==='farm-modules')return <><Intro title="Magasin et pharmacie" kicker={f.name}/>
    <Tile title="Ouvrir le Magasin" detail="Formules, tarifs et achats" onPress={()=>go({name:'module-hub',kind:'feed',orgId,farmId})}/>
    {stock.canRead(state,orgId,farmId,'vet')&&<Tile title="Ouvrir la Pharmacie" detail="Raccourci vers le module séparé" onPress={()=>orgTarget('module-hub',{kind:'vet'})}/>}
+   {o.owner===state.session&&o.directoryOnlineUid&&(stock.canRead(state,orgId,farmId,'feed')||stock.canRead(state,orgId,farmId,'vet'))&&<Tile title="Déclarations de stock" detail="Suivi des mouvements transmis à distance" onPress={()=>go({name:'inventory-remote-movements',orgId,farmId,kind:stock.canRead(state,orgId,farmId,'feed')?'feed':'vet',allStock:true})}/>}
    <Tile title="Modules liés" detail="Consulter les liaisons approuvées pour cette ferme" onPress={()=>orgTarget('module-links-available')}/>
  </>;
  if(name==='farm-history')return <><Intro title="Historique des bandes" kicker={f.name}/>

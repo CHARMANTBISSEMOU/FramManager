@@ -35,8 +35,16 @@ export const cloudServices={auth,publicDirectory:createPublicDirectory(options),
  let os=createLocalProfile(access.initialState(),'local-visual-owner','PDG fictif');
  os=access.createCompany(os,{id:'visual-company',name:'Entreprise visuelle',published:true,description:'Fiche de recette',registered:'2026'});
  os=access.updatePublicProfile(os,'visual-company',{published:true,description:'Fiche de recette',onlineUid:owner.getCurrentUser().uid});
- os={...os,organisations:os.organisations.map(o=>({...o,roles:o.roles.map(r=>r.id==='manager'?{...r,rights:[...r.rights,'band.expenses','band.expenses.write','band.result']}:r)}))};
+ os={...os,organisations:os.organisations.map(o=>({...o,roles:o.roles.map(r=>r.id==='manager'?{...r,rights:[...r.rights,'band.expenses','band.expenses.write','band.result','farm.inventory.view','farm.inventory.manage']}:r)}))};
  os=access.createFarm(os,'visual-company',{id:'visual-farm',name:'Ferme visuelle'});
+ const inventory=require(base+'/features/inventory/model.cjs');
+ os=inventory.setModuleEnabled(os,'visual-company','feed',true);
+ os=inventory.addItem(os,'visual-company','visual-farm','feed',{id:'visual-stock-feed',name:'Aliment fictif',unit:'sac'});
+ os=inventory.recordMovement(os,'visual-company','visual-farm','feed','visual-stock-feed',{id:'visual-stock-in',date:'2026-12-01',direction:'in',quantity:20,reason:'Achat fictif'});
+ os=inventory.setModuleEnabled(os,'visual-company','vet',true);
+ os=inventory.createVetProduct(os,'visual-company','visual-farm',{id:'visual-stock-vet',name:'Soluté fictif',purchaseMode:'bulk',measure:'ml',quantity:'100',boughtOn:'2026-12-01'});
+
+
  os=access.createBand(os,'visual-company','visual-farm',{id:'visual-band',name:'Bande visuelle',type:'Poulets de chair',arrivalDate:'2026-12-01',received:100});
  os={...os,organisations:os.organisations.map(o=>({...o,farms:o.farms.map(f=>({...f,preferences:{...f.preferences,vetProducts:['Vitamine fictive']}}))}))};
  const ms=createLocalProfile(access.initialState(),'local-visual-member','Membre fictif');
@@ -61,9 +69,9 @@ export const cloudServices={auth,publicDirectory:createPublicDirectory(options),
  }}],logLevel:'silent'});
  const fixtures={owner:{email:ownerEmail,password,state:os},member:{email:memberEmail,password,state:ms}};
  const server=http.createServer((req,res)=>{
-  if(req.url==='/bundle.js'){res.setHeader('Content-Type','application/javascript');res.end(out.outputFiles[0].text);return;}
+  if(req.url==='/bundle.js'){res.setHeader('Content-Type','application/javascript; charset=utf-8');res.end(out.outputFiles[0].text);return;}
   const fixture=fixtures[req.url.slice(1)];if(!fixture){res.statusCode=404;res.end();return;}
-  res.setHeader('Content-Type','text/html');res.end('<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body,#root{width:100%;height:100%;margin:0;display:flex;flex-direction:column}body{overflow:hidden}</style></head><body><div id="root"></div><script>window.process={env:{NODE_ENV:"production"},browser:true};window.global=window;window.fixture='+JSON.stringify(fixture)+'</script><script src="/bundle.js"></script></body></html>');
+  res.setHeader('Content-Type','text/html; charset=utf-8');res.end('<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body,#root{width:100%;height:100%;margin:0;display:flex;flex-direction:column}body{overflow:hidden}</style></head><body><div id="root"></div><script>window.process={env:{NODE_ENV:"production"},browser:true};window.global=window;window.fixture='+JSON.stringify(fixture)+'</script><script src="/bundle.js"></script></body></html>');
  });
  await new Promise(r=>server.listen(8787,'127.0.0.1',r));
  let browser;
@@ -76,6 +84,11 @@ export const cloudServices={auth,publicDirectory:createPublicDirectory(options),
   await Promise.all([op.goto('http://127.0.0.1:8787/owner'),mp.goto('http://127.0.0.1:8787/member')]);
   const snap=(p,n)=>p.screenshot({path:path.join(folder,n+'.png')});
   await mp.getByText('Entreprise visuelle',{exact:true}).waitFor();await snap(mp,'01-annuaire');
+  // Member remains on the same already-mounted home screen. The new card
+  // must appear without reload or clicking Actualiser.
+  await createPublicDirectory({projectId,auth:owner,emulatorOrigin:F}).publish({id:'late-visual-company',name:'Entreprise ajoutée',description:'Fiche de test tardive',registered:'2026',published:true},owner.getCurrentUser().uid);
+  await mp.getByText('Entreprise ajoutée',{exact:true}).waitFor({timeout:35000});await snap(mp,'27-annuaire-actualise');
+  if(process.env.FRAM_VISUAL_DIRECTORY_ONLY==='1'){console.log('DIRECTORY_REFRESH_OK: late publication appears on unchanged home screen.');return;}
   assert.ok(await mp.locator('img').count());
   await mp.getByRole('button',{name:/Entreprise visuelle/}).first().click();await mp.getByRole('button',{name:'Envoyer une demande d’intégration'}).click();
   await mp.getByLabel('Votre nom complet').fill('Employé visuel');await mp.getByLabel('Votre message au PDG').fill('Demande de recette visuelle');
@@ -91,6 +104,22 @@ export const cloudServices={auth,publicDirectory:createPublicDirectory(options),
   await mp.bringToFront();await mp.getByRole('tab',{name:/Alertes · 1/}).waitFor({timeout:20000});
   await mp.getByRole('button',{name:/Entreprise visuelle Membre · Gestionnaire/}).waitFor({timeout:30000});assert.equal(await mp.getByRole('button',{name:/Entreprise visuelle Non membre/}).count(),0);await snap(mp,'05-entreprise-membre');
   await mp.getByRole('button',{name:/Entreprise visuelle Membre · Gestionnaire/}).click();await mp.getByRole('button',{name:/Ferme visuelle/}).click();
+  await mp.getByRole('button',{name:/^Magasin/}).first().click();
+  await mp.getByText('Aliment fictif',{exact:true}).waitFor({timeout:35000});
+  await mp.getByText('20 sacs',{exact:true}).waitFor();await snap(mp,'19-stock-distant');
+  await mp.getByRole('button',{name:/Aliment fictif/}).click();
+  await mp.getByLabel('Quantité (sac)').fill('25');await mp.getByLabel('Motif du mouvement').fill('Sortie fictive');
+  await mp.getByRole('button',{name:'Enregistrer la déclaration'}).click();
+  await mp.getByText('En attente d’intégration',{exact:true}).waitFor({timeout:15000});await snap(mp,'21-stock-declaration');
+  await op.bringToFront();await op.waitForFunction(()=>JSON.parse(localStorage.getItem('frammanager-v2-local-state-v1')).organisations[0].farms[0].inventory.feed.movements.some(x=>x.sharedCommandId&&x.deltaMilli===-25000),{},{timeout:35000});
+  await op.getByRole('button',{name:'Retour'}).click();await op.getByRole('button',{name:'Retour'}).click();
+  await op.getByRole('tab',{name:'Accueil'}).click();await op.getByRole('button',{name:/Entreprise visuelle/}).first().click();await op.getByRole('button',{name:/Ferme visuelle/}).click();
+  await op.getByRole('button',{name:/Magasin et pharmacie/}).click();await op.getByRole('button',{name:/Déclarations de stock/}).click();
+  await op.getByText(/Aliment fictif · Sortie 25 sac/).waitFor({timeout:35000});await op.getByText(/Intégré au stock/).waitFor({timeout:35000});await snap(op,'24-declaration-pdg');
+  await mp.bringToFront();await mp.getByText('Intégré au stock',{exact:true}).waitFor({timeout:35000});await snap(mp,'22-stock-integre');
+  await mp.getByRole('button',{name:'Retour'}).click();await mp.getByText(/-5 sacs.*Écart déclaré/).waitFor({timeout:35000});await snap(mp,'23-stock-negatif');
+  await mp.getByRole('button',{name:'Retour'}).click();
+  await mp.getByRole('button',{name:/^Pharmacie/}).first().click();await mp.getByText('Soluté fictif',{exact:true}).waitFor({timeout:35000}).catch(async e=>{await snap(mp,'20-pharmacie-erreur');console.error(await mp.locator('body').innerText());throw e;});await mp.getByText('100 ml',{exact:true}).waitFor();await snap(mp,'20-pharmacie-distante');await mp.getByRole('button',{name:'Retour'}).click();
   await mp.getByRole('button',{name:/Bande visuelle/}).click();await mp.getByRole('button',{name:'Rapports'}).click();
   await mp.getByLabel('Date de consultation ou de saisie').fill('2026-12-02');await mp.getByRole('button',{name:'Ouvrir cette journée'}).click();
   await mp.getByLabel('Mortalités').fill('2');await mp.getByLabel('Aliment consommé (sacs)').fill('3.5');
@@ -119,14 +148,18 @@ export const cloudServices={auth,publicDirectory:createPublicDirectory(options),
   await op.bringToFront();await op.waitForFunction(()=>{const s=JSON.parse(localStorage.getItem('frammanager-v2-local-state-v1')||'{}');return s.organisations?.[0]?.farms?.[0]?.bands?.[0]?.salesRecords?.['2026-12-02']?.net===35000;},{},{timeout:35000});
   await op.getByText('88 sujets',{exact:true}).waitFor();await snap(op,'09-vente-recue-pdg');
   await mp.bringToFront();await mp.getByRole('button',{name:'Retour'}).click();await mp.getByRole('button',{name:'Retour'}).click();
-  await mp.getByRole('button',{name:'Dépenses manuelles'}).click();await mp.getByRole('button',{name:'＋ Nouvelle dépense'}).click();
+  await mp.getByRole('button',{name:'Dépenses',exact:false}).first().click();
+  await mp.getByText('Total des charges',{exact:true}).waitFor({timeout:35000});await snap(mp,'25-depenses-groupees');
+  await mp.getByRole('button',{name:/Coût de l’aliment/}).click();await mp.getByText(/3[,.]5 sacs à valoriser/).waitFor({timeout:35000});await snap(mp,'26-aliment-par-age');
+  await mp.getByRole('button',{name:'Retour'}).click();
+  await mp.getByRole('button',{name:/Dépenses manuelles/}).click();await mp.getByRole('button',{name:'＋ Nouvelle dépense'}).click();
   await mp.getByLabel('Date de la dépense').fill('2026-12-02');await mp.getByLabel('Libellé de la dépense').fill('Transport fictif');await mp.getByLabel('Montant (FCFA)').fill('12000');
   await mp.getByRole('button',{name:'Enregistrer la dépense'}).click();await mp.getByText('Enregistré en ligne et relu depuis Firebase.',{exact:true}).waitFor();await snap(mp,'11-depense-distante');
   await op.bringToFront();await op.waitForFunction(()=>JSON.parse(localStorage.getItem('frammanager-v2-local-state-v1')).organisations[0].farms[0].bands[0].manualExpenses?.some(x=>x.label==='Transport fictif'&&x.amount===12000),{},{timeout:35000});await op.getByText(/12[\s\u202f]000 FCFA/).waitFor();await snap(op,'12-depense-recue');
   await mp.bringToFront();await mp.getByLabel('Montant (FCFA)').fill('15000');await mp.getByRole('button',{name:'Enregistrer la dépense'}).click();await mp.getByText('Enregistré en ligne et relu depuis Firebase.',{exact:true}).waitFor();
   await op.bringToFront();await op.waitForFunction(()=>JSON.parse(localStorage.getItem('frammanager-v2-local-state-v1')).organisations[0].farms[0].bands[0].manualExpenses?.some(x=>x.label==='Transport fictif'&&x.amount===15000),{},{timeout:35000});await snap(op,'13-depense-corrigee');
   await mp.bringToFront();await mp.getByRole('button',{name:'Supprimer la dépense'}).click();await mp.getByText('Dépenses manuelles',{exact:true}).waitFor();await op.bringToFront();await op.waitForFunction(()=>!(JSON.parse(localStorage.getItem('frammanager-v2-local-state-v1')).organisations[0].farms[0].bands[0].manualExpenses??[]).some(x=>x.label==='Transport fictif'),{},{timeout:35000});await snap(op,'14-depense-supprimee');
-  await mp.bringToFront();await mp.getByRole('button',{name:'Retour'}).click();
+  await mp.bringToFront();await mp.getByRole('button',{name:'Retour'}).click();await mp.getByRole('button',{name:'Retour'}).click();
   await mp.getByRole('button',{name:/^Résultat/}).click().catch(async error=>{await snap(mp,'17-resultat-erreur');console.error(await mp.locator('body').innerText());throw error;});
   await mp.getByText('Résultat de la bande',{exact:true}).waitFor();
   await mp.getByText(/35[\s\u202f]000 FCFA · Provisoire/).waitFor({timeout:35000});
@@ -141,6 +174,6 @@ export const cloudServices={auth,publicDirectory:createPublicDirectory(options),
   assert.equal(await mp.getByRole('button',{name:'Enregistrer la journée'}).count(),0);await snap(mp,'18-archive-lecture-seule');
   await mp.reload();await mp.waitForFunction(()=>window.fixtureSessionRestored===true);await mp.getByRole('button',{name:/Entreprise visuelle Membre · Gestionnaire/}).waitFor({timeout:30000});await snap(mp,'10-apres-redemarrage');
   await op.reload();await op.waitForFunction(()=>window.fixtureSessionRestored===true);assert.equal(await op.evaluate(()=>JSON.parse(localStorage.getItem('frammanager-v2-local-state-v1')).organisations[0].farms[0].bands[0].live),88);
-  console.log('VISUAL_BROWSER_OK: nineteen captured screens; two browser contexts, actual Firebase Auth/Firestore emulators, remote report, sale, manual expense creation/correction/deletion received, local stock updated, session restored.');
+  console.log('VISUAL_BROWSER_OK: twenty-eight captured screens; two browser contexts, actual Firebase Auth/Firestore emulators, remote report, sale, manual expense creation/correction/deletion received, local stock updated, session restored.');
  }finally{await browser?.close();await new Promise(r=>server.close(r));}
 })().catch(e=>{console.error(e);process.exitCode=1;});

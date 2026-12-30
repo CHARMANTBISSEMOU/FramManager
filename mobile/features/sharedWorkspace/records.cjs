@@ -3,6 +3,9 @@ const {idOK}=require('../publicDirectory/model.cjs');
 const reports=require('../reports/model.cjs'),sales=require('../sales/model.cjs');
 const {validatedCatalog}=require('./catalog.cjs');
 const {validateResult}=require('./result.cjs');
+const {validateCostSummary}=require('./cost-summary.cjs');
+const {cleanStock}=require('./inventory-view.cjs');
+const {normalizeMovement,fromMilli,validCommandId}=require('./stock-command.cjs');
 const MAX_BYTES=18000,LIMIT=30;
 const validDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
 const names={report:'reports',sale:'sales',expense:'expenses'};
@@ -141,6 +144,75 @@ function createSharedRecords({projectId,auth,fetchImpl=globalThis.fetch,emulator
   const saved=parseCatalog(await request(s,p,'GET',undefined,true));if(JSON.stringify(saved)!==raw)throw Error('Catalogue non confirmé.');
   return {published:true};
  }
+ function farmPath(scope){
+  if(![scope.orgId,scope.farmId].every(idOK))throw Error('Portée de ferme invalide.');
+  return '/frammanagerSharedWorkspacesV1/'+scope.orgId+'/farms/'+scope.farmId;
+ }
+ function stockCommandPath(scope,id){if(!validCommandId(id))throw Error('Identifiant de déclaration invalide.');return farmPath(scope)+'/stockCommands/'+id;}
+ function parseCommand(doc){
+  if(!doc)return null;
+  const f=doc.fields??{},id=doc.name?.split('/').at(-1),status=f.status?.stringValue,writerUid=f.writerUid?.stringValue;
+  if(!validCommandId(id)||!['pending','applied','needs_review'].includes(status)||typeof writerUid!=='string'||!writerUid)throw Error('Déclaration de stock illisible.');
+  const payload=fromMilli({kind:f.kind?.stringValue,itemId:f.itemId?.stringValue,unit:f.unit?.stringValue,direction:f.direction?.stringValue,date:f.date?.stringValue,quantityMilli:Number(f.quantityMilli?.integerValue),reason:f.reason?.stringValue});
+  return {id,payload,status,writerUid,createdAt:f.createdAt?.timestampValue??null,handledAt:f.handledAt?.timestampValue??null,message:f.message?.stringValue??''};
+ }
+ async function getStockCommand(scope,id,uid){const s=await identity(uid);return parseCommand(await request(s,stockCommandPath(scope,id),'GET',undefined,true));}
+ async function submitStockCommand(scope,id,input,uid){
+  const payload=normalizeMovement(input),p=stockCommandPath(scope,id),s=await identity(uid);
+  const same=row=>row?.writerUid===s.uid&&JSON.stringify(row.payload)===JSON.stringify(payload);
+  const previous=parseCommand(await request(s,p,'GET',undefined,true));
+  if(previous){if(same(previous))return previous;throw Error('Identifiant déjà utilisé pour une autre déclaration.');}
+  const fields=Object.fromEntries(Object.entries(payload).map(([k,v])=>[k,typeof v==='number'?intValue(v):stringValue(v)]));
+  Object.assign(fields,{writerUid:stringValue(s.uid),status:stringValue('pending')});
+  try{await request(s,':commit','POST',{writes:[{update:{name:root+p,fields},currentDocument:{exists:false},updateTransforms:[{fieldPath:'createdAt',setToServerValue:'REQUEST_TIME'}]}]});}
+  catch(e){const existing=parseCommand(await request(s,p,'GET',undefined,true).catch(()=>null));if(same(existing))return existing;throw e;}
+  const confirmed=parseCommand(await request(s,p,'GET',undefined,true));if(!same(confirmed))throw Error('Déclaration non confirmée.');
+  return confirmed;
+ }
+ async function listStockCommands(scope,uid,{pendingOnly=false,after=null}={}){
+  const s=await identity(uid),query={from:[{collectionId:'stockCommands'}],orderBy:[{field:{fieldPath:'__name__'},direction:'ASCENDING'}],limit:LIMIT};
+  if(pendingOnly)query.where={fieldFilter:{field:{fieldPath:'status'},op:'EQUAL',value:stringValue('pending')}};
+  if(after)query.startAt={values:[{referenceValue:root+stockCommandPath(scope,after)}],before:false};
+  const rows=await request(s,farmPath(scope)+':runQuery','POST',{structuredQuery:query});
+  if(!Array.isArray(rows))throw Error('Déclarations de stock indisponibles.');
+  const docs=rows.flatMap(r=>r.document?[r.document]:[]),items=[],invalid=[];
+  for(const doc of docs)try{items.push(parseCommand(doc));}catch{invalid.push({id:doc.name?.split('/').at(-1),error:'Déclaration non conforme, conservée en ligne.'});}
+  return {items,invalid,next:docs.length===LIMIT?docs.at(-1).name.split('/').at(-1):null};
+ }
+ async function acknowledgeStockCommand(scope,id,status,message,uid){
+  if(!['applied','needs_review'].includes(status)||typeof message!=='string'||message.length>200)throw Error('Validation de stock invalide.');
+  const s=await identity(uid),p=stockCommandPath(scope,id),doc=await request(s,p,'GET',undefined,true),existing=parseCommand(doc);
+  if(!existing)throw Error('Déclaration introuvable.');
+  if(existing.status===status)return existing;
+  if(existing.status!=='pending')throw Error('Déclaration déjà traitée.');
+  const fields={status:stringValue(status),message:stringValue(message)};
+  await request(s,':commit','POST',{writes:[{update:{name:root+p,fields},updateMask:{fieldPaths:['status','message']},currentDocument:{updateTime:doc.updateTime},updateTransforms:[{fieldPath:'handledAt',setToServerValue:'REQUEST_TIME'}]}]});
+  const confirmed=parseCommand(await request(s,p,'GET',undefined,true));if(confirmed?.status!==status)throw Error('Traitement non confirmé.');
+  return confirmed;
+ }
+ function inventoryPath(scope){
+  if(![scope.orgId,scope.farmId].every(idOK))throw Error('Portée de stock invalide.');
+  return '/frammanagerSharedWorkspacesV1/'+scope.orgId+'/farms/'+scope.farmId+'/meta/inventory';
+ }
+ function parseStock(doc){
+  if(!doc)return null;
+  const raw=doc.fields?.stock?.stringValue;
+  if(typeof raw!=='string'||raw.length>65000)throw Error('Stock en ligne illisible.');
+  return {...cleanStock(JSON.parse(raw)),updatedAt:doc.fields?.updatedAt?.timestampValue??null};
+ }
+ async function getFarmStock(scope,expectedUid){
+  const s=await identity(expectedUid);return parseStock(await request(s,inventoryPath(scope),'GET',undefined,true));
+ }
+ async function publishFarmStock(scope,stock,expectedUid){
+  const value=cleanStock(stock),raw=JSON.stringify(value),s=await identity(expectedUid),p=inventoryPath(scope);
+  if(raw.length>65000)throw Error('Stock trop volumineux ; publication non effectuée.');
+  const current=await request(s,p,'GET',undefined,true);
+  if(current&&JSON.stringify(cleanStock(parseStock(current)))===raw)return {unchanged:true};
+  const writes=[{update:{name:root+p,fields:{stock:stringValue(raw)}},currentDocument:current?{updateTime:current.updateTime}:{exists:false},updateTransforms:[{fieldPath:'updatedAt',setToServerValue:'REQUEST_TIME'}]}];
+  await request(s,':commit','POST',{writes});
+  if(JSON.stringify(cleanStock(parseStock(await request(s,p,'GET',undefined,true))))!==raw)throw Error('Stock non confirmé.');
+  return {published:true};
+ }
  function statusPath(scope){return path(scope,'report')+'/meta/band-status';}
  function parseStatus(doc){
   if(!doc)return null;
@@ -158,6 +230,23 @@ function createSharedRecords({projectId,auth,fetchImpl=globalThis.fetch,emulator
   const writes=[{update:{name:root+p,fields:{status:stringValue(status)}},currentDocument:current?{updateTime:current.updateTime}:{exists:false},updateTransforms:[{fieldPath:'updatedAt',setToServerValue:'REQUEST_TIME'}]}];
   await request(s,':commit','POST',{writes});
   if(parseStatus(await request(s,p,'GET',undefined,true))!==status)throw Error('Statut de bande non confirmé.');
+  return {published:true};
+ }
+ function costPath(scope){return path(scope,'report')+'/meta/cost-summary';}
+ function parseCosts(doc){
+  if(!doc)return null;
+  const raw=doc.fields?.summary?.stringValue;
+  if(typeof raw!=='string'||raw.length>65000)throw Error('Résumé des charges illisible.');
+  return {...validateCostSummary(JSON.parse(raw)),updatedAt:doc.fields?.updatedAt?.timestampValue??null};
+ }
+ async function getBandCosts(scope,uid){const s=await identity(uid);return parseCosts(await request(s,costPath(scope),'GET',undefined,true));}
+ async function publishBandCosts(scope,summary,uid){
+  const raw=JSON.stringify(validateCostSummary(summary)),s=await identity(uid),p=costPath(scope);
+  if(raw.length>65000)throw Error('Résumé des charges trop volumineux.');
+  const current=await request(s,p,'GET',undefined,true);
+  if(current&&JSON.stringify(validateCostSummary(parseCosts(current)))===raw)return {unchanged:true};
+  await request(s,':commit','POST',{writes:[{update:{name:root+p,fields:{summary:stringValue(raw)}},currentDocument:current?{updateTime:current.updateTime}:{exists:false},updateTransforms:[{fieldPath:'updatedAt',setToServerValue:'REQUEST_TIME'}]}]});
+  if(JSON.stringify(validateCostSummary(parseCosts(await request(s,p,'GET',undefined,true))))!==raw)throw Error('Résumé des charges non confirmé.');
   return {published:true};
  }
  function resultPath(scope){return path(scope,'report')+'/meta/band-result';}
@@ -186,6 +275,6 @@ function createSharedRecords({projectId,auth,fetchImpl=globalThis.fetch,emulator
   if(!confirmed||JSON.stringify(validateResult(confirmed))!==JSON.stringify(value))throw Error('Bilan non confirmé.');
   return {published:true};
  }
- return {get,list,listChanges,save,getCatalog,publishCatalog,getResult,publishResult,getBandStatus,publishBandStatus};
+ return {get,list,listChanges,save,getCatalog,publishCatalog,getResult,publishResult,getBandCosts,publishBandCosts,getBandStatus,publishBandStatus,getFarmStock,publishFarmStock,getStockCommand,submitStockCommand,listStockCommands,acknowledgeStockCommand};
 }
 module.exports={createSharedRecords,normalize,encodePayload,parse,validDate,validKey,rightFor,MAX_BYTES};

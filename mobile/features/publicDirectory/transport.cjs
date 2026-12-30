@@ -24,14 +24,15 @@ function createPublicDirectory({projectId,auth,fetchImpl=globalThis.fetch,emulat
   return parseCard(id,doc?.fields);
  }
  async function get(id){return fromDoc(await call(path(COLLECTION,id),{missing:true}));}
- async function list(after=null){
-  const query={from:[{collectionId:COLLECTION}],where:{fieldFilter:{field:{fieldPath:'published'},op:'EQUAL',value:{booleanValue:true}}},orderBy:[{field:{fieldPath:'__name__'},direction:'ASCENDING'}],limit:LIMIT};
+ async function list(after=null,limit=LIMIT){
+  if(!Number.isSafeInteger(limit)||limit<1||limit>LIMIT)throw Error('Limite de l’annuaire invalide.');
+  const query={from:[{collectionId:COLLECTION}],where:{fieldFilter:{field:{fieldPath:'published'},op:'EQUAL',value:{booleanValue:true}}},orderBy:[{field:{fieldPath:'__name__'},direction:'ASCENDING'}],limit};
   if(after)query.startAt={values:[{referenceValue:root+path(COLLECTION,after)}],before:false};
   const data=await call(':runQuery',{method:'POST',body:{structuredQuery:query}});
   if(!Array.isArray(data))throw Error('Réponse de l’annuaire invalide.');
   const docs=data.flatMap(row=>row.document?[row.document]:[]);
   const cards=docs.map(fromDoc).filter(Boolean);
-  return {cards,next:docs.length===LIMIT?docs.at(-1).name.split('/').at(-1):null};
+  return {cards,next:docs.length===limit?docs.at(-1).name.split('/').at(-1):null};
  }
  async function identity(){
   const user=auth?.getCurrentUser?.(),epoch=auth?.getSessionVersion?.();

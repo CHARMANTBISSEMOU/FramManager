@@ -58,6 +58,7 @@ test('two independent accounts: invite, explicit scoped grant, submit report and
  const sale=await records(member).save(scope,'sale',date,{lines:[{id:'line-1',label:'Client fictif',quantity:10,unitPrice:3500,discount:0}]},'test-op-00003',null,mid);
  assert.equal((await sync('sale')).received,1);assert.equal(getBand(state,scope).live,87);assert.equal(getBand(state,scope).salesRecords[date].net,35000);
  assert.deepEqual((await records(member).list(scope,'sale',null,mid)).items,[sale]);
+ await assert.rejects(records(member).getBandCosts(scope,mid),/Droits/);
  await assert.rejects(records(outsider).get(scope,'report',date,outsider.getCurrentUser().uid),/Droits/);
  await assert.rejects(records(member).get({...scope,bandId:'ungranted'},'report',date,mid),/Droits/);
  // Owner's update is visible from the member's independent connection.

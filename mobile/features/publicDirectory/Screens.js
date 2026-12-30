@@ -18,12 +18,12 @@ export function DirectoryList({state,go,home,avatar,memberIds=[]}){
   const request=++seq.current;lock.current=true;B(true);E('');
   try{
    if(!cloudServices?.publicDirectory)throw Error('Annuaire en ligne non configuré.');
-   const result=await cloudServices.publicDirectory.list(more?next:null);
+   const result=await cloudServices.publicDirectory.list(more?next:null,home?7:undefined);
    if(mounted.current&&seq.current===request){setCards(old=>more?[...new Map([...old,...result.cards].map(x=>[x.id,x])).values()]:result.cards);setNext(result.next);L(true);}
   }catch(e){if(mounted.current&&seq.current===request){E(e.message);if(!more){setCards([]);setNext(null);L(false);}}}
   finally{lock.current=false;if(mounted.current&&seq.current===request)B(false);}
  }
- useEffect(()=>{mounted.current=true;void load();const sub=AppState.addEventListener('change',v=>{if(v==='active')void load();});return()=>{mounted.current=false;seq.current++;sub.remove();};},[]);
+ useEffect(()=>{mounted.current=true;void load();const sub=AppState.addEventListener('change',v=>{if(v==='active')void load();});const timer=home?setInterval(()=>{if(AppState.currentState==='active')void load();},30000):null;return()=>{mounted.current=false;seq.current++;sub.remove();if(timer)clearInterval(timer);};},[home]);
  const merged=mergeDirectory(access.directory(state),cards);
  const visible=home?merged.slice(0,6):merged;
  return <>

@@ -26,6 +26,15 @@ function scopesFor(state,requests,uid){
  }
  return [...byKey.values()].map(x=>({...x,kinds:['report','sale','expense','result'].filter(k=>x.kinds.has(k))}));
 }
+function stockScopesFor(state,requests,uid){
+ const result=new Map();
+ for(const row of requests){
+  const org=access.orgOf(state,row.orgId);
+  if(row.status!=='accepted'||!row.grant?.rights.includes('farm.inventory.view')||org?.owner!==state.session||org.directoryOnlineUid!==uid)continue;
+  for(const farmId of Object.keys(row.grant.farms))if(org.farms.some(f=>f.id===farmId))result.set(org.id+'/'+farmId,{orgId:org.id,farmId});
+ }
+ return [...result.values()];
+}
 function statusScopesFor(state,requests,uid){
  const statuses=new Map();
  for(const row of requests){
@@ -112,4 +121,4 @@ async function syncOwnerScope({api,scope,kind,uid,getState,commit,alive=()=>true
  }
  return result;
 }
-module.exports={scopesFor,statusScopesFor,syncOwnerScope,stableOperation,loadScope};
+module.exports={scopesFor,statusScopesFor,stockScopesFor,syncOwnerScope,stableOperation,loadScope};

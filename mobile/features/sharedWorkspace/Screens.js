@@ -8,6 +8,7 @@ const {hasRight}=require('./grant.cjs');
 const {validDate,rightFor}=require('./records.cjs');
 const {collectPages}=require('../publicDirectory/alerts.cjs');
 const {dailyTotals}=require('./totals.cjs');
+const {normalizeMovement}=require('./stock-command.cjs');
 const {heatingTotal}=require('../reports/model.cjs');
 const id=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
 const today=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
@@ -61,20 +62,128 @@ export default function SharedScreens({route,go,back}){
  if(!farm)return <Intro title="Ferme non autorisée"/>;
  if(route.name==='shared-farm')return <><Intro title={farm.name} kicker={member.companyName}/><Section>Bandes accessibles</Section>
   {Object.entries(farm.bands).map(([bid,b])=><Tile key={bid} title={b.name} onPress={()=>go({...route,name:'shared-band',bandId:bid})}/>)}
-  {!Object.keys(farm.bands).length?<Text style={ui.muted}>Aucune bande attribuée.</Text>:null}</>;
+  {!Object.keys(farm.bands).length?<Text style={ui.muted}>Aucune bande attribuée.</Text>:null}
+  {grant.rights.includes('farm.inventory.view')?<><Section>Stocks de la ferme</Section><Tile title="Magasin" onPress={()=>go({...route,name:'shared-inventory',stockKind:'feed'})}/><Tile title="Pharmacie" onPress={()=>go({...route,name:'shared-inventory',stockKind:'vet'})}/></>:null}</>;
+ if(route.name==='shared-inventory')return grant.rights.includes('farm.inventory.view')?<SharedInventory uid={uid} route={route} title={farm.name} writable={grant.rights.includes('farm.inventory.manage')} go={go}/>:<Intro title="Accès au stock non autorisé"/>;
+ if(route.name==='shared-stock-movement')return grant.rights.includes('farm.inventory.manage')?<StockMovement uid={uid} route={route} title={farm.name}/>:<Intro title="Saisie de stock non autorisée"/>;
+ if(route.name==='shared-stock-history')return grant.rights.includes('farm.inventory.manage')?<StockHistory uid={uid} route={route} title={farm.name}/>:<Intro title="Historique de stock non autorisé"/>;
+
  if(!band)return <Intro title="Bande non autorisée"/>;
  if(bandStatus.status==='removed')return <Intro title="Bande retirée" caption="La bande a été placée dans la corbeille par le PDG."/>;
  if(!bandStatus.status)return <Intro title="Vérification de la bande…" caption={bandStatus.error||'Le statut doit être confirmé par le PDG.'}/>;
- if(route.name==='shared-band')return <><Intro title={band.name} kicker={farm.name} caption={bandStatus.status==='archived'?'Archivée · Consultation uniquement':undefined}/>{Object.entries(kindTitle).filter(([k])=>hasRight(grant,route.farmId,route.bandId,right(k))).map(([k,t])=><Tile key={k} title={t} onPress={()=>go({...route,name:k==='result'?'shared-result':k==='expense'?'shared-expenses':'shared-period',kind:k})}/>)}</>;
+ if(route.name==='shared-band')return <><Intro title={band.name} kicker={farm.name} caption={bandStatus.status==='archived'?'Archivée · Consultation uniquement':undefined}/>{Object.entries(kindTitle).filter(([k])=>hasRight(grant,route.farmId,route.bandId,right(k))).map(([k,t])=><Tile key={k} title={k==='expense'?'Dépenses':t} onPress={()=>go({...route,name:k==='result'?'shared-result':k==='expense'?'shared-expense-hub':'shared-period',kind:k})}/>)}</>;
  if(!hasRight(grant,route.farmId,route.bandId,right(route.kind)))return <Intro title="Droit de consultation absent"/>;
  if(route.name==='shared-result')return <Result uid={uid} route={route} title={band.name}/>;
  if(route.name==='shared-period')return <><Intro title={kindTitle[route.kind]} kicker={band.name}/><Field label="Date de consultation ou de saisie" value={date} onChangeText={D} placeholder="AAAA-MM-JJ"/>
   <Action label="Ouvrir cette journée" disabled={!validDate(date)||date<band.arrivalDate} onPress={()=>go({...route,name:'shared-entry',date})}/></>;
  const writable=bandStatus.status==='active'&&hasRight(grant,route.farmId,route.bandId,right(route.kind)+'.write');
+ if(route.name==='shared-expense-hub'||route.name==='shared-expense-costs')return <CostOverview uid={uid} route={route} title={band.name} go={go}/>;
  if(route.name==='shared-expenses')return <ExpenseList uid={uid} route={route} title={band.name} writable={writable} go={go}/>;
  return <Entry key={[uid,route.orgId,route.farmId,route.bandId,route.kind,route.date].join('/')} uid={uid} route={route} writable={writable} title={band.name} band={band} back={back}/>;
 }
 
+function SharedInventory({uid,route,title,writable,go}){
+ const [stock,S]=useState(null),[err,E]=useState(''),[query,Q]=useState(''),[loading,L]=useState(true);
+ useEffect(()=>{
+  let active=true,busy=false;
+  async function load(){
+   if(!active||busy)return;busy=true;L(true);
+   try{const result=await cloudServices.sharedRecords.getFarmStock({orgId:route.orgId,farmId:route.farmId},uid);if(active){S(result);E('');}}
+   catch(e){if(active){S(null);E(e.message);}}finally{busy=false;if(active)L(false);}
+  }
+  void load();const timer=setInterval(()=>{if(AppState.currentState==='active')void load();},15000);
+  return()=>{active=false;clearInterval(timer);};
+ },[uid,route.orgId,route.farmId]);
+ const data=stock?.[route.stockKind],fmt=n=>new Intl.NumberFormat('fr-FR',{maximumFractionDigits:3}).format(n);
+ return <><Intro title={route.stockKind==='feed'?'Magasin':'Pharmacie'} kicker={title} caption={writable?'Choisissez un article pour déclarer un mouvement.':'Consultation du stock déclaré par la ferme.'}/>
+ {writable?<Action mode="outline" label="Déclarations de stock" onPress={()=>go({...route,name:'shared-stock-history'})}/>:null}
+ {data?.enabled?<><Field label="Rechercher un article" value={query} onChangeText={Q}/>
+ {data.items.filter(r=>r.name.toLowerCase().includes(query.toLowerCase())).map(r=><Tile key={r.id} title={r.name} detail={fmt(r.stockMilli/1000)+' '+r.unit+(['sac','flacon','boîte','sachet','dose','unité'].includes(r.unit)&&Math.abs(r.stockMilli)>1000?'s':'')+(r.stockMilli<0?' · Écart déclaré':'')+(r.price!==null?' · '+fmt(r.price)+' FCFA / '+r.unit:r.priceRate?' · '+r.priceRate+' FCFA / '+r.unit:'')} onPress={writable?()=>go({...route,name:'shared-stock-movement',itemId:r.id,itemName:r.name,unit:r.unit}):undefined}/>)}
+ {!data.items.length?<Text style={ui.muted}>Aucun article enregistré.</Text>:null}</>:<Text style={ui.muted}>{err|| (loading?'Chargement…':data?'Module désactivé pour cette ferme.':'Le PDG doit synchroniser le stock.')}</Text>}
+ {stock?.updatedAt?<Text style={ui.muted}>Dernière publication : {new Date(stock.updatedAt).toLocaleString('fr-FR')}.</Text>:null}</>;
+}
+const commandStatus={pending:'En attente d’intégration',applied:'Intégré au stock',needs_review:'À vérifier par le PDG'};
+function StockMovement({uid,route,title}){
+ const scope={orgId:route.orgId,farmId:route.farmId},key='frammanager.stock.draft.'+[uid,route.orgId,route.farmId,route.stockKind,route.itemId].join('.');
+ const blankForm=()=>({id:id(),payload:{kind:route.stockKind,itemId:route.itemId,unit:route.unit,direction:'out',date:today(),quantity:'',reason:''}});
+ const [draft,D]=useState(null),[row,R]=useState(null),[err,E]=useState(''),[busy,B]=useState(false);
+ const working=useRef(null),tail=useRef(Promise.resolve()),alive=useRef(true),lock=useRef(false);
+ function persist(next){
+  working.current=next;D(next);
+  const task=tail.current.catch(()=>{}).then(()=>Storage.setItem(key,JSON.stringify(next)));tail.current=task;
+  task.catch(()=>{if(alive.current)E('Brouillon non confirmé. Réessayez.');});return task;
+ }
+ useEffect(()=>{alive.current=true;(async()=>{try{const raw=await Storage.getItem(key);if(!alive.current)return;const next=raw?JSON.parse(raw):blankForm();working.current=next;D(next);}catch(e){if(alive.current)E('Impossible de récupérer le brouillon.');}})();return()=>{alive.current=false;};},[key]);
+ useEffect(()=>{if(!row||row.status!=='pending')return;let active=true;const timer=setInterval(async()=>{if(!active||AppState.currentState!=='active')return;try{const result=await cloudServices.sharedRecords.getStockCommand(scope,row.id,uid);if(active&&result)R(result);}catch{}},6000);return()=>{active=false;clearInterval(timer);};},[row?.id,row?.status]);
+ function set(k,v){if(!lock.current&&working.current&&!working.current.attempted)void persist({...working.current,payload:{...working.current.payload,[k]:v}}).catch(()=>{});}
+ async function submit(){
+  if(lock.current||!working.current)return;lock.current=true;B(true);E('');
+  try{
+   normalizeMovement(working.current.payload);
+   const next={...working.current,attempted:true};await persist(next);
+   const confirmed=await cloudServices.sharedRecords.submitStockCommand(scope,next.id,next.payload,uid);
+   await tail.current;await Storage.removeItem(key);
+   if(alive.current)R(confirmed);
+  }catch(e){
+   if(working.current?.attempted){
+    try{
+     const confirmed=await cloudServices.sharedRecords.getStockCommand(scope,working.current.id,uid);
+     if(confirmed&&confirmed.writerUid===uid&&JSON.stringify(confirmed.payload)===JSON.stringify(normalizeMovement(working.current.payload))){await Storage.removeItem(key);if(alive.current){R(confirmed);E('');}return;}
+     if(!confirmed)await persist({...working.current,attempted:false});
+    }catch{}
+   }
+   if(alive.current)E(e.message);
+  }finally{lock.current=false;if(alive.current)B(false);}
+ }
+ if(!draft)return <Intro title="Déclarer un mouvement" caption={err||'Chargement du brouillon…'}/>;
+ return <><Intro title={route.itemName} kicker={title} caption="Déclarez la quantité réelle, même si le stock calculé semble insuffisant."/>
+ {row?<><Tile tint title={commandStatus[row.status]} detail={row.message||'Déclaration enregistrée en ligne. Le PDG doit encore la recevoir.'}/>
+ <Tile title={row.payload.direction==='in'?'Entrée':'Sortie'} detail={String(row.payload.quantityMilli/1000)+' '+row.payload.unit+' · '+row.payload.date}/>
+ <Action mode="outline" label="Déclarer un autre mouvement" onPress={()=>{R(null);E('');void persist(blankForm()).catch(()=>{});}}/></>:<>
+ {draft.attempted?<Text style={ui.note}>Transmission à vérifier. La déclaration reste intacte pour éviter un doublon.</Text>:null}<Section>Type de mouvement</Section><View style={ui.pair}><Action mode={draft.payload.direction==='in'?'primary':'outline'} label="Entrée" onPress={()=>set('direction','in')}/><Action mode={draft.payload.direction==='out'?'primary':'outline'} label="Sortie" onPress={()=>set('direction','out')}/></View>
+ <Field label="Date du mouvement" value={draft.payload.date} onChangeText={v=>set('date',v)} />
+ <Field label={'Quantité ('+route.unit+')'} value={draft.payload.quantity} onChangeText={v=>set('quantity',v)} keyboardType="decimal-pad"/>
+ <Field label="Motif du mouvement" value={draft.payload.reason} onChangeText={v=>set('reason',v)} maxLength={140}/>
+ {err?<Text accessibilityRole="alert" style={ui.error}>{err}</Text>:null}
+ <Action label={busy?'Transmission…':draft.attempted?'Vérifier et réessayer':'Enregistrer la déclaration'} disabled={busy} onPress={submit}/></>}
+ </>;
+}
+export function StockHistory({uid,route,title}){
+ const scope={orgId:route.orgId,farmId:route.farmId},[rows,R]=useState([]),[stock,S]=useState(null),[err,E]=useState(''),[busy,B]=useState(false),[next,N]=useState(null),running=useRef(false),active=useRef(true),cursor=useRef(null);
+ async function load(more=false){
+  if(running.current)return;running.current=true;B(true);
+  try{const page=await cloudServices.sharedRecords.listStockCommands(scope,uid,{after:more?cursor.current:null});const inventory=await cloudServices.sharedRecords.getFarmStock(scope,uid).catch(()=>null);if(active.current){S(inventory);R(old=>more?[...new Map([...old,...page.items].map(x=>[x.id,x])).values()]:page.items);cursor.current=page.next;N(page.next);E(page.invalid.length?'Certaines déclarations nécessitent une vérification.':'');}}
+  catch(e){if(active.current)E(e.message);}finally{running.current=false;if(active.current)B(false);}
+ }
+ useEffect(()=>{active.current=true;void load();const timer=setInterval(()=>{if(!cursor.current&&AppState.currentState==='active')void load();},12000);return()=>{active.current=false;clearInterval(timer);};},[]);
+ return <><Intro title="Déclarations de stock" kicker={title} caption="Les mouvements transmis restent traçables."/>
+ {rows.filter(r=>!route.stockKind||r.payload.kind===route.stockKind).sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt))).map(r=><Tile key={r.id} title={(stock?.[r.payload.kind]?.items.find(i=>i.id===r.payload.itemId)?.name??r.payload.itemId)+' · '+(r.payload.direction==='in'?'Entrée':'Sortie')+' '+r.payload.quantityMilli/1000+' '+r.payload.unit} detail={r.payload.date+' · '+r.payload.reason+' · '+commandStatus[r.status]+(r.message?' · '+r.message:'')}/>)}
+ {err?<Text style={ui.error}>{err}</Text>:null}
+ {!rows.length&&!busy?<Text style={ui.muted}>Aucune déclaration.</Text>:null}
+ {next?<Action mode="outline" label="Afficher la suite" disabled={busy} onPress={()=>load(true)}/>:null}
+ <Action mode="quiet" label="Actualiser" disabled={busy} onPress={()=>load()}/></>;
+}
+function CostOverview({uid,route,title,go}){
+ const scope={orgId:route.orgId,farmId:route.farmId,bandId:route.bandId},[summary,S]=useState(null),[error,E]=useState('');
+ useEffect(()=>{
+  let active=true,busy=false;
+  async function load(){if(!active||busy)return;busy=true;try{const value=await cloudServices.sharedRecords.getBandCosts(scope,uid);if(active){S(value);E('');}}catch(e){if(active){S(null);E(e.message);}}finally{busy=false;}}
+  void load();const timer=setInterval(()=>{if(AppState.currentState==='active')void load();},15000);
+  return()=>{active=false;clearInterval(timer);};
+ },[uid,route.orgId,route.farmId,route.bandId]);
+ const fmt=n=>new Intl.NumberFormat('fr-FR',{maximumFractionDigits:3}).format(n),cash=n=>fmt(n)+' FCFA';
+ const groups={feed:'Coût de l’aliment',vet:'Produits vétérinaires',heating:'Chauffage'};
+ if(route.name==='shared-expense-hub')return <><Intro title="Dépenses" kicker={title} caption="Charges valorisées d’après les écritures de la bande."/>
+ {summary?<><Tile tint title="Total des charges" detail={cash(summary.total)}/>{summary.missing>0?<Text style={ui.note}>{summary.missing} charge(s) à valoriser, non comprises dans le total.</Text>:null}
+ <Tile title="Charges initiales et corrections" detail={cash(summary.initial)}/></>:<Text style={ui.muted}>{error||'Résumé en cours de synchronisation.'}</Text>}
+ {Object.entries(groups).map(([k,label])=><Tile key={k} title={label} detail={summary?cash(summary[k].reduce((n,x)=>n+x.amount,0)):undefined} onPress={()=>go({...route,name:'shared-expense-costs',costKind:k})}/>)}
+ <Tile title="Dépenses manuelles" detail={summary?cash(summary.manual):undefined} onPress={()=>go({...route,name:'shared-expenses'})}/></>;
+ const kind=route.costKind,rows=summary?.[kind]??[];
+ return <><Intro title={groups[kind]} kicker={title} caption="Détails regroupés, sans répétition quotidienne."/>
+ {summary?<><Tile tint title="Total valorisé" detail={cash(rows.reduce((n,x)=>n+x.amount,0))}/>
+ {kind==='feed'?rows.map((r,i)=><View key={i} style={ui.box}><Text style={ui.tileTitle}>{r.age} · {r.formula}</Text><Text style={ui.muted}>{r.from} au {r.to} · {r.days} jour(s)</Text><Text>{fmt(r.quantity)} sacs · {r.price===null?'Prix à compléter':cash(r.price)+' / sac'}{r.code!==null?' · Tarif '+r.code:''}</Text><Text style={ui.metricVal}>{cash(r.amount)}</Text>{r.missingQuantity>0?<Text style={ui.note}>{fmt(r.missingQuantity)} sacs à valoriser</Text>:null}</View>):kind==='vet'?rows.map((r,i)=><Tile key={i} title={r.label} detail={cash(r.amount)+(r.missingCount?' · '+r.missingCount+' saisie(s) sans prix':'')}/>):rows.map((r,i)=><Tile key={i} title={r.label} detail={cash(r.amount)+' · '+r.days+' jour(s)'}/>)}
+ {!rows.length?<Text style={ui.muted}>Aucune charge enregistrée dans cette rubrique.</Text>:null}</>:<Text style={ui.muted}>{error||'Résumé en cours de synchronisation.'}</Text>}</>;
+}
 function Result({uid,route,title}){
  const [value,V]=useState(null),[error,E]=useState(''),[loading,L]=useState(true),busy=useRef(false),alive=useRef(true);
  const scope={orgId:route.orgId,farmId:route.farmId,bandId:route.bandId};
