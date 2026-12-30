@@ -37,3 +37,15 @@ test('droits retirés ou navigation interrompue : aucun autre brouillon envoyé 
  const r=await p.savePeriodDrafts({storage:s,scope,uid,kind:'report',band,period,alive:()=>active,api:{save:async(_scope,_kind,date,payload)=>{n++;active=false;return {date,payload,revision:1};}}});
  assert.equal(n,1);assert.equal(r.saved.length,1);assert(s.map.has(key('2026-12-04')));
 });
+
+test('repeated polling of blank or unchanged sales retains the native row identity and mutation',()=>{
+ const {refreshedDraft}=require('./period.cjs');let ids=0;
+ const makeId=()=>String(++ids),blank=()=>({lines:[{id:makeId(),label:''}]});
+ const first=refreshedDraft(null,null,blank,makeId);
+ for(let i=0;i<20;i++)assert.strictEqual(refreshedDraft(first,null,blank,makeId),first);
+ assert.equal(ids,2);
+ const remote={revision:1,payload:{lines:[{id:'server-row',label:'Client'}]}};
+ const next=refreshedDraft(first,remote,blank,makeId);
+ assert.equal(next.payload.lines[0].id,'server-row');assert.notStrictEqual(next,first);
+ assert.strictEqual(refreshedDraft(next,{...remote},blank,makeId),next);
+});
