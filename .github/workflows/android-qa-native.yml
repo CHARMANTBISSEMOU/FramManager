@@ -56,6 +56,11 @@ jobs:
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' | head -1)"
           test -x "$SDKMANAGER"
           "$SDKMANAGER" 'platform-tools' 'emulator' 'system-images;android-30;default;x86_64'
+          # Headless runners still need QEMU dynamic libraries even with -no-audio.
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends libpulse0 libgl1 libnss3 libx11-6 libxkbcommon0 libxcb1 libxcomposite1 libxcursor1 libxi6 libxrandr2 libxrender1 libxss1 libxtst6
+          ldd "$ANDROID_HOME/emulator/qemu/linux-x86_64/qemu-system-x86_64" | tee /tmp/fram-qemu-libraries.log
+          if grep -q 'not found' /tmp/fram-qemu-libraries.log; then exit 1; fi
           "$ANDROID_HOME/emulator/emulator" -accel-check
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           df -h .
