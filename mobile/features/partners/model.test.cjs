@@ -38,13 +38,13 @@ test('legacy band withdrawals excluded by default, correction reflected once; in
  let other=create();other=access.updateBand(other,'org','f1','b1',b=>sales.participantFinance(b,'participant-b1',{capital:'700000',withdrawn:'50000'}),'band.result.finance');
  other=link(other,'f1','b1',{includePrevious:true,useBalance:false});a.equal(account(other).balance,950000);
 });
-test('band profit is only credited on complete archive; detailed movements do not change profit; reversals preserve trail',()=>{
+test('band profit is estimated until complete archive; detailed movements do not change profit; reversals preserve trail',()=>{
  let s=link(create());s=p.changeBand(s,'org','f1','b1','participant-b1',move('m1','in',100000,'Apport'));
  s=p.changeBand(s,'org','f1','b1','participant-b1',move('m2','out',25000,'Construction'));
  s=access.updateBand(s,'org','f1','b1',b=>({...b,live:0,sales:250000,costs:100000}),'band.result.finance');
  let r=result.getResult(band(s));a.equal(r.resultat,150000);a.equal(r.participants[0].apports,100000);a.equal(r.participants[0].retrait,25000);a.equal(r.participants[0].soldeRestant,1225000);
- a.equal(account(s).balance,1075000);a.equal(account(s).pending,1);
- s=p.changeBand(s,'org','f1','b1','participant-b1',{id:'r2',date:day,note:'Rectification'},'m2');a.equal(account(s).balance,1100000);
+ a.equal(account(s).balance,1225000);a.equal(account(s).confirmedBalance,1075000);a.equal(account(s).provisionalResult,150000);a.equal(account(s).pending,1);
+ s=p.changeBand(s,'org','f1','b1','participant-b1',{id:'r2',date:day,note:'Rectification'},'m2');a.equal(account(s).balance,1250000);a.equal(account(s).confirmedBalance,1100000);
  a.equal(result.getResult(band(s)).participants[0].retrait,0);a.equal(band(s).participants[0].capitalMovements.length,3);
  a.throws(()=>p.changeBand(s,'org','f1','b1','participant-b1',{id:'r3',date:day,note:'Encore'},'m2'),/déjà annulé/);
  s=access.archiveBand(s,'org','f1','b1',when);
@@ -127,4 +127,25 @@ test('existing band participant creates a global account atomically, preserves c
  a.equal(p.ledger(org(s),'p2').balance,650000);
  a.equal(band(s).participants[0].partnerLink.accountId,'p2');
  a.throws(()=>p.createAndLink(s,'org','f1','b1','participant-b1',{...input,id:'another',name:'Autre'}),/déjà/);
+});
+
+test('reported discrepancy: 4 414 105 + 2 168 032 - 590 000 = 5 992 137; recalculated result never duplicated',()=>{
+ const today=require('./movements.cjs').today();
+ let s=create();
+ s=p.correctOpening(s,'org','p1',{id:'opening-example',expected:1000000,opening:'4414105',note:'Correction'});
+ s=access.updateBand(s,'org','f1','b1',b=>({...b,received:2075,live:0,sales:2891174,costs:0,participants:[{id:'participant-b1',name:'Exemple',subjects:1556,capital:4414105,withdrawn:590000},{id:'other',name:'Autre',subjects:519}]}),'band.result.finance');
+ s=link(s,'f1','b1',{date:today,includePrevious:true,useBalance:false});
+ let t=account(s);a.equal(t.balance,5992137);a.equal(t.income,2168032);a.equal(t.outgoing,590000);a.equal(t.confirmedBalance,3824105);a.equal(t.provisionalResult,2168032);
+ a.equal(t.rows.filter(x=>x.result).length,1);a.equal(t.rows.find(x=>x.result).provisional,true);
+ a.equal(result.getResult(band(s)).participants[0].soldeRestant,t.balance);
+ s=access.updateBand(s,'org','f1','b1',b=>({...b,sales:0,costs:2075}),'band.result.finance');
+ t=account(s);a.equal(t.provisionalResult,-1556);a.equal(t.balance,3822549);
+ s=access.updateBand(s,'org','f1','b1',b=>({...b,sales:2891174,costs:0}),'band.result.finance');
+ s=link(s,'f2','b2',{date:today});a.equal(band(s,'f2','b2').participants[0].capital,3824105);
+ a.equal(account(s).balance,5992137);
+ s=access.archiveBand(s,'org','f1','b1',today+'T12:00:00Z');
+ t=account(s);a.equal(t.balance,5992137);a.equal(t.confirmedBalance,5992137);a.equal(t.provisionalResult,0);a.equal(t.rows.filter(x=>x.result).length,1);
+ a.equal(t.rows.find(x=>x.result).label,'Bénéfice de la bande');
+ const packed=backup.pack(s),restored=backup.unpack({format:packed.format,count:packed.parts.length},packed.parts);
+ a.equal(account(restored).balance,5992137);
 });

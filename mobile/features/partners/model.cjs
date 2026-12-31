@@ -75,7 +75,7 @@ function link(s,orgId,fid,bid,personId,input){
  check(!b.participants.some(x=>x.id!==personId&&x.partnerLink?.accountId===a.id),'Ce compte est déjà associé à un participant de cette bande.');
  check(m.validDate(input.date)&&input.date>=a.openingDate,'La date de liaison précède le solde de départ.');
  check(input.date<=m.today(),'La liaison ne peut pas commencer dans le futur.');
- const current=ledger(o,a.id,input.date).balance;
+ const current=ledger(o,a.id,input.date).confirmedBalance;
  const partnerLink={accountId:a.id,linkedAt:input.date,linkedBy:s.session,withdrawalBaseline:input.includePrevious===true?0:p.withdrawn??0,
   excludedMovementIds:(p.capitalMovements??[]).filter(x=>input.includePrevious!==true||x.date<a.openingDate).map(x=>x.id)};
  const capital=input.useBalance===true&&canSnapshot(p)&&current>=0?current:p.capital;
@@ -102,19 +102,30 @@ function ledger(o,id,asOf=m.today()){
    const withdrawn=(p.withdrawn??0)-l.withdrawalBaseline;
    if(withdrawn)rows.push({key:key+'/withdrawal',date:l.linkedAt,label:withdrawn>0?'Retraits cumulés depuis la liaison':'Rectification des retraits',origin,delta:-withdrawn});
    for(const x of p.capitalMovements??[])if(!l.excludedMovementIds.includes(x.id))rows.push({...x,key:key+'/'+x.id,origin,delta:m.signed(x),farmId:f.id,bandId:b.id,personId:p.id});
-   // Credit only a complete final band. No provisional profit or repeated reinvested capital.
-   if(b.archived&&b.live===0&&(b.archivedAt?.slice(0,10)??l.linkedAt)<=asOf){
-    try{const r=getResult(b),individual=r.participants.find(x=>x.id===p.id);
-     if(!r.provisoire&&r.ecartAttribution===0&&individual){rows.push({key:key+'/result',date:b.archivedAt?.slice(0,10)??l.linkedAt,label:individual.resultat>=0?'Bénéfice de la bande':'Perte de la bande',origin,delta:individual.resultat});continue;}
-    }catch{}
-   }
+   // One derived result per linked participant. Finalization replaces the estimate;
+   // neither a second credit nor a cash movement is created.
+   try{
+    const r=getResult(b),individual=r.participants.find(x=>x.id===p.id);
+    const closing=b.archivedAt?.slice(0,10)??l.linkedAt;
+    const final=b.archived&&b.live===0&&!r.provisoire&&r.ecartAttribution===0&&!!individual;
+    if(final&&closing<=asOf){
+     rows.push({key:key+'/result',date:closing,label:individual.resultat>=0?'Bénéfice de la bande':'Perte de la bande',origin,delta:individual.resultat,result:true});
+     continue;
+    }
+    // Current estimate, not a reconstructed historical accounting statement.
+    if(asOf>=m.today()&&b.arrivalDate<=m.today()&&l.linkedAt<=m.today()&&a.openingDate<=m.today()&&(!final||closing<=asOf)&&r.ecartAttribution===0&&individual&&individual.resultat!==0){
+     rows.push({key:key+'/result',date:m.today(),label:individual.resultat>0?'Bénéfice provisoire de la bande':'Perte provisoire de la bande',origin,delta:individual.resultat,result:true,provisional:true,missingPrices:r.chargesSansPrix});
+    }
+   }catch{}
    pending++;
   }
  }
  rows=rows.sort((a,b)=>b.date.localeCompare(a.date)||a.key.localeCompare(b.key)).map(x=>({...x,scheduled:x.date>asOf}));
  const posted=rows.filter(x=>!x.scheduled),future=rows.length-posted.length;
  const income=posted.filter(x=>x.delta>0).reduce((v,x)=>m.add(v,x.delta),0),outgoing=posted.filter(x=>x.delta<0).reduce((v,x)=>m.add(v,-x.delta),0);
- return {account:a,rows,income,outgoing,balance:m.add(m.add(a.openingDate<=asOf?a.opening:0,income),-outgoing),pending,linkedBands,future,asOf};
+ const provisionalResult=posted.filter(x=>x.provisional).reduce((v,x)=>m.add(v,x.delta),0);
+ const balance=m.add(m.add(a.openingDate<=asOf?a.opening:0,income),-outgoing);
+ return {account:a,rows,income,outgoing,balance,confirmedBalance:m.add(balance,-provisionalResult),provisionalResult,pending,linkedBands,future,asOf};
 }
 function commonLabels(o,direction){
  const saved=accounts(o).flatMap(a=>a.movements??[]).concat(o.farms.flatMap(f=>f.bands.flatMap(b=>(b.participants??[]).filter(p=>p.partnerLink).flatMap(p=>p.capitalMovements??[]))));

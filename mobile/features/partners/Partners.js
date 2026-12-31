@@ -71,19 +71,19 @@ export default function Partners({state,route,go,back,commit}){
   const reversals=new Map((account.movements??[]).filter(x=>x.reverses).map(x=>[x.reverses,x]));
   return <><Intro title={account.name} kicker={o.name+' / Compte partenaire'}/>
    <View style={[ui.box,{backgroundColor:colors.soft}]}><Text style={ui.muted}>Capital global actualisé</Text><Text style={[ui.title,total.balance<0&&{color:colors.red}]}>{money(total.balance)}</Text>
-    <Value label="Capital de départ" amount={account.opening}/>{account.openingDate>today()&&<Text style={ui.note}>Ce solde de départ ne sera effectif que le {account.openingDate}.</Text>}<Value label="Total des entrées" amount={total.income}/><Value label="Total des sorties" amount={total.outgoing}/>
+    <Value label="Capital de départ" amount={account.opening}/>{account.openingDate>today()&&<Text style={ui.note}>Ce solde de départ ne sera effectif que le {account.openingDate}.</Text>}<Value label="Total des entrées" amount={total.income}/><Value label="Total des sorties" amount={total.outgoing}/>{!!total.pending&&<><Value label="Dont résultat provisoire net" amount={total.provisionalResult}/><Value label="Capital hors résultats provisoires" amount={total.confirmedBalance}/></>}
     <Text style={ui.muted}>{total.linkedBands} bande(s) liée(s) · {total.pending} résultat(s) non définitif(s)</Text>
     {!!total.future&&<Text style={ui.note}>{total.future} mouvement(s) futur(s), non compris dans le solde actuel.</Text>}
    </View>
    {total.balance<0&&<Text style={ui.error}>Le solde est négatif : vérifiez les mouvements. Aucune déclaration n’a été rejetée.</Text>}
-   <Text style={ui.note}>Les bénéfices et pertes des bandes liées sont repris seulement quand la bande est archivée, sans sujets restants, avec ses prix et sa répartition complets. Ce capital comptable n'est pas nécessairement de l'argent disponible en caisse.</Text>
+   <Text style={ui.note}>Le capital actualisé inclut les résultats provisoires des bandes liées. Ils sont recalculés à chaque saisie, puis deviennent définitifs à la clôture complète. Ce capital n’est pas nécessairement disponible en caisse.</Text>
    {manage&&<><View style={ui.pair}><View style={ui.fill}><Action label="＋ Entrée" onPress={()=>nav('partners-movement',{kind:'in'})}/></View><View style={ui.fill}><Action label="− Sortie" mode="outline" onPress={()=>nav('partners-movement',{kind:'out'})}/></View></View>
     <Action compact mode="outline" label="Corriger le capital de départ" onPress={()=>nav('partners-correct-opening')}/><Action compact mode="quiet" label="Modifier le nom" onPress={()=>nav('partners-rename')}/></>}
    {!!account.openingHistory?.length&&<><Section>Corrections du capital de départ</Section>{account.openingHistory.slice().reverse().map(row=><Tile key={row.id} title={money(row.before)+' → '+money(row.after)} detail={row.date+' · '+row.note}/>)}</>}
    <Section>Historique des mouvements</Section>
    {!total.rows.length&&<Text style={ui.muted}>Aucun mouvement enregistré.</Text>}
    {total.rows.map(row=><View key={row.key} style={ui.box}><View style={ui.moneyRow}><Text style={[ui.tileTitle,{flex:1}]}>{row.label}</Text><Text style={{fontWeight:'800',color:row.delta<0?colors.red:colors.green}}>{signed(row.delta)}</Text></View>
-    <Text style={ui.muted}>{row.date} · {row.origin}{row.scheduled?' · À venir':''}</Text>{!!row.note&&<Text style={ui.muted}>{row.note}</Text>}
+    <Text style={ui.muted}>{row.date} · {row.origin}{row.scheduled?' · À venir':''}</Text>{row.provisional&&<Text style={ui.muted}>{row.missingPrices?row.missingPrices+' prix manquant(s) · Estimation':'Estimation · non définitive'}</Text>}{!!row.note&&<Text style={ui.muted}>{row.note}</Text>}
     {manage&&row.editable&&!row.reverses&&!reversals.has(row.id)&&<Action compact mode="quiet" label="Annuler par contre-écriture" onPress={()=>nav('partners-movement',{rowId:row.id})}/>}
     {row.editable&&reversals.has(row.id)&&<Text style={ui.badge}>{reversals.get(row.id).date>today()?'Annulation prévue':'Annulé'}</Text>}
    </View>)}
@@ -108,11 +108,11 @@ export default function Partners({state,route,go,back,commit}){
   if(!manage||!bandWrite||person.partnerLink)return <Intro title="Association indisponible"/>;
   const list=p.accounts(o).filter(a=>!b.participants.some(x=>x.id!==person.id&&x.partnerLink?.accountId===a.id));
   return <><Intro title="Associer un compte partenaire" kicker={b.name+' / '+person.name} caption="Associez une identité existante. Aucun rapprochement automatique par nom."/>
-   {list.map(a=><Tile key={a.id} title={(chosen===a.id?'● ':'○ ')+a.name} detail={money(p.ledger(o,a.id).balance)} onPress={()=>setChosen(a.id)}/>)}
+   {list.map(a=><Tile key={a.id} title={(chosen===a.id?'● ':'○ ')+a.name} detail={"Capital actualisé : "+money(p.ledger(o,a.id).balance)+" · hors provisoire : "+money(p.ledger(o,a.id).confirmedBalance)} onPress={()=>setChosen(a.id)}/>)}
    {!list.length&&<Text style={ui.note}>Aucun autre compte disponible. Vous pouvez créer le compte de ce participant ici.</Text>}
    <Action mode="outline" label="Créer un compte pour ce participant" onPress={()=>go({name:'partners-create-link',orgId:o.id,farmId:f.id,bandId:b.id,person:person.id},{replace:true})}/>
    <Toggle title="Inclure les retraits et mouvements déjà saisis" detail="Activez uniquement si ces montants ne sont pas déjà inclus dans le capital de départ. Les mouvements datés avant le départ restent exclus." value={includePrevious} onChange={setIncludePrevious}/>
-   {p.canSnapshot(person)?<Toggle title="Reprendre le capital global comme capital initial" detail="Copie du solde actuel avant association, sans créer de nouvel apport." value={useBalance} onChange={setUseBalance}/>:<Text style={ui.note}>Le capital initial et les mouvements déjà saisis sont conservés. Le solde global ne les remplace pas.</Text>}
+   {p.canSnapshot(person)?<Toggle title="Reprendre le capital global comme capital initial" detail="Copie du capital hors résultats provisoires avant association, sans créer de nouvel apport." value={useBalance} onChange={setUseBalance}/>:<Text style={ui.note}>Le capital initial et les mouvements déjà saisis sont conservés. Le solde global ne les remplace pas.</Text>}
    {err}<Action disabled={busy||!chosen} label="Associer le compte" onPress={()=>save(s=>p.link(s,o.id,f.id,b.id,person.id,{accountId:chosen,date:today(),includePrevious,useBalance}))}/>
    </>;
  }

@@ -73,7 +73,7 @@ export default function BandSettings({state,route,go,back,commit}){
    </View>{edit&&!row.partnerLink&&!row.capitalMovements?.length&&<View style={{alignSelf:'flex-start'}}><Action compact label="Supprimer" mode="danger" onPress={()=>setRows(old=>old.filter(x=>x.id!==row.id))}/></View>}</View>)}{edit&&<Action label="＋ Ajouter un participant" mode="quiet" onPress={()=>setRows(old=>[...old,{...identity(),name:'',subjects:''}])}/>}</View>
    {mayLink&&<Action label="Choisir un partenaire existant" mode="outline" onPress={()=>setPartnerPicker(v=>!v)}/>}
    {mayLink&&partnerPicker&&<View style={[ui.box,{backgroundColor:colors.soft}]}>
-    {partners.accounts(o).filter(a=>!rows.some(row=>row.partnerLink?.accountId===a.id||row.selectedAccountId===a.id)).map(a=><Tile key={a.id} title={a.name} detail={'Capital actuel : '+cash(partners.ledger(o,a.id).balance)} onPress={()=>{setRows(old=>[...old,{...identity(),name:a.name,subjects:'',selectedAccountId:a.id}]);setPartnerPicker(false);}}/>)}
+    {partners.accounts(o).filter(a=>!rows.some(row=>row.partnerLink?.accountId===a.id||row.selectedAccountId===a.id)).map(a=><Tile key={a.id} title={a.name} detail={'Capital hors résultats provisoires : '+cash(partners.ledger(o,a.id).confirmedBalance)} onPress={()=>{setRows(old=>[...old,{...identity(),name:a.name,subjects:'',selectedAccountId:a.id}]);setPartnerPicker(false);}}/>)}
     {!partners.accounts(o).length&&<Text style={ui.muted}>Créez d’abord un compte partenaire dans les paramètres de l’entreprise.</Text>}
    </View>}
    <Text style={ui.note}>{n.format(attached)} / {n.format(b.received)} sujets attribués. La part se calcule automatiquement ; aucun pourcentage à saisir.</Text>
