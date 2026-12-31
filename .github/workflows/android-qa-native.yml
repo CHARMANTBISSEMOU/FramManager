@@ -1,13 +1,13 @@
-name: FramManager — synchronisation, versions et messagerie
+name: FramManager — résultat partenaire actualisé
 on:
   push:
-    branches: [work/android-qa-realtime-20261231]
+    branches: [work/android-qa-partner-result-20261231]
   workflow_dispatch:
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: frammanager-realtime-20261231
+  group: frammanager-partner-result-20261231
   cancel-in-progress: true
 env:
   FRAMMANAGER_QA_BUILD: '1'
@@ -67,7 +67,7 @@ jobs:
           cat SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: fram-realtime-qa-apk
+          name: fram-partner-result-qa-apk
           path: |
             mobile/android/app/build/outputs/apk/release/app-release.apk
             mobile/android/app/build/outputs/apk/release/SHA256SUMS
@@ -83,7 +83,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: fram-realtime-qa-apk
+          name: fram-partner-result-qa-apk
           path: fram-apk
       - name: Contrôler l'intégrité de l'APK
         working-directory: fram-apk
@@ -130,31 +130,13 @@ jobs:
             adb -s "$serial" shell iptables -C OUTPUT -m owner --uid-owner "$uid" -j REJECT
             adb -s "$serial" shell ip6tables -C OUTPUT -m owner --uid-owner "$uid" -j REJECT
           done
-      - name: Vérifier règles Firebase combinées
-        working-directory: firebase
-        run: |
-          /tmp/fram-firebase-cli/node_modules/.bin/firebase emulators:exec --project demo-frammanager --only auth,firestore 'node --test --test-concurrency=1 shared-workspace.emulator.cjs shared-expenses.emulator.cjs sync-review.emulator.cjs vet-report-photo.emulator.cjs band-members.emulator.cjs context-chat.emulator.cjs'
-      - name: Nouvelle vente, formulaire PDG déjà ouvert, trois versions et alertes
-        id: review
-        if: success()
+      - name: Recette visuelle du compte partenaire
         working-directory: firebase
         run: |
           mkdir -p ../qa/android/evidence
           status=0
-          /tmp/fram-firebase-cli/node_modules/.bin/firebase emulators:exec --project demo-frammanager --only auth,firestore 'node ../qa/android/seed-accounts.cjs && python3 ../qa/android/native-realtime.py' || status=$?
-          mkdir -p ../final-evidence/realtime; cp -a ../qa/android/evidence/. ../final-evidence/realtime/
-          for serial in emulator-5554 emulator-5556; do adb -s "$serial" logcat -d -t 3000 > "../final-evidence/realtime/$serial.log" || true; done
-          exit "$status"
-      - name: Parcours discussion contextualisée et retour à la date
-        if: always() && steps.review.outcome != 'skipped'
-        working-directory: firebase
-        run: |
-          for serial in emulator-5554 emulator-5556; do adb -s "$serial" shell pm clear com.charmantbissemou.frammanagerrecette | grep -F Success; done
-          rm -rf ../qa/android/evidence && mkdir -p ../qa/android/evidence
-          status=0
-          /tmp/fram-firebase-cli/node_modules/.bin/firebase emulators:exec --project demo-frammanager --only auth,firestore 'node ../qa/android/seed-accounts.cjs && python3 ../qa/android/native-context-chat.py' || status=$?
-          mkdir -p ../final-evidence/context-chat; cp -a ../qa/android/evidence/. ../final-evidence/context-chat/
-          for serial in emulator-5554 emulator-5556; do adb -s "$serial" logcat -d -t 3000 > "../final-evidence/context-chat/$serial.log" || true; done
+          /tmp/fram-firebase-cli/node_modules/.bin/firebase emulators:exec --project demo-frammanager --only auth,firestore 'python3 ../qa/android/native-partner-result.py' || status=$?
+          mkdir -p ../final-evidence/partners; cp -a ../qa/android/evidence/. ../final-evidence/partners/
           exit "$status"
       - name: Diagnostics des Android fictifs
         if: always()
@@ -169,7 +151,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: fram-realtime-native-evidence
+          name: fram-partner-result-evidence
           path: final-evidence/
           retention-days: 1
           if-no-files-found: warn
