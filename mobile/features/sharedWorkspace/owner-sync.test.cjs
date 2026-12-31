@@ -55,3 +55,25 @@ test('status closes only explicit archived or trashed bands, never missing data 
  assert.deepEqual(statusScopesFor(s,[r],'owner'),[{scope,status:'removed'}]);
  assert.deepEqual(statusScopesFor({...s,organisations:[]},[r],'owner'),[]);
 });
+test('new employee sale is applied in the same local commit as the alert, even after an empty placeholder draft',async()=>{
+ const sales=require('../sales/model.cjs');
+ let s=fixture(),seen=[];
+ s=a.updateBand(s,'org','farm','band',b=>sales.saveDraft(b,date,[{id:'blank-line',quantity:'',unitPrice:'',discount:'',label:''}]),'band.sales.write');
+ const row={kind:'sale',date,revision:1,mutationId:'sale-mut-001',writerUid:'member',payload:{lines:[{id:'line-001',label:'',quantity:5,unitPrice:3500,discount:0}]},updatedAt:'2026-12-02T10:00:00Z'};
+ const api={list:async()=>({items:[row],next:null}),listVersions:async()=>({items:[row],next:null})};
+ const sync=()=>syncOwnerScope({api,scope,kind:'sale',uid:'owner',requests:[{orgId:'org',requesterUid:'member',name:'Collaborateur fictif'}],getState:()=>s,commit:async f=>{s=f(s);const b=getBand(s,scope);seen.push({audit:Object.keys(b.sharedAudit??{}).length,sale:b.salesRecords?.[date]?.net});return s;}});
+ assert.equal((await sync()).received,1);assert.equal(getBand(s,scope).live,95);
+ assert.ok(seen.every(x=>!x.audit||x.sale===17500));assert.equal(getBand(s,scope).saleDrafts[date],undefined);
+ assert.equal((await sync()).received,0);assert.equal(getBand(s,scope).live,95);
+});
+test('the active band and activity come first and a pending local declaration has a stable trigger',()=>{
+ const {prioritizeScopes,pendingSignature}=require('./owner-sync.cjs'),sales=require('../sales/model.cjs');
+ let s=fixture(),request={orgId:'org',status:'accepted',grant:{rights:['band.sales'],farms:{farm:{bands:{band:{}}}}}};
+ const other={...scope,bandId:'other'};
+ const ordered=prioritizeScopes([{scope:other,kinds:['result','report']},{scope,kinds:['report','result','sale']}],{name:'sales-edit',...scope});
+ assert.deepEqual(ordered[0],{scope,kinds:['sale','report','result']});
+ const before=pendingSignature(s,[request],'owner');
+ s=a.updateBand(s,'org','farm','band',b=>sales.saveSale(b,date,[{id:'line-001',quantity:5,unitPrice:3500,discount:0}],'local-sale-001'),'band.sales.write');
+ const after=pendingSignature(s,[request],'owner');
+ assert.notEqual(before,after);assert.equal(after,pendingSignature({...s},[request],'owner'));
+});

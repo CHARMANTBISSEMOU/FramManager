@@ -27,7 +27,8 @@ function receiveRecord(state,scope,remote,{force=false}={}){
  if(meta?.revision>=remote.revision)return state;
  if(current===incoming)return noteSynced(state,scope,remote);
  const draft=remote.kind==='report'?b.reportDrafts?.[remote.date]:remote.kind==='sale'?b.saleDrafts?.[remote.date]:null;
- if(!force&&(draft||current!==null&&current!==meta?.localValue))throw Object.assign(Error('Une saisie locale existe pour cette date. Comparez les deux versions.'),{code:'conflict'});
+ const meaningfulDraft=!!draft&&(current!==null||(remote.kind==='sale'?sales.saleEntered(draft):remote.kind==='report'?reports.reportEntered(draft):true));
+ if(!force&&(meaningfulDraft||current!==null&&current!==meta?.localValue))throw Object.assign(Error('Une saisie locale existe pour cette date. Comparez les deux versions.'),{code:'conflict'});
  const mutationId='remote-'+remote.writerUid+'-'+remote.mutationId;
  let next;
  if(remote.kind==='report'&&remote.payload.deleted){

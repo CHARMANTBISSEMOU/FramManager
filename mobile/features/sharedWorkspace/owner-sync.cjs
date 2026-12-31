@@ -132,18 +132,33 @@ async function syncOwnerScope({api,scope,kind,uid,getState,commit,alive=()=>true
   if(!alive())return result;
   try{
    const known=getBand(getState(),scope)?.sharedRevisions?.[keyOf(kind,record.date)]?.revision??0;
+   if(known>=record.revision)continue;
+   let versions=[];
    if(record.revision>known&&api.listVersions){
-    const start=Math.max(1,known),versions=await collectPages(c=>api.listVersions(scope,kind,record.date,start,record.revision,c,uid));
+    const start=Math.max(1,known);
+    versions=await collectPages(c=>api.listVersions(scope,kind,record.date,start,record.revision,c,uid));
     if(versions.length!==record.revision-start+1||versions.some((v,i)=>v.revision!==start+i)||versions.at(-1)?.mutationId!==record.mutationId)throw Error('Historique distant incomplet : déclaration conservée en ligne.');
-    await commit(s=>{if(!alive())throw Error('Compte changé');return auditVersions(s,scope,versions,uid,requests,known);});
    }
-   // A legacy employee client may have published an edit before the
-   // owner-only server gate was deployed. Do not auto-apply it locally.
-   if(api.listProposals&&record.writerUid!==uid&&record.revision>1&&record.revision>known&&localCanonical(getBand(getState(),scope),kind,record.date)!==encodeRemote(record)){
-    result.conflicts.push({scope,kind,date:record.date,error:'Modification directe existante : comparez et validez explicitement.'});continue;
-   }
-   await commit(s=>{if(!alive())throw Error('Compte changé');const next=receiveRecord(s,scope,record);if(next!==s)result.received++;return next;});
-  }catch(e){if(e.code==='conflict')result.conflicts.push({scope,kind,date:record.date,error:e.message});else throw e;}
+   await commit(s=>{
+    if(!alive())throw Error('Compte changé');
+    const current=getBand(s,scope);
+    const withAudit=versions.length?auditVersions(s,scope,versions,uid,requests,known):s;
+    if(api.listProposals&&record.writerUid!==uid&&record.revision>1&&record.revision>known&&localCanonical(current,kind,record.date)!==encodeRemote(record)){
+     result.conflicts.push({scope,kind,date:record.date,error:'Modification directe existante : comparez et validez explicitement.'});return withAudit;
+    }
+    try{
+     const next=receiveRecord(withAudit,scope,record);
+     if(next!==withAudit)result.received++;
+     return next;
+    }catch(e){
+     if(e.code!=='conflict')throw e;
+     result.conflicts.push({scope,kind,date:record.date,error:e.message});
+     return withAudit;
+    }
+   });
+  }catch(e){
+   result.conflicts.push({scope,kind,date:record.date,error:e.message||'Déclaration reçue, intégration à vérifier.'});
+  }
  }
  const band=getBand(getState(),scope);
  if(!band)return result;
@@ -165,4 +180,21 @@ async function syncOwnerScope({api,scope,kind,uid,getState,commit,alive=()=>true
  }
  return result;
 }
-module.exports={scopesFor,statusScopesFor,stockScopesFor,syncOwnerScope,syncOwnerProposals,historicalReviewScopes,stableOperation,loadScope};
+function prioritizeScopes(scopes,route){
+ const rank=x=>x.scope.orgId===route?.orgId?(x.scope.farmId===route?.farmId?(x.scope.bandId===route?.bandId?0:1):2):3;
+ const kind=route?.name?.startsWith('sales')?'sale':route?.name?.startsWith('report')?'report':route?.name?.startsWith('expense')?'expense':null;
+ return [...scopes].sort((a,b)=>rank(a)-rank(b)).map(x=>({...x,kinds:[...x.kinds].sort((a,b)=>(a===kind?-1:a==='result'?1:0)-(b===kind?-1:b==='result'?1:0))}));
+}
+function pendingSignature(state,requests,uid){
+ if(!uid)return '';
+ const pending=[];
+ for(const {scope,kinds} of scopesFor(state,requests,uid)){
+  const b=getBand(state,scope);
+  if(!b||b.archived)continue;
+  for(const kind of kinds.filter(k=>k!=='result'))for(const date of localKeys(b,kind)){
+   try{if(revisedLocally(b,kind,date))pending.push([scope,kind,date,stableOperation(b,kind,date,localCanonical(b,kind,date))]);}catch{pending.push([scope,kind,date,'a-verifier']);}
+  }
+ }
+ return JSON.stringify(pending);
+}
+module.exports={prioritizeScopes,pendingSignature,scopesFor,statusScopesFor,stockScopesFor,syncOwnerScope,syncOwnerProposals,historicalReviewScopes,stableOperation,loadScope};

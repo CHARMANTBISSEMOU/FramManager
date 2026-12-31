@@ -51,6 +51,12 @@ export default function Reports({state,route,go,back,commit}){
  const entryDate=route.date??prior?.start;
  const [draft,draw]=useState(()=>b&&entryDate?m.draftShape(b,entryDate):{products:[]});
  const latest=useRef(draft),reportDirty=useRef(false),chatOpening=useRef(false),reportSaving=useRef(false);
+ const sourceSignature=JSON.stringify([b?.reports?.[entryDate]??null,b?.reportDrafts?.[entryDate]??null]);
+ useEffect(()=>{
+  if(!b||route.name!=='report-day'||!entryDate||reportDirty.current||reportSaving.current||vetSaving.current)return;
+  const restored=m.draftShape(b,entryDate);
+  latest.current=restored;draw(restored);
+ },[sourceSignature,entryDate,route.name]);
  const manualEdit=route.name==='expense-edit'?(b?.manualExpenses??[]).find(x=>x.id===route.rowId):null;
  const [manualOriginal]=useState(()=>manualEdit?{...manualEdit}:null);
  const originalCharge=route.name==='expense-quantity'?m.journal(b??{reports:{},manualExpenses:[]}).find(x=>x.id===route.rowId):null;
@@ -88,7 +94,7 @@ export default function Reports({state,route,go,back,commit}){
     selected=result.draft;
     return result.state;
    });
-   latest.current=selected;draw(selected);setAddingVet(null);
+   reportDirty.current=true;latest.current=selected;draw(selected);setAddingVet(null);
   }catch(e){setError(e.message);}finally{vetSaving.current=false;setVetBusy(false);}
  }
  const K=b.name+' / '+(right==='band.expenses'?'Dépenses':'Rapports');
@@ -189,7 +195,7 @@ export default function Reports({state,route,go,back,commit}){
       <Field label="Quantité" value={draft.fuel?.quantity??''} onChangeText={quantity=>update('fuel',{...latest.current.fuel,quantity})} keyboardType="decimal-pad"/>
       <Field label="Prix unitaire" value={draft.fuel?.price??''} onChangeText={price=>update('fuel',{...latest.current.fuel,price})} keyboardType="number-pad"/>
       <Text accessibilityLiveRegion="polite" style={ui.tileTitle}>Total chauffage du jour : {m.heatingTotal(draft)===null?'À calculer':cash(m.heatingTotal(draft))}</Text>
-      <Action compact mode="quiet" label="Effacer le chauffage" onPress={()=>{const next={...latest.current,heating:'',fuel:null};latest.current=next;draw(next);fix(x=>m.saveDraft(x,entryDate,next));}}/>
+      <Action compact mode="quiet" label="Effacer le chauffage" onPress={()=>{const next={...latest.current,heating:'',fuel:null};reportDirty.current=true;latest.current=next;draw(next);fix(x=>m.saveDraft(x,entryDate,next));}}/>
      </View>}
      <View style={ui.box}><Text style={ui.tileTitle}>Produits vétérinaires</Text>
       {draft.products.map((row,i)=><View key={row.id} style={[ui.box,reportForm]}>

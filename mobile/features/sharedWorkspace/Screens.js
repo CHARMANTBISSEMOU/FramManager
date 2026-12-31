@@ -17,6 +17,7 @@ const {normalizeMovement}=require('./stock-command.cjs');
 const {normalizeTariffRequest}=require('./tariffs.cjs');
 const {heatingTotal}=require('../reports/model.cjs');
 const periods=require('./period.cjs');
+const sales=require('../sales/model.cjs');
 const id=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
 const today=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
 const kindTitle={report:'Rapports',sale:'Ventes',expense:'Dépenses manuelles',result:'Résultat'};
@@ -366,7 +367,7 @@ function Entry({uid,route,writable:grantedWrite,title,band,back,go,manageInvento
  const {kind,date}=route,scope={orgId:route.orgId,farmId:route.farmId,bandId:route.bandId};
  const [draft,D]=useState(null),[record,R]=useState(null),[busy,B]=useState(false),[msg,M]=useState(''),[err,E]=useState(''),[catalog,C]=useState([]),[catalogIndex,CI]=useState(null),[search,Q]=useState(''),[history,H]=useState(null),[historyPartial,HP]=useState(false);
  const prefix=periods.draftPrefix(uid,scope,kind),key=periods.dateKey(prefix,date);
- const [review,V]=useState(null),writable=grantedWrite&&review?.status!=='pending';
+ const [review,V]=useState(null),[saleSaved,SS]=useState(false),writable=grantedWrite;
  const moves=kind==='expense'?null:periods.dayMoves(band,route.period,date);
  const working=useRef(null),tail=useRef(Promise.resolve()),alive=useRef(true),lock=useRef(false),dirty=useRef(false),historyBusy=useRef(false),loadBusy=useRef(false);
  function persist(next){working.current=next;D(next);const task=tail.current.catch(()=>{}).then(()=>Storage.setItem(key,JSON.stringify(next)));tail.current=task;task.catch(()=>{if(alive.current)E('Le brouillon local n’a pas été confirmé. Réessayez avant de quitter.');});return task;}
@@ -383,20 +384,25 @@ function Entry({uid,route,writable:grantedWrite,title,band,back,go,manageInvento
    const row=await cloudServices.sharedRecords.get(scope,kind,date,uid);
    if(!alive.current||lock.current)return;
    R(row);
-   try{const receipt=JSON.parse(await Storage.getItem(periods.reviewKey(key))||'null');
-    if(receipt?.id){const proposal=await cloudServices.sharedRecords.getProposal(scope,kind,receipt.id,uid);if(alive.current&&proposal){
-     V(proposal);
-     if(pending?.mutationId===proposal.id&&await Storage.getItem(key)===stored){await Storage.removeItem(key);pending=null;dirty.current=false;}
-    }}
+   const receipt=await periods.readReview(Storage,key);let proposal=receipt?.proposal??null;
+   try{
+    if(receipt?.id){
+     const confirmed=await cloudServices.sharedRecords.getProposal(scope,kind,receipt.id,uid);
+     if(confirmed){proposal=confirmed;if(!receipt.proposal||receipt.proposal.status!==confirmed.status)await periods.rememberReview(Storage,key,confirmed);}
+    }
    }catch{/* A network error never marks an unconfirmed proposal as accepted. */}
    if(!alive.current||lock.current)return;
+   if(proposal){
+    V(proposal);
+    if(pending?.mutationId===proposal.id&&(!working.current||working.current.mutationId===pending.mutationId)&&await Storage.getItem(key)===stored){await Storage.removeItem(key);pending=null;dirty.current=false;}
+   }
    if(dirty.current&&working.current)return;
    if(pending&&writable){dirty.current=true;working.current=pending;D(pending);M('Brouillon conservé sur cet appareil.');}
-   else{const activeRow=row?.payload?.deleted&&kind!=='expense'?{...row,payload:null}:row;const next=periods.refreshedDraft(working.current,activeRow,()=>blank(kind),id);if(next!==working.current){working.current=next;D(next);}}
+   else{const activeRow=row?.payload?.deleted&&kind!=='expense'?{...row,payload:null}:row;const next=periods.refreshedDraft(working.current,activeRow,()=>blank(kind),id,proposal);if(next!==working.current){working.current=next;D(next);}}
   }catch(e){if(alive.current)E(e.message);}finally{loadBusy.current=false;}
  }
  useEffect(()=>{alive.current=true;void load();void refreshHistory();const timer=setInterval(()=>{if(!lock.current&&!dirty.current&&AppState.currentState==='active')void load();},6000);const historyTimer=setInterval(()=>{if(AppState.currentState==='active')void refreshHistory();},30000);return()=>{alive.current=false;clearInterval(timer);clearInterval(historyTimer);};},[]);
- function change(payload){if(writable&&!lock.current&&working.current){dirty.current=true;void persist({...working.current,payload}).catch(()=>{});}}
+ function change(payload){if(writable&&!lock.current&&working.current){dirty.current=true;SS(false);const current=working.current;void persist({...current,payload,...(current.attempted?{mutationId:id(),attempted:false}:{})}).catch(()=>{});}}
  async function openProduct(product){
   if(!manageInventory||!writable||lock.current||!working.current)return;
   try{await persist(working.current);go({...route,name:'shared-stock-create-product',stockKind:'vet',declaredName:product.name??'',declaredUnit:product.unit??'g',reportProductId:product.id});}catch(e){E('Brouillon du rapport non confirmé. Réessayez.');}
@@ -408,15 +414,24 @@ function Entry({uid,route,writable:grantedWrite,title,band,back,go,manageInvento
  }
  async function save(deleted=false){
   if(lock.current||!writable||!working.current)return;lock.current=true;B(true);E('');M('');
-  const pending=deleted?{...working.current,payload:{...working.current.payload,deleted:true}}:working.current;
+  const pending={...working.current,attempted:true,...(deleted?{payload:{...working.current.payload,deleted:true}}:{})};
   try{
+   if(kind==='sale'&&!deleted&&!periods.shouldSend(kind,pending)){M('Aucune vente renseignée.');return;}
    await persist(pending);
-   const row=await cloudServices.sharedRecords.save(scope,kind,date,pending.payload,pending.mutationId,pending.baseRevision,uid,{reviewExisting:true});
+   const row=await cloudServices.sharedRecords.save(scope,kind,date,pending.payload,pending.mutationId,pending.baseRevision,uid,await periods.employeeSaveOptions(Storage,key));
    if(row.reviewPending)await periods.rememberReview(Storage,key,row.proposal);
    await tail.current;
    await Storage.removeItem(key);
    if(kind==='expense'&&deleted&&!row.reviewPending){if(alive.current)back();return;}
-   if(alive.current){dirty.current=false;R(row);const next={payload:row.payload,baseRevision:row.revision,mutationId:id()};working.current=next;D(next);if(row.reviewPending){V(row.proposal);M('Modification transmise au PDG. La version en ligne reste inchangée jusqu’à sa décision.');}else M('Enregistré en ligne et relu depuis Firebase.');void refreshHistory();}
+   if(alive.current){
+    dirty.current=false;R(row);
+    const next=periods.refreshedDraft(null,row,()=>blank(kind),id,row.proposal);
+    working.current=next;D(next);
+    if(row.reviewPending){V(row.proposal);M('Modification transmise au PDG. Enregistrement réussi.');}
+    else M('Enregistré en ligne et relu depuis Firebase.');
+    if(kind==='sale'&&moves?.period.count===1)SS(true);
+    void refreshHistory();
+   }
   }catch(e){if(alive.current){E(e.message);if(e.code==='conflict'&&e.record)R(e.record);}}
   finally{lock.current=false;if(alive.current)B(false);}
  }
@@ -432,11 +447,11 @@ function Entry({uid,route,writable:grantedWrite,title,band,back,go,manageInvento
   if(lock.current||!writable||!moves||!working.current)return;
   lock.current=true;B(true);E('');M('');
   try{
-   if(dirty.current)await persist(working.current);await tail.current;
+   if(dirty.current)await persist({...working.current,attempted:true});await tail.current;
    const result=await periods.savePeriodDrafts({storage:Storage,api:cloudServices.sharedRecords,scope,uid,kind,band,period:moves.period,alive:()=>alive.current});
    if(!alive.current)return;
    const current=result.saved.find(r=>r.date===date)??result.proposed.find(r=>r.date===date);
-   if(current){dirty.current=false;R(current);const next={payload:current.payload,baseRevision:current.revision,mutationId:id()};working.current=next;D(next);if(current.reviewPending)V(current.proposal);}
+   if(current){dirty.current=false;R(current);const next=periods.refreshedDraft(null,current,()=>blank(kind),id,current.proposal);working.current=next;D(next);if(current.reviewPending)V(current.proposal);}
    const conflict=result.failed.find(x=>x.date===date&&x.record);if(conflict)R(conflict.record);
    M(result.saved.length+' jour(s) enregistré(s) et relu(s) en ligne.'+(result.proposed.length?' '+result.proposed.length+' modification(s) transmises pour validation du PDG.':'')+(result.empty.length?' '+result.empty.length+' brouillon(s) vide(s) conservé(s).':''));
    if(result.failed.length)E(result.failed.map(r=>r.date+' : '+r.message).join('\n'));
@@ -448,12 +463,17 @@ function Entry({uid,route,writable:grantedWrite,title,band,back,go,manageInvento
  const payload=draft.payload;
  const totals=history&&kind!=='expense'?dailyTotals(history,kind,date,payload):null;
  const set=(k,v)=>change({...payload,[k]:v});
+ if(saleSaved)return <><Intro title="Vente enregistrée" kicker={title} caption={date}/>
+  <Text style={ui.note} accessibilityLiveRegion="polite">{msg||'Enregistrement réussi.'}</Text>
+  <Action label="Revenir aux ventes" onPress={back}/>
+  {writable?<Action mode="outline" label="Modifier cette journée" onPress={()=>SS(false)}/>:null}
+ </>;
  const field=(label,k,keyboardType)=>writable?<Field key={k} label={label} value={text(payload[k])} onChangeText={v=>set(k,v)} keyboardType={keyboardType}/>:<Tile key={k} title={label} detail={text(payload[k])||'Non renseigné'}/>;
  return <><Intro title={kindTitle[kind]} kicker={title} caption={(kind==='expense'?(payload.date??''):date)+(writable?' · Saisie partagée':' · Consultation')}/>
  {['report','sale'].includes(kind)?<View style={{alignSelf:'flex-end'}}><Action compact mode="quiet" label="Chat de cette journée" disabled={busy} onPress={openChat}/></View>:null}
  {moves?.period.count>1?<><View style={ui.pair}><Action compact mode="quiet" label="‹ Jour précédent" disabled={busy||!moves.previous} onPress={()=>moveDay(moves.previous)}/><Action compact mode="quiet" label="Jour suivant ›" disabled={busy||!moves.next} onPress={()=>moveDay(moves.next)}/></View><Text style={ui.note}>Jour {moves.number} · {moves.index} sur {moves.period.count}</Text></>:null}
  {record?<Text style={ui.muted}>Version en ligne : {record.revision}</Text>:null}
- {review?<Tile tint={review.status==='pending'} title={review.status==='pending'?'Modification en attente du PDG':review.status==='accepted'?'Modification acceptée':'Modification refusée'} detail={review.status==='pending'?'La déclaration officielle reste inchangée.':review.status==='rejected'?'La version officielle a été conservée.':'Le PDG a validé la correction.'}/>:null}
+ {review?<Tile tint={review.status==='pending'} title={review.status==='pending'?'Modification en attente du PDG':review.status==='accepted'?'Modification acceptée':'Modification refusée'} detail={review.status==='pending'?'Votre dernière saisie a été enregistrée. Vous pouvez la modifier à nouveau. Le PDG choisira la version officielle.':review.status==='rejected'?'La version officielle a été conservée.':'Le PDG a validé la correction.'}/>:null}
  {kind==='expense'?<>
   {field('Date de la dépense','date')}{field('Libellé de la dépense','label')}{field('Montant (FCFA)','amount','number-pad')}
   {writable&&!record?<><Section>Catégorie</Section>{Object.entries(expenseCategories).filter(([k])=>k!=='feedManual'||band?.feedCostMode==='manual').map(([k,t])=><Tile key={k} title={(payload.category===k?'✓ ':'')+t} onPress={()=>set('category',k)}/>)}</>:<Tile title='Catégorie' detail={expenseCategories[payload.category]??payload.category}/>}
@@ -472,15 +492,16 @@ function Entry({uid,route,writable:grantedWrite,title,band,back,go,manageInvento
   {writable?<Action mode='outline' label='Ajouter un produit vétérinaire' onPress={()=>set('products',[...(payload.products??[]),{id:id(),name:'',quantity:'',unit:'g',price:null}])}/>:null}
  </>:<>
   {totals?<Tile title="Cumul des ventes" detail={totals.quantity+' sujets · '+totals.net+' FCFA'}/>:<Text style={ui.muted}>Cumul en cours de chargement…</Text>}
-  {payload.lines.map((line,i)=><View key={line.id} style={ui.box}>
-    {writable?['label','quantity','unitPrice','discount'].map((k,j)=><Field key={k} label={['Client / libellé','Quantité','Prix unitaire','Remise'][j]} keyboardType={j?'number-pad':undefined} value={text(line[k])} onChangeText={v=>set('lines',payload.lines.map((l,n)=>n===i?{...l,[k]:v}:l))}/>):<Tile title={line.label} detail={line.quantity+' · '+line.net+' FCFA'}/>}
+  {(writable?payload.lines:(payload.lines??[]).filter(sales.saleLineEntered)).map((line,i)=><View key={line.id} style={ui.box}>
+    {writable?['label','quantity','unitPrice','discount'].map((k,j)=><Field key={k} label={['Client / libellé','Quantité','Prix unitaire','Remise'][j]} keyboardType={j?'number-pad':undefined} value={text(line[k])} onChangeText={v=>set('lines',payload.lines.map((l,n)=>n===i?{...l,[k]:v}:l))}/>):<Tile title={line.label||'Vente'} detail={sales.compute([line],{partial:true}).quantity+' sujets · '+sales.compute([line],{partial:true}).net+' FCFA'}/>}
    {writable&&payload.lines.length>1?<Action mode="quiet" label="Retirer cette ligne" onPress={()=>set('lines',payload.lines.filter((_,n)=>n!==i))}/>:null}
   </View>)}
+  {!writable&&!(payload.lines??[]).some(sales.saleLineEntered)?<Text style={ui.muted}>Aucune vente renseignée pour cette journée.</Text>:null}
   {writable?<Action mode="outline" label="Ajouter une ligne" onPress={()=>set('lines',[...payload.lines,{id:id(),label:'',quantity:'',unitPrice:'',discount:'0'}])}/>:null}
  </>}
  {err?<Text accessibilityRole="alert" style={ui.error}>{err}</Text>:null}{msg?<Text style={ui.note}>{msg}</Text>:null}
  {writable?<Action label={busy?'Enregistrement…':kind==='expense'?'Enregistrer la dépense':moves?.period.count>1?'Tout enregistrer':'Enregistrer la journée'} disabled={busy||kind==='expense'&&(!validDate(payload.date)||payload.date<band.arrivalDate||payload.deleted===true)} onPress={()=>moves?.period.count>1?saveAll():save()}/>:null}
  {writable&&kind==='expense'&&record&&!record.payload.deleted?<Action mode='danger' label='Supprimer la dépense' disabled={busy} onPress={()=>Alert.alert('Supprimer cette dépense ?', 'La version précédente reste dans l’historique distant.',[{text:'Annuler',style:'cancel'},{text:'Confirmer',onPress:()=>save(true)}])}/>:null}
- {writable&&record&&record.revision!==draft.baseRevision?<Action mode="outline" label="Consulter la version distante" onPress={()=>Alert.alert('Version distante','La version '+record.revision+' est déjà en ligne. Votre brouillon est conservé.',[{text:'Fermer'}])}/>:null}
+ {writable&&msg&&moves?.period.count===1?<Action mode="quiet" label="Fermer la saisie" onPress={back}/>:null}
  </>;
 }

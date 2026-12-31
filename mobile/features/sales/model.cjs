@@ -29,8 +29,7 @@ function compute(lines,{partial=false}={}){
  const ids=new Set(), result=[];
  let quantity=0,gross=0,discount=0,net=0;
  for(const [i,line] of lines.entries()){
-  const raw=[line.label,line.quantity,line.unitPrice,line.discount];
-  if(raw.every(x=>!String(x??'').trim()))continue;
+   if(!saleLineEntered(line))continue;
   try{
    const label=String(line.label??'').trim(),id=line.id;
    if(!id||ids.has(id)||label.length>90)throw new Error('Référence de ligne invalide.');
@@ -69,7 +68,12 @@ function saveSale(b,date,lines,mutationId){
  if(prior&&JSON.stringify(prior.lines)===JSON.stringify(summary.lines))return {...b,saleDrafts};
  return {...b,live:stock-sale.quantity,saleDelta,salesRecords,saleDrafts,localOutbox:[...(b.localOutbox??[]),{id:mutationId,kind:'sale',key:date,baseRevision:prior?.serverRevision??null,payload:sale}]};
 }
-const saleEntered=lines=>lines.some(line=>[line.label,line.quantity,line.unitPrice,line.discount].some(x=>String(x??'').trim()));
+function saleLineEntered(line){
+ const hasValue=[line.label,line.quantity,line.unitPrice].some(x=>String(x??'').trim()!=='');
+ const discount=clean(line.discount);
+ return hasValue||discount!==''&&!/^0+$/.test(discount);
+}
+const saleEntered=lines=>lines.some(saleLineEntered);
 // One effective declaration per day: an entered draft replaces that day's saved
 // lines in the preview only. The journal itself is never modified here.
 function cumulativeSales(b,through,{includeDrafts=true,currentLines}={}){
@@ -129,4 +133,4 @@ function participantFinance(b,id,raw){
  const capital=money(raw.capital,'Le capital initial',{optional:true}),withdrawn=money(raw.withdrawn,'Le montant retiré',{optional:true});
  return {...b,participants:b.participants.map(x=>x.id===id?{...x,capital,withdrawn}:x)};
 }
-module.exports={cumulativeSales,allSales,allDrafts,saleDraft,compute,saveDraft,saveSale,saveSalePeriod,saveAllDrafts,saleEntered,participantFinance};
+module.exports={cumulativeSales,allSales,allDrafts,saleDraft,compute,saveDraft,saveSale,saveSalePeriod,saveAllDrafts,saleEntered,saleLineEntered,participantFinance};

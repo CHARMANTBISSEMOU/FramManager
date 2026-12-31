@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),p=require('./period.cjs');
 const scope={orgId:'org',farmId:'farm',bandId:'band'},uid='qa-user',band={arrivalDate:'2026-12-01'};
 const period=p.selectedPeriod(band,'2026-12-03','2026-12-05');
-const storage=(rows={})=>{const map=new Map(Object.entries(rows));return {getAllKeys:async()=>[...map.keys()],getItem:async k=>map.get(k)??null,removeItem:async k=>map.delete(k),put:(k,v)=>map.set(k,v),map};};
+const storage=(rows={})=>{const map=new Map(Object.entries(rows));return {getAllKeys:async()=>[...map.keys()],getItem:async k=>map.get(k)??null,setItem:async(k,v)=>map.set(k,v),removeItem:async k=>map.delete(k),put:(k,v)=>map.set(k,v),map};};
 const prefix=p.draftPrefix(uid,scope,'report'),key=d=>p.dateKey(prefix,d);
 const draft=(payload,baseRevision=null,mutationId='fixture-mutation')=>JSON.stringify({payload,baseRevision,mutationId});
 test('calendrier commun : dates réelles renseignées, période inclusive et navigation bornée',()=>{

@@ -1,5 +1,6 @@
+import ChatInbox from './ChatInbox';
 import SharedCompanyChat,{sharedChatReady,sharedChatApi,sharedPdfReady} from './SharedCompanyChat';
-import React,{useRef,useState} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
 import {View} from 'react-native';
 import {Text} from '../layout/AppText';
 import {Action,Field,Intro,Tile,ui} from '../access/chrome';
@@ -8,12 +9,15 @@ import {cloudServices} from '../cloudBackup/services';
 const {newId}=require('../support/support.cjs');
 const m=require('./model.cjs');
 const makeId=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2);
-export default function CompanyChat({state,route,go,back,commit}){
+export default function CompanyChat({state,route,go,back,commit,chatInbox}){
  const [text,setText]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const sending=useRef(false),remoteAttempt=useRef(null),latestState=useRef(state);latestState.current=state;
  const [shared,setShared]=useState(route.openShared===true);
  const isPdf=route.name==='company-chat-pdf', orgId=route.orgId,canSend=m.canRead(state,orgId)&&(!isPdf||m.canSendReport(state,route));
  const list=m.rooms(state);
+ const generalMessages=orgId&&m.canRead(state,orgId)?m.history(state,orgId):[];
+ const generalIds=generalMessages.map(x=>x.id).join('|');
+ useEffect(()=>{if(chatInbox&&route.legacyLocal&&orgId&&!isPdf&&!shared)chatInbox.markGeneral(orgId,generalMessages);},[generalIds,orgId,route.legacyLocal,isPdf,shared]);
  const send=async()=>{
   if(sending.current||!canSend)return;
   setError('');setBusy(true);sending.current=true;
@@ -25,7 +29,7 @@ export default function CompanyChat({state,route,go,back,commit}){
    done=true;setText('');
   }catch(e){if(copied)try{dropPdf(id);}catch{}setError(e.message||'Le message n’a pas pu être enregistré.');}
   finally{sending.current=false;setBusy(false);}
-  if(done&&isPdf)go({name:'company-chat',orgId},{replace:true});
+  if(done&&isPdf)go({name:'company-chat',orgId,legacyLocal:true},{replace:true});
  };
  const sendOnline=async()=>{
   if(!sharedPdfReady||sending.current||!canSend)return;
@@ -57,13 +61,14 @@ export default function CompanyChat({state,route,go,back,commit}){
  {sharedPdfReady&&<><Text style={ui.muted}>En ligne : document privé pour les membres autorisés de cette entreprise. Limite 480 Kio, cinq PDF par jour et par membre.</Text><Action mode="outline" label="Envoyer le PDF en ligne" disabled={busy||!canSend} onPress={sendOnline}/></>}
  <Action mode="outline" label="Annuler" disabled={busy} onPress={back}/></>;
  if(shared&&sharedChatReady)return <SharedCompanyChat initialRoom={route.sharedOrgId??orgId} onClose={()=>setShared(false)} go={go}/>;
+ if(chatInbox&&!route.legacyLocal)return <ChatInbox {...{state,route,go,inbox:chatInbox}} openLegacy={()=>go({name:'company-chat',orgId,legacyLocal:true})}/>;
  if(!orgId)return <><Intro title="Chats d’entreprise" caption="Conversations locales enregistrées sur cet appareil uniquement."/>
  {sharedChatReady&&<Action mode="outline" label={sharedPdfReady?'Chats partagés':'Chats partagés (texte uniquement)'} onPress={()=>setShared(true)}/>}
  <Tile tint title="Discussions sur les saisies" detail="Rapports et ventes · entreprises locales et partagées" onPress={()=>go({name:'company-chat-context'})}/>
- {list.map(o=><Tile key={o.id} title={o.name} onPress={()=>go({name:'company-chat',orgId:o.id})}/>)}
+ {list.map(o=><Tile key={o.id} title={o.name} onPress={()=>go({name:'company-chat',orgId:o.id,legacyLocal:true})}/>)}
  {!list.length&&<Text>Aucune entreprise accessible.</Text>}</>;
  if(!m.canRead(state,orgId))return <Intro title="Conversation non autorisée"/>;
- const messages=m.history(state,orgId).filter(x=>x.type!=='context');
+ const messages=generalMessages;
  return <><Intro title={list.find(o=>o.id===orgId)?.name??'Chat d’entreprise'} caption="Historique local. Les messages ne sont pas synchronisés entre appareils."/>
  {sharedChatReady&&<Action mode="outline" label="Ouvrir le chat en ligne" onPress={()=>setShared(true)}/>}
  <Tile tint title="Discussions sur les saisies" detail="Rapports et ventes · liens vers chaque journée" onPress={()=>go({name:'company-chat-context',orgId})}/>

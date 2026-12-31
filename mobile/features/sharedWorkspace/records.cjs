@@ -42,6 +42,12 @@ function encodePayload(kind,date,payload){
  if(text.length>MAX_BYTES)throw Error('Déclaration trop longue.');
  return text;
 }
+function equivalentPayload(kind,date,a,b){
+ if(!a||!b)return a===b;
+ if(kind!=='sale')return encodePayload(kind,date,a)===encodePayload(kind,date,b);
+ const signature=p=>{const value=normalize(kind,date,p);return JSON.stringify({deleted:Boolean(value.deleted),lines:value.lines.map(({id,...line})=>JSON.stringify(line)).sort()});};
+ return signature(a)===signature(b);
+}
 const stringValue=stringValue=>({stringValue});
 const intValue=integerValue=>({integerValue:String(integerValue)});
 function parse(doc,kind,date){
@@ -236,21 +242,45 @@ function createSharedRecords({projectId,auth,fetchImpl=globalThis.fetch,emulator
   const confirmed=parseProposal(await request(s,p,'GET',undefined,true),kind);
   if(confirmed?.status!==status)throw Error('Décision non confirmée.');return confirmed;
  }
- async function save(scope,kind,date,payload,mutationId,baseRevision,expectedUid,{reviewExisting=false}={}){
+ async function save(scope,kind,date,payload,mutationId,baseRevision,expectedUid,{reviewExisting=false,previousProposalId=null}={}){
 
   if(!validMutation(mutationId)||!(baseRevision===null||Number.isSafeInteger(baseRevision)&&baseRevision>=1))throw Error('Révision invalide.');
   const encoded=encodePayload(kind,date,payload),p=path(scope,kind,date),s=await identity(expectedUid);
   const same=row=>row?.mutationId===mutationId&&row.writerUid===s.uid&&encodePayload(kind,date,row.payload)===encoded;
   const beforeDoc=await request(s,p,'GET',undefined,true),before=parse(beforeDoc,kind,date);
   if(same(before))return before;
+  async function submitExisting(doc,prior=null){
+   // Distinct saves remain distinct proposals; the server's official revision never
+   // changes until a PDG accepts one. If a response was lost, the operation ID is reused.
+   const actual=parse(doc,kind,date);
+   if(!actual)throw Error('Déclaration officielle indisponible. Conservez le brouillon.');
+   const previous=validMutation(previousProposalId)&&previousProposalId!==mutationId
+    ?parseProposal(await request(s,proposalPath(scope,kind,previousProposalId),'GET',undefined,true),kind):null;
+   const ownPending=previous?.status==='pending'&&previous.writerUid===s.uid&&previous.date===date?previous:null;
+   if(!prior&&ownPending&&equivalentPayload(kind,date,ownPending.payload,payload))return {...actual,kind,date,reviewPending:true,proposal:ownPending};
+   if(!prior&&!ownPending&&equivalentPayload(kind,date,actual.payload,payload))return actual;
+   try{
+    const proposal=await propose(s,scope,kind,date,payload,encoded,mutationId,baseRevision,actual,doc);
+    return {...actual,kind,date,reviewPending:true,proposal};
+   }catch(e){
+    // The official version may have changed while this proposal was submitted.
+    // Re-observe once without asking the employee to resolve an owner conflict.
+    const currentDoc=await request(s,p,'GET',undefined,true).catch(()=>null),current=parse(currentDoc,kind,date);
+    if(!current||current.revision===actual.revision&&current.mutationId===actual.mutationId)throw e;
+    const proposal=await propose(s,scope,kind,date,payload,encoded,mutationId,baseRevision,current,currentDoc);
+    return {...current,kind,date,reviewPending:true,proposal};
+   }
+  }
   if(reviewExisting){
-   // Recover a submission with its original operation ID even when another
-   // device has already accepted/rejected it. Never send a duplicate edit.
    const prior=parseProposal(await request(s,proposalPath(scope,kind,mutationId),'GET',undefined,true),kind);
    if(prior||before){
-    if(!prior&&before.revision===baseRevision&&encodePayload(kind,date,before.payload)===encoded)return before;
-    const proposal=await propose(s,scope,kind,date,payload,encoded,mutationId,baseRevision,before,beforeDoc);
-    return {...before,kind,date,reviewPending:true,proposal};
+    // A previously confirmed initial creation is also idempotent after the PDG
+    // has reviewed a later version. Never reconstruct it as a new proposal.
+    if(!prior&&before&&before.revision>1){
+     const version=parse(await request(s,p+'/versions/'+mutationId,'GET',undefined,true),kind,date);
+     if(same(version))return before;
+    }
+    return submitExisting(beforeDoc,prior);
    }
   }
   if((before?.revision??null)!==baseRevision)throw Object.assign(Error('Une autre saisie existe déjà. Comparez avant de remplacer.'),{code:'conflict',record:before});
@@ -259,13 +289,17 @@ function createSharedRecords({projectId,auth,fetchImpl=globalThis.fetch,emulator
   const transforms=[{fieldPath:'updatedAt',setToServerValue:'REQUEST_TIME'}];
   const writes=[{update:{name:root+p,fields},currentDocument:beforeDoc?{updateTime:beforeDoc.updateTime}:{exists:false},updateTransforms:transforms},{update:{name:root+p+'/versions/'+mutationId,fields},currentDocument:{exists:false},updateTransforms:transforms},...photoWrites];
   try{await request(s,':commit','POST',{writes});}catch(e){
-   const actual=parse(await request(s,p,'GET',undefined,true).catch(()=>null),kind,date);
+   const actualDoc=await request(s,p,'GET',undefined,true).catch(()=>null),actual=parse(actualDoc,kind,date);
    if(same(actual))return actual;
+   if(reviewExisting&&actual)return submitExisting(actualDoc);
    if(actual&&(actual.revision!==baseRevision))throw Object.assign(Error('Une autre saisie a été enregistrée. Conservez votre brouillon.'),{code:'conflict',record:actual});
    throw e;
   }
   const confirmed=parse(await request(s,p,'GET',undefined,true),kind,date);
-  if(!same(confirmed))throw Error('Transmission non confirmée. Conservez la saisie.');
+  if(!same(confirmed)){
+   if(reviewExisting&&confirmed){const version=parse(await request(s,p+'/versions/'+mutationId,'GET',undefined,true),kind,date);if(same(version))return confirmed;}
+   throw Error('Transmission non confirmée. Conservez la saisie.');
+  }
   return confirmed;
  }
  function catalogPath(scope){return path(scope,'report')+'/meta/report-catalog';}
@@ -472,4 +506,4 @@ function createSharedRecords({projectId,auth,fetchImpl=globalThis.fetch,emulator
  }
  return {get,list,listChanges,listVersions,save,getPhoto,getProposal,listProposals,listProposalChanges,resolveProposal,getCatalog,publishCatalog,getResult,publishResult,getBandCosts,publishBandCosts,getBandStatus,publishBandStatus,getFarmStock,publishFarmStock,getStockCommand,submitStockCommand,listStockCommands,acknowledgeStockCommand,getTariffs,publishTariffs,getTariffCommand,submitTariffCommand,listTariffCommands,acknowledgeTariffCommand};
 }
-module.exports={createSharedRecords,normalize,encodePayload,parse,validDate,validKey,rightFor,MAX_BYTES};
+module.exports={equivalentPayload,createSharedRecords,normalize,encodePayload,parse,validDate,validKey,rightFor,MAX_BYTES};

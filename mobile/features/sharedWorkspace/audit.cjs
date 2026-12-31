@@ -1,6 +1,6 @@
 'use strict';
 const access=require('../access/model.cjs');
-const {getBand,localCanonical,receiveRecord,keyOf}=require('./reconcile.cjs');
+const {getBand,localRecord,localCanonical,receiveRecord,keyOf}=require('./reconcile.cjs');
 const {encodePayload,rightFor}=require('./records.cjs');
 const auditKey=(row)=>row.kind+'/'+row.date+'/'+row.revision+'/'+row.mutationId;
 const clone=x=>x==null?null:JSON.parse(JSON.stringify(x));
@@ -90,7 +90,8 @@ function groups(state){
    for(const g of grouped.values()){
     g.rows.sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt))||b.revision-a.revision);
     g.pendingCount=g.rows.filter(r=>r.reviewStatus==='pending').length;
-    g.unreadDays=[...new Set(g.rows.filter(r=>!r.seen||r.reviewStatus==='pending').map(r=>r.day))].sort();
+    g.author=g.rows.find(r=>r.author&&r.author!=='Collaborateur')?.author??g.author;
+    g.unreadDays=[...new Set(g.rows.filter(r=>!r.seen).map(r=>r.day))].sort();
     g.days=[...new Set(g.rows.map(r=>r.day))].sort();
     result.push(g);
    }
@@ -104,6 +105,12 @@ function markSeen(state,scope,ids){
  const selected=new Set(ids),entries={...b.sharedAudit};
  for(const [id,row] of Object.entries(entries))if(selected.has(id))entries[id]={...row,seen:true};
  return {...state,organisations:state.organisations.map(o=>o.id!==scope.orgId?o:{...o,farms:o.farms.map(f=>f.id!==scope.farmId?f:{...f,bands:f.bands.map(x=>x.id!==scope.bandId?x:{...x,sharedAudit:entries})})})};
+}
+function currentEntryStatus(b,row){
+ const expected=row.reviewStatus==='accepted'?row.decisionRevision:row.revision;
+ const meta=b.sharedRevisions?.[keyOf(row.kind,row.date)],record=localRecord(b,row.kind,row.date);
+ if(!meta||meta.revision<expected||!record)return 'missing';
+ return record.deleted?'deleted':'ready';
 }
 function canRestore(b,row,remote){
  const meta=b.sharedRevisions?.[row.kind+'/'+row.date];
@@ -143,4 +150,4 @@ async function restoreChange({api,state,scope,row,uid,commit,mutationId=restoreM
   return access.updateBand(next,scope.orgId,scope.farmId,scope.bandId,x=>({...x,sharedAudit:{...x.sharedAudit,[row.id]:{...x.sharedAudit[row.id],restoredBy:uid,restoreRevision:confirmed.revision,seen:true}}}),rightFor(row.kind)+'.write');
  });
 }
-module.exports={auditKey,auditVersions,proposalKey,auditProposals,reviewChange,groups,markSeen,canRestore,restoreMutation,restoreChange};
+module.exports={auditKey,auditVersions,proposalKey,auditProposals,reviewChange,groups,markSeen,currentEntryStatus,canRestore,restoreMutation,restoreChange};
