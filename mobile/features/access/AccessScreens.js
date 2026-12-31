@@ -5,7 +5,7 @@ import CloudAccount,{cloudAccountReady} from '../cloudBackup/CloudAccount';
 import PushPreferences from '../notifications/PushPreferences';
 import {signOutWithNotifications} from '../notifications/runtime';
 import {cloudServices} from '../cloudBackup/services';
-import React, {useEffect,useState} from 'react';
+import React, {useEffect,useRef,useState} from 'react';
 import { Alert, Image, Linking, Pressable, View } from 'react-native';
 import { Text } from '../layout/AppText';
 import * as Clipboard from 'expo-clipboard';
@@ -13,6 +13,8 @@ import * as Picker from 'expo-image-picker';
 import {File,Paths} from 'expo-file-system';
 import {Action,Tile,Intro,Section,Field,Toggle,ui,colors} from './chrome';
 const m=require('./model.cjs');
+const {mayGrant}=require('./band-members.cjs');
+import BandMembersPicker from './BandMembersPicker';
 const stock=require('../inventory/model.cjs');
 const profiles=require('./local-profile.cjs');
 const textSize=require('../layout/text-size.cjs');
@@ -42,6 +44,8 @@ export default function AccessScreens({state,route,go,back,reset,commit,director
  const [error,setError]=useState(''),[notice,setNotice]=useState('');
  const [draft,change]=useState(()=>({name:name==='farm-settings'?f?.name??'':name==='company-edit'?o?.name??'':'',description:'',published:false,code:'',type:'Poulets de chair',arrivalDate:today(),received:'',feedLabels:f?.preferences.feedLabels??'',notes:f?.preferences.notes??'',vetProducts:(f?.preferences?.vetProducts??[]).join('\n'),miscLabels:(f?.preferences?.miscLabels??[]).join('\n'),text:'',rights:o?.roles.find(r=>r.id===roleId)?.rights??[],roleName:o?.roles.find(r=>r.id===roleId)?.label??''}));
  const [found,setFound]=useState(null);
+ const [membersOpen,setMembersOpen]=useState(name==='band-access'),[localMemberIds,setLocalMemberIds]=useState([]),[remoteMemberIds,setRemoteMemberIds]=useState(()=>b?.pendingBandMembers?.ids??[]),[bandSaving,setBandSaving]=useState(false),bandSaveLock=useRef(false);
+
  const [sizeOpen,setSizeOpen]=useState(false);
  const [adminOpen,setAdminOpen]=useState(false);
  const [,refreshCloud]=useState(0);
@@ -63,6 +67,40 @@ export default function AccessScreens({state,route,go,back,reset,commit,director
  const cloudUser=cloudServices?.auth.getCurrentUser();
  const set=(key,value)=>{setError('');change(previous=>({...previous,[key]:value}));};
  const run=async(action,after)=>{setError('');setNotice('');try{if(action)await commit(action);if(after)after();}catch(e){setError(e?.message??'Impossible de terminer cette action.');}};
+ const syncBandMembers=async(nextBand,ids)=>{
+  if(!ids.length)return;
+  const ownerUid=o.directoryOnlineUid,user=cloudServices?.auth.getCurrentUser();
+  if(!ownerUid||user?.uid!==ownerUid||!user.emailVerified||directoryAlerts.uid!==ownerUid||directoryAlerts.error)throw Error('Connexion et liste des membres à actualiser.');
+  const chosen=ids.map(id=>directoryAlerts.received.find(r=>r.id===id));
+  if(chosen.some(r=>!r))throw Error('Des membres sélectionnés doivent être vérifiés.');
+  await cloudServices.sharedRecords.publishBandStatus({orgId,farmId,bandId:nextBand.id},'active',ownerUid);
+  await cloudServices.joinRequests.grantBand({orgId,farmId,band:nextBand,selected:chosen.map(r=>({id:r.id,updatedAt:r.updatedAt}))},ownerUid);
+  await commit(s=>m.setPendingBandMembers(s,orgId,farmId,nextBand.id,ownerUid,[]));
+ };
+ const createBandWithMembers=async()=>{
+  if(bandSaveLock.current)return;bandSaveLock.current=true;setBandSaving(true);setError('');
+  const id=uid();
+  try{
+   const next=await commit(s=>m.createBand(s,orgId,farmId,{...draft,id,memberIds:localMemberIds,remoteMembers:remoteMemberIds,remoteOwner:o.directoryOnlineUid}));
+   const nextBand=m.orgOf(next,orgId)?.farms.find(x=>x.id===farmId)?.bands.find(x=>x.id===id);
+   try{await syncBandMembers(nextBand,remoteMemberIds);go({name:'band',orgId,farmId,bandId:id},{replace:true});}
+   catch(e){go({name:'band-access',orgId,farmId,bandId:id,fromCreation:true,grantError:'Bande créée. Accès distants en attente : '+e.message},{replace:true});}
+  }catch(e){setError(e.message);}finally{bandSaveLock.current=false;setBandSaving(false);}
+ };
+ const returnBand=()=>route.fromCreation?go({name:'band',orgId,farmId,bandId},{replace:true}):back();
+ const saveBandMembers=async()=>{
+  if(bandSaveLock.current)return;
+  if(!remoteMemberIds.length&&b?.pendingBandMembers?.ids?.length){
+   setError('Confirmez l’abandon des accès en attente à l’aide du bouton dédié.');return;
+  }
+  bandSaveLock.current=true;setBandSaving(true);setError('');setNotice('');
+  try{
+   await commit(s=>{const next=m.grantLocalBandMembers(s,orgId,farmId,bandId,localMemberIds);return remoteMemberIds.length?m.setPendingBandMembers(next,orgId,farmId,bandId,o.directoryOnlineUid,remoteMemberIds):next;});
+   await syncBandMembers(b,remoteMemberIds);
+   returnBand();
+  }catch(e){setError('Bande conservée. Accès à vérifier : '+e.message);}finally{bandSaveLock.current=false;setBandSaving(false);}
+ };
+ const picker=()=> <BandMembersPicker org={o} farm={f} band={name==='band-access'?b:undefined} session={state.session} user={cloudUser} directoryAlerts={directoryAlerts} open={membersOpen} setOpen={setMembersOpen} localIds={localMemberIds} setLocalIds={setLocalMemberIds} remoteIds={remoteMemberIds} setRemoteIds={setRemoteMemberIds} busy={bandSaving}/>;
  const companyPhoto=async()=>{
   try{
    const res=await Picker.launchImageLibraryAsync({mediaTypes:['images'],allowsEditing:true,aspect:[1,1],quality:0.8});
@@ -76,10 +114,10 @@ export default function AccessScreens({state,route,go,back,reset,commit,director
  const Err=error?<Text accessibilityRole="alert" style={ui.error}>{error}</Text>:null;
  const Notice=notice?<Text style={ui.note} accessibilityLiveRegion="polite">{notice}</Text>:null;
  const openWithSession=target=>state.session?go(target):go({name:'login',resume:target});
- const protectedOrg=['company','company-settings','company-public-directory','company-activities','company-farms','company-edit','company-evolution','company-modules','company-invitations','farm-invitations','roles','role-edit','member-role','create-farm','join-farm','requests','farm','farm-settings-menu','farm-history','farm-modules','farm-access','farm-settings','create-band','archives','band-trash','band-delete','band'];
+ const protectedOrg=['company','company-settings','company-public-directory','company-activities','company-farms','company-edit','company-evolution','company-modules','company-invitations','farm-invitations','roles','role-edit','member-role','create-farm','join-farm','requests','farm','farm-settings-menu','farm-history','farm-modules','farm-access','farm-settings','create-band','band-access','archives','band-trash','band-delete','band'];
  if(protectedOrg.includes(name)&&!member)return <Intro title="Espace indisponible" caption="Ce compte n’a pas accès à cette entreprise."/>;
- if(['farm','farm-settings-menu','farm-history','farm-modules','farm-access','farm-settings','create-band','archives','band-trash','band-delete','band'].includes(name)&&!farmOK)return <Intro title="Ferme indisponible" caption="Ce compte n’a pas accès à cette ferme."/>;
- if(['band','band-delete'].includes(name)&&!bandOK)return <Intro title="Bande indisponible" caption="Ce compte n’a pas accès à cette bande."/>;
+ if(['farm','farm-settings-menu','farm-history','farm-modules','farm-access','farm-settings','create-band','band-access','archives','band-trash','band-delete','band'].includes(name)&&!farmOK)return <Intro title="Ferme indisponible" caption="Ce compte n’a pas accès à cette ferme."/>;
+ if(['band','band-delete','band-access'].includes(name)&&!bandOK)return <Intro title="Bande indisponible" caption="Ce compte n’a pas accès à cette bande."/>;
  if(name==='home'||name==='directory'){
    const my=m.companies(state);
    return <>
@@ -138,7 +176,7 @@ export default function AccessScreens({state,route,go,back,reset,commit,director
  }
  if(name==='workspace-reset')return <WorkspaceReset state={state} commit={commit} go={go} reset={reset}/>;
  if(name==='portable-backup')return <PortableBackup state={state} commit={commit}/>;
- if(name==='cloud-account')return <CloudAccount state={state} commit={commit}/>;
+ if(name==='cloud-account')return <CloudAccount state={state} commit={commit} go={go}/>;
  if(name==='account')return <>
    <Intro title="Profil et compte" caption="L’espace local et le compte en ligne sont distincts."/>
    {state.session?<Tile title={(state.localProfile?.id===state.session?state.localProfile.name:null)??'Espace local'} detail="Espace actif sur cet appareil, même sans Internet."/>:
@@ -360,8 +398,18 @@ export default function AccessScreens({state,route,go,back,reset,commit,director
     <Field label="Date d’arrivée (AAAA-MM-JJ)" value={draft.arrivalDate} onChangeText={v=>set('arrivalDate',v)} maxLength={10}/>
     <Field label="Nombre de sujets reçus" value={draft.received} keyboardType="number-pad" onChangeText={v=>set('received',v.replace(/\D/g,''))} maxLength={9}/>
     <Field label="Type de poussins" value={draft.type} onChangeText={v=>set('type',v)} maxLength={70}/>
-    {Err}<Action label="Créer la bande" onPress={()=>{const id=uid();run(s=>m.createBand(s,orgId,farmId,{...draft,id}),()=>go({name:'band',orgId,farmId,bandId:id},{replace:true}));}}/>
+    {mayGrant(o,state.session,f)&&picker()}
+    {Err}<Action label={bandSaving?'Création en cours…':'Créer la bande'} disabled={bandSaving} onPress={createBandWithMembers}/>
    </>;
+ }
+ if(name==='band-access'){
+  if(!mayGrant(o,state.session,f)||!b||b.archived)return <Intro title="Accès à la bande indisponible"/>;
+  return <><Intro title="Membres autorisés" kicker={b.name} caption="Ajoutez des membres ayant déjà accès à la ferme. Les droits de chacun sont conservés."/>
+   {route.grantError&&!error&&b.pendingBandMembers?.ids?.length?<Text accessibilityRole="alert" style={ui.error}>{route.grantError}</Text>:null}
+   {b.pendingBandMembers?.ids?.length?<Text style={ui.note}>{b.pendingBandMembers.ids.length} accès distant(s) en attente de confirmation. La bande est déjà créée ; ne la recréez pas.</Text>:null}
+   {picker()}{Err}{Notice}<Action label={bandSaving?'Attribution en cours…':'Enregistrer les accès'} disabled={bandSaving||(!localMemberIds.length&&!remoteMemberIds.length)} onPress={saveBandMembers}/>
+   {!remoteMemberIds.length&&b.pendingBandMembers?.ids?.length?<Action mode="outline" disabled={bandSaving} label="Abandonner les accès en attente" onPress={()=>Alert.alert('Abandonner ces demandes d’accès ?', 'Cela ne retirera aucun accès déjà confirmé en ligne.',[{text:'Retour',style:'cancel'},{text:'Abandonner',onPress:()=>run(s=>m.setPendingBandMembers(s,orgId,farmId,bandId,o.directoryOnlineUid,[]),returnBand)}])}/>:null}
+   <Action mode="quiet" disabled={bandSaving} label="Retour à la bande" onPress={returnBand}/></>;
  }
  if(name==='band-trash'){
   if(!allowed('band.delete'))return <Intro title="Corbeille indisponible"/>;
@@ -391,6 +439,7 @@ export default function AccessScreens({state,route,go,back,reset,commit,director
    <Section>Indicateurs actuels</Section>
    {b.live<0&&<Text style={ui.note}>Écart de stock : {n.format(-b.live)} sujet(s) à vérifier. Déclarations conservées.</Text>}{[ [['Quantité actuelle',n.format(b.live)+' sujets'],['Mortalité',n.format(b.deaths)+' sujets']], [['Aliment consommé',n.format(b.sacks)+' sacs'],['Poulets consommés',n.format(b.consumed)+' sujets']] ].map((pair,i)=><View key={i} style={ui.pair}>{pair.map(([key,value])=><View key={key} style={[ui.box,ui.metric]}><Text style={ui.muted}>{key}</Text><Text style={ui.metricVal}>{value}</Text></View>)}</View>)}
    <View style={ui.box}>{[['Charges totales',fc(totalCharges(b))],['Ventes à ce jour',fc(effectiveAmount(b,'sales'))],[result>=0?'Bénéfice '+(b.archived&&!pendingPrice&&b.live>=0?'final':'provisoire'):'Perte '+(b.archived&&!pendingPrice&&b.live>=0?'finale':'provisoire'),(result>0?'+':'')+fc(result)]].map(([key,value],i)=><View key={key} style={[ui.moneyRow,i>0&&{borderTopWidth:1,borderTopColor:colors.line}]}><Text style={ui.muted}>{key}</Text><Text style={ui.metricVal}>{value}</Text></View>)}</View>
+   {mayGrant(o,state.session,f)&&!b.archived&&<Tile title="Membres autorisés" detail={b.pendingBandMembers?.ids?.length?b.pendingBandMembers.ids.length+' accès en attente · Réessayer':'Ajouter des membres à cette bande'} onPress={()=>orgTarget('band-access')}/>}
    <Section>Activités de la bande</Section>
    {activities.filter(([right])=>allowed(right)).map(([right,title,detail,target],i)=><Tile key={target} title={title} detail={detail} tint={i===0} onPress={()=>orgTarget(target)}/>)}
    {allowed('band.manage')&&!b.archived&&<View style={ui.cluster}><Action label="Terminer et archiver la bande" mode="danger" onPress={()=>Alert.alert('Terminer et archiver la bande ?',b.name+' restera consultable en lecture seule.',[{text:'Annuler',style:'cancel'},{text:'Archiver',style:'destructive',onPress:()=>run(s=>m.archiveBand(s,orgId,farmId,bandId,new Date().toISOString()))}])}/></View>}

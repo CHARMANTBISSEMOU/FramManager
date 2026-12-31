@@ -2,6 +2,7 @@
 const {pristine}=require('../cloudBackup/model.cjs');
 const {memberOf}=require('../access/model.cjs');
 const {validateOrganisation}=require('../partners/model.cjs');
+const vetPhotos=require('../reports/vet-photo.cjs');
 const FORMAT='frammanager-portable-backup', VERSION=1, LIMIT_BYTES=12*1024*1024;
 const plain=x=>x!==null&&typeof x==='object'&&!Array.isArray(x)&&Object.getPrototypeOf(x)===Object.prototype;
 const safeId=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(x);
@@ -24,6 +25,7 @@ function safeTree(value){let nodes=0;function walk(v,depth){requireThat(++nodes<
 }
 const optionalLists=(v,keys)=>keys.every(k=>v[k]===undefined||Array.isArray(v[k]));
 const optionalMaps=(v,keys)=>keys.every(k=>v[k]===undefined||plain(v[k]));
+const validReportPhoto=x=>{try{vetPhotos.photoFields(x);return true;}catch{return false;}};
 const number=x=>typeof x==='number'&&Number.isFinite(x)&&Math.abs(x)<=Number.MAX_SAFE_INTEGER;
 const numOrNull=x=>x==null||number(x);
 const dateMap=(m,fn)=>m===undefined||(plain(m)&&Object.entries(m).every(([d,v])=>validDate(d)&&fn(v,d)));
@@ -36,7 +38,7 @@ const bandValid=b=>named(b)&&validDate(b.arrivalDate)&&typeof b.type==='string'&
  shapedList(b.sharedFeed,x=>plain(x)&&safeId(x.storeId)&&safeId(x.formulaId))&&
  shapedList(b.manualExpenses,x=>plain(x)&&safeId(x.id)&&validDate(x.date)&&number(x.amount))&&
  shapedList(b.financialAdjustments,x=>plain(x)&&safeId(x.id)&&number(x.amount))&&
- dateMap(b.reports,(r,d)=>plain(r)&&r.date===d&&Array.isArray(r.products)&&r.products.every(x=>plain(x)&&safeId(x.id)&&typeof x.name==='string'&&number(x.quantity)&&numOrNull(x.price))&&['deaths','consumed','sacks','heating'].every(k=>numOrNull(r[k])))&&
+ dateMap(b.reports,(r,d)=>plain(r)&&r.date===d&&Array.isArray(r.products)&&r.products.every(x=>plain(x)&&safeId(x.id)&&typeof x.name==='string'&&validReportPhoto(x)&&(number(x.quantity)||x.photoId&&x.quantity===null)&&numOrNull(x.price))&&['deaths','consumed','sacks','heating'].every(k=>numOrNull(r[k])))&&
  dateMap(b.reportDrafts,r=>plain(r)&&shapedList(r.products,plain))&&
  dateMap(b.salesRecords,(r,d)=>plain(r)&&r.date===d&&Array.isArray(r.lines)&&r.lines.every(plain)&&['quantity','gross','discount','net'].every(k=>number(r[k])))&&
  dateMap(b.saleDrafts,rows=>Array.isArray(rows)&&rows.every(plain));

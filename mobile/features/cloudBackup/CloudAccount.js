@@ -6,7 +6,7 @@ import CloudBackupPanel from './CloudBackupPanel';
 import {cloudServices as services} from './services';
 import {signOutWithNotifications} from '../notifications/runtime';
 export const cloudAccountReady=!!services;
-export default function CloudAccount({state,commit}){
+export default function CloudAccount({state,commit,go}){
  const [email,setEmail]=useState(''),[pass,setPass]=useState('');
  const [mode,setMode]=useState('login'),[busy,setBusy]=useState(false);
  const [notice,setNotice]=useState(''),[error,setError]=useState('');
@@ -60,7 +60,7 @@ export default function CloudAccount({state,commit}){
   {!user&&!challenge&&recovery==='offline'&&<><Text style={ui.muted}>Connexion sauvegardée. Internet est nécessaire pour la vérifier ; vos données locales restent accessibles.</Text><Action mode="outline" disabled={busy} label="Réessayer la connexion sauvegardée" onPress={()=>run(()=>auth.restoreSession())}/></>}
   {recovery==='storage-error'&&<><Text style={ui.error}>Le stockage sécurisé est indisponible. La conservation de la connexion après fermeture n'est pas confirmée.</Text>{!user&&<Action mode="outline" disabled={busy} label="Réessayer la connexion sauvegardée" onPress={()=>run(()=>auth.restoreSession())}/>} </>}
   {recoveryPending&&recovery!=='pending'&&<Action mode="outline" disabled={busy} label="Changer de compte" onPress={()=>Alert.alert('Changer le compte Firebase ?','Cela ferme uniquement cette connexion. Vos données locales restent sur le téléphone.',[{text:'Annuler',style:'cancel'},{text:'Changer de compte',onPress:()=>run(()=>auth.signOut())}])}/>}
-  {user?<><CloudBackupPanel key={user.uid} auth={auth} backup={backup} sync={sync} state={state} commit={commit} onSignOut={out}/>
+  {user?<><CloudBackupPanel key={user.uid} auth={auth} backup={backup} sync={sync} state={state} commit={commit} go={go} onSignOut={out}/>
    {!user.emailVerified&&<>
     <Text style={ui.muted}>Cherchez le lien dans votre boîte de réception et dans les indésirables. Si vous avez déjà cliqué sur le lien, vérifiez votre adresse sans envoyer un autre message.</Text>
     <Action disabled={busy} label="Vérifier mon adresse" onPress={()=>run(async()=>setNotice(await auth.recheckVerification()

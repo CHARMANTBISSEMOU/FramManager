@@ -36,6 +36,8 @@ test('Comptable distant : dépenses multiples, correction, suppression immuable,
  const row=await joins(member).send({orgId:card.id,companyName:card.name,name:'Comptable fictif',message:'Accès aux dépenses'},mid);
  const stockModel=require('../mobile/features/inventory/model.cjs'),{farmStock}=require('../mobile/features/sharedWorkspace/inventory-view.cjs');
  state=stockModel.setModuleEnabled(state,card.id,'feed',true);
+ state=stockModel.setModuleEnabled(state,card.id,'vet',true);
+ state=stockModel.addItem(state,card.id,scope.farmId,'vet',{id:'vet-fake',name:'Produit QA',unit:'g'});
  state=stockModel.addItem(state,card.id,scope.farmId,'feed',{id:'feed-fake',name:'Aliment fictif',unit:'sac'});
  state=stockModel.recordMovement(state,card.id,scope.farmId,'feed','feed-fake',{id:'stock-fake',date:'2026-12-02',direction:'in',quantity:20,reason:'Achat fictif'});
  const org=access.orgOf(state,card.id),roles=org.roles.map(r=>r.id==='accountant'?{...r,rights:[...r.rights,'farm.inventory.view','farm.inventory.manage']}:r);
@@ -64,7 +66,51 @@ test('Comptable distant : dépenses multiples, correction, suppression immuable,
  assert.equal((await memberApi.getFarmStock(scope,mid)).feed.items[0].stockMilli,-5000);
  assert.equal((await api.listStockCommands(scope,oid,{pendingOnly:true})).items.length,0);
  assert.equal((await memberApi.listStockCommands(scope,mid)).items.length,1);
+ // A priced purchase remains a true receipt, rather than a bare stock entry.
+ const purchase={kind:'vet',itemId:'vet-fake',unit:'g',measure:'kg',direction:'purchase',date:'2026-12-02',quantity:'0.5',amountTotal:'5000'};
+ const bought=await memberApi.submitStockCommand(scope,'stock-purchase-001',purchase,mid);
+ assert.equal(bought.payload.amountTotal,5000);assert.equal(bought.payload.quantityMilli,500000);
+ await assert.rejects(records(outsider).submitStockCommand(scope,'stock-purchase-002',purchase,outsider.getCurrentUser().uid),/Droits/);
+ assert.equal((await syncStockCommands({api,scope,uid:oid,getState:()=>state,commit:async f=>state=f(state)})).applied,1);
+ assert.equal((await memberApi.getStockCommand(scope,bought.id,mid)).status,'applied');
+ const afterPurchase=farmStock(state,scope,'2026-12-02');await api.publishFarmStock(scope,afterPurchase,oid);
+ assert.equal((await memberApi.getFarmStock(scope,mid)).vet.items[0].stockMilli,500000);
+ assert.equal((await memberApi.getFarmStock(scope,mid)).vet.items[0].priceRate,'10');
+ const ledger=stockModel.list(state,scope.orgId,scope.farmId,'vet');
+ assert.equal(ledger.movements[0].receipt.amountTotal,5000);
+ assert.equal((await memberApi.submitStockCommand(scope,bought.id,purchase,mid)).status,'applied');
+ assert.equal((await syncStockCommands({api,scope,uid:oid,getState:()=>state,commit:async f=>state=f(state)})).applied,0);
 
+
+
+ const create={kind:'vet',itemId:'new-vet-fake',unit:'ml',measure:'L',direction:'create-vet',date:'2026-12-02',productName:'Nouveau produit fictif',category:'Vitamines',quantity:'1',amountTotal:'2500'};
+ const created=await memberApi.submitStockCommand(scope,'stock-create-vet-001',create,mid);
+ assert.equal(created.payload.productName,create.productName);
+ assert.equal(created.payload.quantityMilli,1000000);
+ assert.equal(created.payload.category,'Vitamines');
+ const empty=await memberApi.submitStockCommand(scope,'stock-create-vet-002',{...create,itemId:'new-empty',productName:'Produit sans achat',quantity:'',amountTotal:'',category:''},mid);
+ assert.equal(empty.payload.quantityMilli,0);
+ assert.equal((await syncStockCommands({api,scope,uid:oid,getState:()=>state,commit:async f=>state=f(state)})).applied,2);
+ await api.publishFarmStock(scope,farmStock(state,scope,'2026-12-02'),oid);
+ const sharedVet=(await memberApi.getFarmStock(scope,mid)).vet.items;
+ const newVet=sharedVet.find(x=>x.id===create.itemId);
+ assert.equal(newVet.category,'Vitamines');assert.equal(newVet.stockMilli,1000000);assert.equal(newVet.priceRate,'2.5');
+ assert.equal(sharedVet.find(x=>x.id==='new-empty').stockMilli,0);
+ assert.equal((await memberApi.submitStockCommand(scope,created.id,create,mid)).status,'applied');
+ assert.equal((await syncStockCommands({api,scope,uid:oid,getState:()=>state,commit:async f=>state=f(state)})).applied,0);
+ await assert.rejects(records(outsider).submitStockCommand(scope,'stock-create-vet-003',{...create,itemId:'other-product'},outsider.getCurrentUser().uid),/Droits/);
+
+ const unpriced=await memberApi.submitStockCommand(scope,'stock-missing-price-1',{...purchase,itemId:'new-empty',unit:'ml',measure:'ml',quantity:'200',amountTotal:''},mid);
+ assert.equal((await syncStockCommands({api,scope,uid:oid,getState:()=>state,commit:async f=>state=f(state)})).applied,1);
+ const fill={kind:'vet',itemId:'new-empty',unit:'ml',direction:'complete-price',date:purchase.date,receiptId:'shared-stock-'+unpriced.id,amountTotal:2000};
+ const edit=await memberApi.submitStockCommand(scope,'stock-price-edit-1',fill,mid);
+ assert.equal(edit.payload.receiptId,fill.receiptId);
+ assert.equal((await syncStockCommands({api,scope,uid:oid,getState:()=>state,commit:async f=>state=f(state)})).applied,1);
+ await api.publishFarmStock(scope,farmStock(state,scope,'2026-12-02'),oid);
+ const nowPriced=(await memberApi.getFarmStock(scope,mid)).vet.items.find(x=>x.id==='new-empty');
+ assert.equal(nowPriced.stockMilli,200000);assert.equal(nowPriced.priceRate,'10');
+ assert.equal((await memberApi.submitStockCommand(scope,edit.id,fill,mid)).status,'applied');
+ assert.equal((await syncStockCommands({api,scope,uid:oid,getState:()=>state,commit:async f=>state=f(state)})).applied,0);
  const d={date:'2026-12-02',category:'misc',label:'Transport fictif',amount:2000};
  const first=await memberApi.save(scope,'expense','expense-first',d,'expense-op-001',null,mid);
  await memberApi.save(scope,'expense','expense-second',{...d,label:'Bois fictif',category:'heating',amount:5000},'expense-op-002',null,mid);
@@ -72,11 +118,16 @@ test('Comptable distant : dépenses multiples, correction, suppression immuable,
  assert.equal((await sync()).received,0);
  assert.equal((await memberApi.list(scope,'expense',null,mid)).items.length,2);
  assert.deepEqual(await memberApi.save(scope,'expense','expense-first',d,'expense-op-001',null,mid),first);
- assert.equal((await memberApi.save(scope,'expense','expense-first',{...d,amount:2500},'expense-op-003',1,mid)).revision,2);
+ const editRequest=await memberApi.save(scope,'expense','expense-first',{...d,amount:2500},'expense-op-003',1,mid,{reviewExisting:true});
+ assert.equal(editRequest.proposal.status,'pending');assert.equal((await sync()).received,0);assert.equal(reports.totalCharges(getBand(state,scope)),7000);
+ await api.resolveProposal(scope,'expense',editRequest.proposal.id,true,first,'expense-accept-003',oid);
  assert.equal((await sync()).received,1);assert.equal(reports.totalCharges(getBand(state,scope)),7500);
  state=access.updateBand(state,card.id,scope.farmId,scope.bandId,b=>reports.changeManualExpense(b,'expense-first',{...d,amount:3000},'expense-op-004',localRecord(b,'expense','expense-first')),'band.expenses.write');
  assert.equal((await sync()).sent,1);assert.equal((await memberApi.get(scope,'expense','expense-first',mid)).payload.amount,3000);
- await memberApi.save(scope,'expense','expense-second',{...d,label:'Bois fictif',category:'heating',amount:5000,deleted:true},'expense-op-005',1,mid);
+ const second=await memberApi.get(scope,'expense','expense-second',mid);
+ const deleteRequest=await memberApi.save(scope,'expense','expense-second',{...d,label:'Bois fictif',category:'heating',amount:5000,deleted:true},'expense-op-005',1,mid,{reviewExisting:true});
+ assert.equal(deleteRequest.proposal.status,'pending');assert.equal((await sync()).received,0);
+ await api.resolveProposal(scope,'expense',deleteRequest.proposal.id,true,second,'expense-accept-005',oid);
  assert.equal((await sync()).received,1);assert.equal(reports.totalCharges(getBand(state,scope)),3000);
  const history=F+'/v1/projects/'+projectId+'/databases/(default)/documents/frammanagerSharedWorkspacesV1/'+scope.orgId+'/farms/'+scope.farmId+'/bands/'+scope.bandId+'/expenses/expense-second/versions/expense-op-002';
  const old=await fetch(history,{headers:{Authorization:'Bearer '+await member.getIdToken()}});
@@ -96,9 +147,45 @@ test('Comptable distant : dépenses multiples, correction, suppression immuable,
  await assert.rejects(memberApi.get(scope,'report',d.date,mid),/Droits/);
  await assert.rejects(memberApi.save(scope,'sale',d.date,{lines:[{id:'line-1',label:'Client',quantity:10,unitPrice:3500,discount:0}]},'expense-op-006',null,mid),/Droits/);
  await assert.rejects(records(outsider).get(scope,'expense','expense-first',outsider.getCurrentUser().uid),/Droits/);
+
+ // Two immutable saved tariffs; a member with expense-write selects the newer
+ // tariff for an earlier band date. Only this band's scoped shop is exposed.
+ const feed=require('../mobile/features/feed/model.cjs'),recipes=require('../mobile/features/feed/recipes.cjs');
+ const tariffLogic=require('../mobile/features/sharedWorkspace/tariffs.cjs');
+ state=feed.create(state,{id:'tariff-qa-store',name:'Magasin tarif QA'});
+ state=recipes.saveRecipe(state,'tariff-qa-store',{id:'tariff-formula',name:'Formule QA',ingredients:[{id:'maize',name:'Maïs',packKg:1}],stages:[{id:'start',name:'Démarrage',from:1,to:'',quantities:{maize:100}}]});
+ state=recipes.saveTariff(state,'tariff-qa-store',{id:'tariff-old',formulaId:'tariff-formula',prices:{maize:'100'},effectiveDate:'2026-12-01',targets:[scope]});
+ state=recipes.saveTariff(state,'tariff-qa-store',{id:'tariff-new',formulaId:'tariff-formula',prices:{maize:'120'},effectiveDate:'2026-12-20',targets:[]});
+ state=access.updateBand(state,scope.orgId,scope.farmId,scope.bandId,b=>reports.saveReport(b,'2026-12-04',{sacks:2},'tariff-report-qa',[],state),'band.reports.write');
+ const catalog=tariffLogic.bandTariffCatalog(state,scope);await api.publishTariffs(scope,catalog,oid);
+ const tariffView=await memberApi.getTariffs(scope,mid);
+ assert.equal(tariffView.tariffs.find(t=>t.tariffId==='tariff-new').stages[0].amount,6000);
+ assert.equal(tariffView.tariffs[0].inputs,undefined);
+ await assert.rejects(records(outsider).getTariffs(scope,outsider.getCurrentUser().uid),/Droits/);
+ await assert.rejects(memberApi.getTariffs({...scope,bandId:'notGranted'},mid),/Droits/);
+ await assert.rejects(memberApi.publishTariffs(scope,{...catalog,tariffs:[]},mid),/Droits/);
+ const association={storeId:'tariff-qa-store',tariffId:'tariff-new',date:'2026-12-03'};
+ const command=await memberApi.submitTariffCommand(scope,'tariff-command-001',association,mid);
+ const syncTariff=()=>tariffLogic.syncTariffRequests({api,scope,uid:oid,getState:()=>state,commit:async fn=>state=fn(state),authorized:writer=>writer===mid});
+ assert.equal((await syncTariff()).applied,1);
+ assert.equal((await memberApi.getTariffCommand(scope,command.id,mid)).status,'applied');
+ assert.equal(getBand(state,scope).reports['2026-12-04'].feedRate.price,6000);
+ const afterTariff=summarizeCosts(getBand(state,scope));await api.publishBandCosts(scope,afterTariff,oid);
+ assert.equal((await memberApi.getBandCosts(scope,mid)).feed[0].amount,12000);
+ assert.equal((await memberApi.submitTariffCommand(scope,command.id,association,mid)).status,'applied');
+ assert.equal((await syncTariff()).applied,0);
+ const denied=await memberApi.submitTariffCommand(scope,'tariff-command-002',{...association,storeId:'unlinked-store'},mid);
+ assert.equal((await syncTariff()).needsReview,1);assert.equal((await memberApi.getTariffCommand(scope,denied.id,mid)).status,'needs_review');
+ await assert.rejects(records(outsider).submitTariffCommand(scope,'tariff-command-003',association,outsider.getCurrentUser().uid),/Droits/);
+ await joins(owner).respond(row.id,'accepted','Lecture des dépenses',oid,{...grant,rights:grant.rights.filter(x=>x!=='band.expenses.write')});
+ await assert.rejects(memberApi.getTariffs(scope,mid),/Droits/);
+ await assert.rejects(memberApi.submitTariffCommand(scope,'tariff-command-004',association,mid),/Droits/);
  await joins(owner).respond(row.id,'accepted','Lecture des stocks',oid,{...grant,rights:grant.rights.filter(x=>x!=='farm.inventory.manage')});
  assert.equal((await memberApi.getFarmStock(scope,mid)).feed.items[0].stockMilli,-5000);
  await assert.rejects(memberApi.submitStockCommand(scope,'stock-command-003',movement,mid),/Droits/);
+ await assert.rejects(memberApi.submitStockCommand(scope,'stock-purchase-003',purchase,mid),/Droits/);
+ await assert.rejects(memberApi.submitStockCommand(scope,'stock-create-vet-004',{...create,itemId:'other-product'},mid),/Droits/);
+ await assert.rejects(memberApi.submitStockCommand(scope,'stock-price-edit-2',fill,mid),/Droits/);
  await joins(owner).respond(row.id,'revoked','Fin de test',oid);
  await assert.rejects(memberApi.get(scope,'expense','expense-first',mid),/Droits/);
  await assert.rejects(memberApi.getResult(scope,mid),/Droits/);

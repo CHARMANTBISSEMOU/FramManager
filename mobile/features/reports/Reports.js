@@ -6,6 +6,9 @@ import {File,Paths} from 'expo-file-system';
 import {Action,Tile,Intro,Section,Field,ui,colors} from '../access/chrome';
 import {Choice,PeriodFields} from '../PeriodFields';
 import VetProductFields from '../inventory/VetProductFields';
+import {VetPhoto,VetPhotoPicker} from './VetPhoto';
+import {cloudServices} from '../cloudBackup/services';
+const vetPhoto=require('./vet-photo.cjs');
 const vet=require('../inventory/conditionnement.cjs');
 const m=require('./model.cjs'), a=require('../access/model.cjs'), pharmacy=require('./pharmacy.cjs'), stock=require('../inventory/model.cjs'), settings=require('../bandSettings/model.cjs');
 // Keep inline forms visually distinct from the report and their white input fields.
@@ -173,7 +176,7 @@ export default function Reports({state,route,go,back,commit}){
    };
    return <><Intro title={edit?'Saisir le rapport':'Consulter le rapport'} kicker={K} caption={fr(d)+(p.count>1?' · '+(m.bandDay(b,d)-m.bandDay(b,p.start)+1)+' sur '+p.count+' jours':'')}/>
     <View style={ui.pair}><View style={ui.fill}><Action compact label={'‹ Jour '+(age-1)} mode="quiet" disabled={prev<p.start||age<=1} onPress={()=>reportTo(prev,p,{replace:true})}/></View><View style={ui.fill}><Text style={[ui.note,{textAlign:'center'}]}>Jour {age}</Text></View><View style={ui.fill}><Action compact label={'Jour '+(age+1)+' ›'} mode="quiet" disabled={!hasNext} onPress={nextTo}/></View></View>
-    {!edit?<><View style={ui.pair}><View style={[ui.fill,{minWidth:0}]}><Tile title="Mortalité" detail={draft.deaths||'Non saisi'}/></View><ReportCumulative value={cumulative.deaths} unit="morts"/></View><Tile title="Ration (poulets consommés)" detail={draft.consumed||'Non saisi'}/><View style={ui.pair}><View style={[ui.fill,{minWidth:0}]}><Tile title="Aliment consommé en sacs" detail={draft.sacks||'Non saisi'}/></View><ReportCumulative value={cumulative.sacks} unit="sacs"/></View>{[['Chauffage',draft.fuel?.type?draft.fuel.type+' · '+draft.fuel.quantity+' × '+draft.fuel.price+' · '+cash(m.heatingTotal(draft)):draft.heating],['Observations',draft.observations]].map(([t,v])=><Tile key={t} title={t} detail={v||'Non saisi'}/>)}<Section>Produits vétérinaires</Section>{draft.products.map(x=><Tile key={x.id} title={x.name} detail={x.quantity+(x.unit?' '+x.unit:'')+' · '+(m.vetPreview(x)===null?'Prix à compléter':cash(m.vetPreview(x)))}/>)}</>:
+    {!edit?<><View style={ui.pair}><View style={[ui.fill,{minWidth:0}]}><Tile title="Mortalité" detail={draft.deaths||'Non saisi'}/></View><ReportCumulative value={cumulative.deaths} unit="morts"/></View><Tile title="Ration (poulets consommés)" detail={draft.consumed||'Non saisi'}/><View style={ui.pair}><View style={[ui.fill,{minWidth:0}]}><Tile title="Aliment consommé en sacs" detail={draft.sacks||'Non saisi'}/></View><ReportCumulative value={cumulative.sacks} unit="sacs"/></View>{[['Chauffage',draft.fuel?.type?draft.fuel.type+' · '+draft.fuel.quantity+' × '+draft.fuel.price+' · '+cash(m.heatingTotal(draft)):draft.heating],['Observations',draft.observations]].map(([t,v])=><Tile key={t} title={t} detail={v||'Non saisi'}/>)}<Section>Produits vétérinaires</Section>{draft.products.map(x=><View key={x.id}><Tile title={vetPhoto.label(x)} detail={vetPhoto.quantityLabel(x)+' · '+(m.vetPreview(x)===null?'Prix à compléter':cash(m.vetPreview(x)))}/><VetPhoto scope={route} date={d} row={x} uid={cloudServices?.auth.getCurrentUser()?.uid}/></View>)}</>:
     <><View style={ui.pair}><View style={[ui.fill,{minWidth:0}]}><Field label="Mortalité" value={draft.deaths} onChangeText={v=>update('deaths',v)} keyboardType="number-pad"/></View><ReportCumulative value={cumulative.deaths} unit="morts"/></View>
      <Field label="Ration (poulets consommés)" value={draft.consumed} onChangeText={v=>update('consumed',v)} keyboardType="number-pad"/>
      <View style={ui.pair}><View style={[ui.fill,{minWidth:0}]}><Field label="Aliment consommé (sacs)" value={draft.sacks} onChangeText={v=>update('sacks',v)} keyboardType="decimal-pad"/></View><ReportCumulative value={cumulative.sacks} unit="sacs"/></View>
@@ -192,6 +195,7 @@ export default function Reports({state,route,go,back,commit}){
         onChange={name=>vetPatch(row.id,x=>pharmacy.select(x,vetChoices.find(v=>v.name===name)??{name},d))}/>
        {row.catalogId?<Text style={ui.muted}>{vetEnabled?'Catalogue de cette ferme · '+row.unit:'Catalogue désactivé · aucun mouvement de stock'}</Text>:
         <Field label="Nom du produit (saisie ponctuelle)" value={row.name} maxLength={90} onChangeText={name=>vetPatch(row.id,x=>({...x,name}))}/>}
+       <VetPhotoPicker scope={route} date={d} row={row} uid={cloudServices?.auth.getCurrentUser()?.uid} disabled={vetBusy} onChange={fields=>vetPatch(row.id,x=>({...x,...fields}))}/>
        {canAddVet&&addingVet!==row.id&&<Action compact mode="quiet" label="Créer dans la pharmacie" onPress={()=>{setAddingVet(row.id);setVetForm({...vet.blankForm,name:row.name});setVetBoughtOn(entryDate);}}/>}
        {canAddVet&&addingVet===row.id&&<View style={[ui.box,nestedReportForm]}>
         <VetProductFields value={vetForm} onChange={setVetForm} categoryItems={vetData?.items??[]} inlineFormStyle={reportForm}/>
@@ -203,6 +207,7 @@ export default function Reports({state,route,go,back,commit}){
        {!row.catalogId&&<Choice label="Unité de consommation" value={row.unit} items={vet.measures} onChange={unit=>vetPatch(row.id,x=>({...x,unit,quantity:x.unit&&x.unit!==unit?'':x.quantity,price:'',priceBasis:undefined}))}/>}
        {row.catalogId&&!vet.measures.includes(row.unit)&&<Text style={ui.note}>Ancienne unité : créez un article en g ou ml pour une nouvelle consommation. L’historique reste conservé.</Text>}
        <Field label={'Quantité consommée '+(row.unit?'('+row.unit+')':'(g ou ml)')} value={row.quantity} onChangeText={quantity=>vetPatch(row.id,x=>({...x,quantity}))} keyboardType="decimal-pad"/>
+       {row.photoId&&!row.name?.trim()?<Text style={ui.note}>Produit à identifier. Le rapport peut être enregistré sans nom ni quantité ; aucun coût ni stock n’est inventé.</Text>:null}
        {!!row.name&&<Text accessibilityLiveRegion="polite" style={ui.muted}>{costFor(row,d,recorded)===null?'Montant : prix à compléter dans la Pharmacie':'Montant calculé : '+cash(costFor(row,d,recorded))}</Text>}
        <Action compact mode="quiet" label="Retirer la ligne" onPress={()=>{if(addingVet===row.id)setAddingVet(null);update('products',latest.current.products.filter(x=>x.id!==row.id));}}/>
       </View>)}
@@ -324,6 +329,7 @@ export default function Reports({state,route,go,back,commit}){
  if(route.name==='expense-price'){
    const row=journal.find(x=>x.id===route.rowId&&x.category==='vet');
    if(!row)return <Intro title="Produit indisponible"/>;
+   if(row.photoId&&(row.unidentified||row.quantity==null))return <><Intro kicker={K} title="Produit à compléter" caption="Identifiez le produit et sa quantité avant de valoriser la consommation."/><VetPhoto scope={route} date={row.date} row={m.records(b)[row.date]?.products.find(x=>x.id===row.productId)} uid={cloudServices?.auth.getCurrentUser()?.uid}/>{canReadReport?<Action label="Ouvrir le rapport d’origine" onPress={()=>reportTo(row.date)}/>:<Text style={ui.note}>Demandez au responsable du rapport de compléter la ligne.</Text>}</>;
    const linked=stock.matchVetItem(vetEnabled?vetData:null,{catalogId:row.catalogId,name:row.label,unit:row.unit});
    if(linked&&row.amount===null){
     const quote=stock.vetReference(vetData,linked,row.date),later=quote?null:stock.vetReference(vetData,linked,today);

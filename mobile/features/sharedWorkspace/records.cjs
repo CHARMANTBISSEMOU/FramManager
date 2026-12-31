@@ -7,6 +7,7 @@ const {validateCostSummary}=require('./cost-summary.cjs');
 const {cleanStock}=require('./inventory-view.cjs');
 const tariffLogic=require('./tariffs.cjs');
 const {normalizeMovement,fromMilli,validCommandId}=require('./stock-command.cjs');
+const vetPhotos=require('../reports/vet-photo.cjs');
 const MAX_BYTES=18000,LIMIT=30;
 const validDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
 const names={report:'reports',sale:'sales',expense:'expenses'};
@@ -28,7 +29,7 @@ function normalize(kind,date,payload){
  const b=blank(date);
  if(kind==='report'){
   const draft={deaths:payload.deaths,sacks:payload.sacks,consumed:payload.consumed,ration:payload.ration,observations:payload.observations,
-   heating:payload.heating,fuel:payload.fuel,products:Array.isArray(payload.products)?payload.products.map(p=>({id:p.id,name:p.name,quantity:p.quantity,price:p.price,priceBasis:p.priceBasis,catalogId:p.catalogId,unit:p.unit})):[]};
+   heating:payload.heating,fuel:payload.fuel,products:Array.isArray(payload.products)?payload.products.map(p=>({id:p.id,name:p.name,quantity:p.quantity,price:p.price,priceBasis:p.priceBasis,catalogId:p.catalogId,unit:p.unit,...vetPhotos.photoFields(p,{local:false})})):[]};
   const saved=reports.saveReport(b,date,draft,'validation-only').reports[date];
   return {deaths:saved.deaths,consumed:saved.consumed,sacks:saved.sacks,ration:saved.ration,observations:saved.observations,heating:saved.heating,fuel:saved.fuel,products:saved.products};
  }
@@ -121,16 +122,142 @@ function createSharedRecords({projectId,auth,fetchImpl=globalThis.fetch,emulator
   const items=rows.flatMap(r=>r.document?[parse(r.document,kind,date)]:[]);
   return {items,next:items.length===LIMIT?items.at(-1).revision:null};
  }
- async function save(scope,kind,date,payload,mutationId,baseRevision,expectedUid){
+ function photoPath(scope,date,photoId){
+  if(!validDate(date)||!vetPhotos.validId(photoId))throw Error('Photo de rapport invalide.');
+  return path(scope,'report',date)+'/photos/'+photoId;
+ }
+ function parsePhoto(doc){
+  if(!doc)return null;
+  const f=doc.fields??{},value=f.photoB64?.stringValue;
+  if(!vetPhotos.validPhotoB64(value))throw Error('Photo vétérinaire non conforme.');
+  return value;
+ }
+ async function getPhoto(scope,date,photoId,expectedUid){
+  const s=await identity(expectedUid);return parsePhoto(await request(s,photoPath(scope,date,photoId),'GET',undefined,true));
+ }
+ async function preparePhotoWrites(s,scope,date,payload,mutationId){
+  const writes=[];
+  for(const photo of vetPhotos.photosForReport(payload.products)){
+   const p=photoPath(scope,date,photo.photoId),existing=parsePhoto(await request(s,p,'GET',undefined,true));
+   if(existing){if(photo.photoB64&&photo.photoB64!==existing)throw Error('Une autre photo porte cet identifiant.');continue;}
+   if(!photo.photoB64)throw Error('Photo vétérinaire manquante. Conservez le brouillon et réessayez.');
+   writes.push({update:{name:root+p,fields:{photoB64:stringValue(photo.photoB64),writerUid:stringValue(s.uid),mutationId:stringValue(mutationId)}},currentDocument:{exists:false},updateTransforms:[{fieldPath:'createdAt',setToServerValue:'REQUEST_TIME'}]});
+  }
+  return writes;
+ }
+ // A collaborator may create a new record. An edit to an existing record
+ // is an immutable, scoped proposal; the authoritative record is untouched.
+ function proposalPath(scope,kind,id){
+  if(id!==undefined&&!validMutation(id))throw Error('Identifiant de demande invalide.');
+  return path(scope,kind)+'/'+kind+'Proposals'+(id===undefined?'':'/'+id);
+ }
+ function parseProposal(doc,kind){
+  if(!doc)return null;
+  const f=doc.fields??{},id=doc.name?.split('/').at(-1),date=f.date?.stringValue,writerUid=f.writerUid?.stringValue,status=f.status?.stringValue;
+  const baseRevision=Number(f.baseRevision?.integerValue),observedRevision=Number(f.observedRevision?.integerValue),observedMutationId=f.observedMutationId?.stringValue;
+  const payload=f.payload?.stringValue,observedPayload=f.observedPayload?.stringValue;
+  if(!validMutation(id)||!validKey(kind,date)||!writerUid||!['pending','accepted','rejected'].includes(status)||
+   !Number.isSafeInteger(baseRevision)||baseRevision<0||!Number.isSafeInteger(observedRevision)||observedRevision<1||baseRevision>observedRevision||!validMutation(observedMutationId)||
+   typeof payload!=='string'||payload.length>MAX_BYTES||typeof observedPayload!=='string'||observedPayload.length>MAX_BYTES)throw Error('Demande de modification illisible.');
+  const decisionRevision=f.decisionRevision===undefined?null:Number(f.decisionRevision.integerValue);
+  if(status!=='pending'&&(!Number.isSafeInteger(decisionRevision)||decisionRevision<1||!f.decisionBy?.stringValue||!validMutation(f.decisionMutationId?.stringValue)))throw Error('Décision de modification illisible.');
+  return {id,kind,date,writerUid,status,baseRevision,observedRevision,observedMutationId,payload:normalize(kind,date,JSON.parse(payload)),previous:normalize(kind,date,JSON.parse(observedPayload)),createdAt:f.createdAt?.timestampValue??null,decisionBy:f.decisionBy?.stringValue??null,decisionAt:f.decisionAt?.timestampValue??null,decisionRevision,decisionMutationId:f.decisionMutationId?.stringValue??null,decisionPrevious:f.decisionPreviousPayload?normalize(kind,date,JSON.parse(f.decisionPreviousPayload.stringValue)):null};
+ }
+ async function getProposal(scope,kind,id,expectedUid){
+  const s=await identity(expectedUid);
+  return parseProposal(await request(s,proposalPath(scope,kind,id),'GET',undefined,true),kind);
+ }
+ async function listProposals(scope,kind,after=null,expectedUid){
+  const s=await identity(expectedUid),parent=path(scope,kind);
+  const query={from:[{collectionId:kind+'Proposals'}],orderBy:[{field:{fieldPath:'__name__'},direction:'ASCENDING'}],limit:LIMIT};
+  if(after)query.startAt={values:[{referenceValue:root+proposalPath(scope,kind,after)}],before:false};
+  const rows=await request(s,parent+':runQuery','POST',{structuredQuery:query});
+  if(!Array.isArray(rows))throw Error('Demandes de modification indisponibles.');
+  const docs=rows.flatMap(r=>r.document?[r.document]:[]),items=[],invalid=[];
+  for(const doc of docs)try{items.push(parseProposal(doc,kind));}catch{invalid.push({id:doc.name?.split('/').at(-1),error:'Demande non conforme, conservée en ligne.'});}
+  return {items,invalid,next:docs.length===LIMIT?docs.at(-1).name.split('/').at(-1):null};
+ }
+ // Re-read only the last server timestamp and newer decisions/submissions.
+ // No full history scan every 12 seconds on Spark.
+ async function listProposalChanges(scope,kind,since=null,after=null,expectedUid){
+  const s=await identity(expectedUid),parent=path(scope,kind);
+  const query={from:[{collectionId:kind+'Proposals'}],orderBy:[{field:{fieldPath:'updatedAt'},direction:'ASCENDING'},{field:{fieldPath:'__name__'},direction:'ASCENDING'}],limit:LIMIT};
+  if(since)query.where={fieldFilter:{field:{fieldPath:'updatedAt'},op:'GREATER_THAN_OR_EQUAL',value:{timestampValue:since}}};
+  if(after)query.startAt={values:[{timestampValue:after.stamp},{referenceValue:root+proposalPath(scope,kind,after.id)}],before:false};
+  const rows=await request(s,parent+':runQuery','POST',{structuredQuery:query});
+  if(!Array.isArray(rows))throw Error('Demandes de modification indisponibles.');
+  const docs=rows.flatMap(r=>r.document?[r.document]:[]),items=[],invalid=[];let last=null;
+  for(const doc of docs){
+   const id=doc.name?.split('/').at(-1),stamp=doc.fields?.updatedAt?.timestampValue;
+   if(!validMutation(id)||typeof stamp!=='string'||!Number.isFinite(Date.parse(stamp)))throw Error('Position des demandes invalide.');
+   last={stamp,id};
+   try{items.push(parseProposal(doc,kind));}catch{invalid.push({id,error:'Demande non conforme, conservée en ligne.'});}
+  }
+  return {items,invalid,last,next:docs.length===LIMIT?last:null};
+ }
+ async function propose(s,scope,kind,date,payload,encoded,mutationId,baseRevision,before,beforeDoc){
+  const p=proposalPath(scope,kind,mutationId);
+  const same=row=>row?.writerUid===s.uid&&row.date===date&&row.baseRevision===(baseRevision??0)&&encodePayload(kind,date,row.payload)===encoded;
+  const prior=parseProposal(await request(s,p,'GET',undefined,true),kind);
+  if(prior){if(!same(prior))throw Error('Identifiant déjà utilisé pour une autre demande.');return prior;}
+  if(!before||baseRevision!==null&&baseRevision>before.revision)throw Error('Version de départ indisponible. Conservez le brouillon.');
+  const fields={date:stringValue(date),writerUid:stringValue(s.uid),status:stringValue('pending'),payload:stringValue(encoded),baseRevision:intValue(baseRevision??0),observedRevision:intValue(before.revision),observedMutationId:stringValue(before.mutationId),observedPayload:stringValue(beforeDoc.fields.payload.stringValue)};
+  // Keep photo evidence and its pending proposal atomic. No orphan upload,
+  // no public file, no image bytes in the journal or proposed payload.
+  const photoWrites=kind==='report'&&!payload.deleted?await preparePhotoWrites(s,scope,date,payload,mutationId):[];
+  try{await request(s,':commit','POST',{writes:[{update:{name:root+p,fields},currentDocument:{exists:false},updateTransforms:['createdAt','updatedAt'].map(fieldPath=>({fieldPath,setToServerValue:'REQUEST_TIME'}))},...photoWrites]});}
+  catch(e){const existing=parseProposal(await request(s,p,'GET',undefined,true).catch(()=>null),kind);if(same(existing))return existing;throw e;}
+  const confirmed=parseProposal(await request(s,p,'GET',undefined,true),kind);
+  if(!same(confirmed))throw Error('Demande non confirmée. Conservez le brouillon.');return confirmed;
+ }
+ async function resolveProposal(scope,kind,id,accept,expected,mutationId,expectedUid){
+  if(typeof accept!=='boolean'||!expected||!Number.isSafeInteger(expected.revision)||!validMutation(expected.mutationId)||!validMutation(mutationId))throw Error('Décision invalide.');
+  const s=await identity(expectedUid),p=proposalPath(scope,kind,id),doc=await request(s,p,'GET',undefined,true),proposal=parseProposal(doc,kind);
+  if(!proposal)throw Error('Demande introuvable.');
+  const status=accept?'accepted':'rejected';
+  if(proposal.status!== 'pending'){
+   if(proposal.status===status)return proposal;
+   throw Error('Demande déjà traitée. Actualisez.');
+  }
+  const target=path(scope,kind,proposal.date),beforeDoc=await request(s,target,'GET',undefined,true),before=parse(beforeDoc,kind,proposal.date);
+  if(!before||before.revision!==expected.revision||before.mutationId!==expected.mutationId)throw Object.assign(Error('La version en ligne a changé. Comparez à nouveau.'),{code:'conflict',record:before});
+  const transforms=[{fieldPath:'updatedAt',setToServerValue:'REQUEST_TIME'}],writes=[];
+  const revision=before.revision+(accept?1:0),op=accept?mutationId:before.mutationId;
+  if(accept){
+   // Pending evidence is private to the reporter and PDG. Verify that each
+   // referenced photo exists before publishing the accepted report.
+   if(kind==='report'&&!proposal.payload.deleted)await preparePhotoWrites(s,scope,proposal.date,proposal.payload,mutationId);
+   const fields={mutationId:stringValue(mutationId),writerUid:stringValue(s.uid),payload:stringValue(encodePayload(kind,proposal.date,proposal.payload)),revision:intValue(revision),...(kind!=='expense'&&proposal.payload.deleted===true?{voided:{booleanValue:true}}:{})};
+   writes.push({update:{name:root+target,fields},currentDocument:{updateTime:beforeDoc.updateTime},updateTransforms:transforms},{update:{name:root+target+'/versions/'+mutationId,fields},currentDocument:{exists:false},updateTransforms:transforms});
+  }
+  writes.push({update:{name:root+p,fields:{status:stringValue(status),decisionRevision:intValue(revision),decisionMutationId:stringValue(op),decisionBy:stringValue(s.uid),decisionPreviousPayload:stringValue(beforeDoc.fields.payload.stringValue)}},updateMask:{fieldPaths:['status','decisionRevision','decisionMutationId','decisionBy','decisionPreviousPayload']},currentDocument:{updateTime:doc.updateTime},updateTransforms:['decisionAt','updatedAt'].map(fieldPath=>({fieldPath,setToServerValue:'REQUEST_TIME'}))});
+  try{await request(s,':commit','POST',{writes});}
+  catch(e){const confirmed=parseProposal(await request(s,p,'GET',undefined,true).catch(()=>null),kind);if(confirmed?.status===status)return confirmed;throw e;}
+  const confirmed=parseProposal(await request(s,p,'GET',undefined,true),kind);
+  if(confirmed?.status!==status)throw Error('Décision non confirmée.');return confirmed;
+ }
+ async function save(scope,kind,date,payload,mutationId,baseRevision,expectedUid,{reviewExisting=false}={}){
+
   if(!validMutation(mutationId)||!(baseRevision===null||Number.isSafeInteger(baseRevision)&&baseRevision>=1))throw Error('Révision invalide.');
   const encoded=encodePayload(kind,date,payload),p=path(scope,kind,date),s=await identity(expectedUid);
   const same=row=>row?.mutationId===mutationId&&row.writerUid===s.uid&&encodePayload(kind,date,row.payload)===encoded;
   const beforeDoc=await request(s,p,'GET',undefined,true),before=parse(beforeDoc,kind,date);
   if(same(before))return before;
+  if(reviewExisting){
+   // Recover a submission with its original operation ID even when another
+   // device has already accepted/rejected it. Never send a duplicate edit.
+   const prior=parseProposal(await request(s,proposalPath(scope,kind,mutationId),'GET',undefined,true),kind);
+   if(prior||before){
+    if(!prior&&before.revision===baseRevision&&encodePayload(kind,date,before.payload)===encoded)return before;
+    const proposal=await propose(s,scope,kind,date,payload,encoded,mutationId,baseRevision,before,beforeDoc);
+    return {...before,kind,date,reviewPending:true,proposal};
+   }
+  }
   if((before?.revision??null)!==baseRevision)throw Object.assign(Error('Une autre saisie existe déjà. Comparez avant de remplacer.'),{code:'conflict',record:before});
   const fields={mutationId:stringValue(mutationId),writerUid:stringValue(s.uid),payload:stringValue(encoded),revision:intValue((baseRevision??0)+1),...(kind!=='expense'&&payload.deleted===true?{voided:{booleanValue:true}}:{})};
+  const photoWrites=kind==='report'&&!payload.deleted?await preparePhotoWrites(s,scope,date,payload,mutationId):[];
   const transforms=[{fieldPath:'updatedAt',setToServerValue:'REQUEST_TIME'}];
-  const writes=[{update:{name:root+p,fields},currentDocument:beforeDoc?{updateTime:beforeDoc.updateTime}:{exists:false},updateTransforms:transforms},{update:{name:root+p+'/versions/'+mutationId,fields},currentDocument:{exists:false},updateTransforms:transforms}];
+  const writes=[{update:{name:root+p,fields},currentDocument:beforeDoc?{updateTime:beforeDoc.updateTime}:{exists:false},updateTransforms:transforms},{update:{name:root+p+'/versions/'+mutationId,fields},currentDocument:{exists:false},updateTransforms:transforms},...photoWrites];
   try{await request(s,':commit','POST',{writes});}catch(e){
    const actual=parse(await request(s,p,'GET',undefined,true).catch(()=>null),kind,date);
    if(same(actual))return actual;
@@ -343,6 +470,6 @@ function createSharedRecords({projectId,auth,fetchImpl=globalThis.fetch,emulator
   if(!confirmed||JSON.stringify(validateResult(confirmed))!==JSON.stringify(value))throw Error('Bilan non confirmé.');
   return {published:true};
  }
- return {get,list,listChanges,listVersions,save,getCatalog,publishCatalog,getResult,publishResult,getBandCosts,publishBandCosts,getBandStatus,publishBandStatus,getFarmStock,publishFarmStock,getStockCommand,submitStockCommand,listStockCommands,acknowledgeStockCommand,getTariffs,publishTariffs,getTariffCommand,submitTariffCommand,listTariffCommands,acknowledgeTariffCommand};
+ return {get,list,listChanges,listVersions,save,getPhoto,getProposal,listProposals,listProposalChanges,resolveProposal,getCatalog,publishCatalog,getResult,publishResult,getBandCosts,publishBandCosts,getBandStatus,publishBandStatus,getFarmStock,publishFarmStock,getStockCommand,submitStockCommand,listStockCommands,acknowledgeStockCommand,getTariffs,publishTariffs,getTariffCommand,submitTariffCommand,listTariffCommands,acknowledgeTariffCommand};
 }
 module.exports={createSharedRecords,normalize,encodePayload,parse,validDate,validKey,rightFor,MAX_BYTES};

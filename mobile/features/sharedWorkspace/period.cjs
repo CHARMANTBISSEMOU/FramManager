@@ -3,6 +3,10 @@ const reports=require('../reports/model.cjs');
 const {validDate,normalize}=require('./records.cjs');
 const draftPrefix=(uid,scope,kind)=>'frammanager.shared.draft.'+[uid,scope.orgId,scope.farmId,scope.bandId,kind,''].join('.');
 const dateKey=(prefix,date)=>prefix+date;
+const reviewKey=key=>key+'.review';
+async function rememberReview(storage,key,proposal){
+ if(proposal?.id)await storage.setItem(reviewKey(key),JSON.stringify({id:proposal.id}));
+}
 const recordedDates=rows=>Object.fromEntries(rows.filter(x=>x&&validDate(x.date)&&!x.payload?.deleted).map(x=>[x.date,true]));
 function selectedPeriod(band,start,end){
  return reports.period(band,start,'end',end);
@@ -39,19 +43,20 @@ async function savePeriodDrafts({storage,api,scope,kind,uid,band,period,alive=()
  if(!['report','sale'].includes(kind))throw Error('Cette période ne contient pas de rapports ni de ventes.');
  const p=selectedPeriod(band,period.start,period.end),prefix=draftPrefix(uid,scope,kind);
  const {valid,invalid}=await scopedDrafts(storage,prefix,p.start,p.end);
- const saved=[],empty=[],failed=[...invalid];
+ const saved=[],proposed=[],empty=[],failed=[...invalid];
  for(const row of valid){
   if(!alive())break;
   try{
    if(!shouldSend(kind,row.draft)){empty.push(row.date);continue;}
    normalize(kind,row.date,row.draft.payload); // reject malformed declarations before transmission
-   const result=await api.save(scope,kind,row.date,row.draft.payload,row.draft.mutationId,row.draft.baseRevision,uid);
+   const result=await api.save(scope,kind,row.date,row.draft.payload,row.draft.mutationId,row.draft.baseRevision,uid,{reviewExisting:true});
+   if(result.reviewPending)await rememberReview(storage,row.key,result.proposal);
    // Never delete a draft that changed on another screen during transmission.
    if(await storage.getItem(row.key)===row.raw)await storage.removeItem(row.key);
-   saved.push(result);
+   (result.reviewPending?proposed:saved).push(result);
   }catch(e){failed.push({date:row.date,message:e.message||'Transmission non confirmée.',...(e.code==='conflict'?{conflict:true,record:e.record}: {})});}
  }
- return {saved,empty,failed};
+ return {saved,proposed,empty,failed};
 }
 // Polling is not a new form: keep the exact draft object and line IDs
 // while the remote revision is unchanged, even if the user has focused a blank
@@ -61,4 +66,4 @@ function refreshedDraft(current,row,makeBlank,makeId){
  if(current&&current.baseRevision===baseRevision)return current;
  return {payload:row?.payload??makeBlank(),baseRevision,mutationId:makeId()};
 }
-module.exports={draftPrefix,dateKey,recordedDates,selectedPeriod,dayMoves,shouldSend,scopedDrafts,savePeriodDrafts,refreshedDraft};
+module.exports={draftPrefix,dateKey,reviewKey,rememberReview,recordedDates,selectedPeriod,dayMoves,shouldSend,scopedDrafts,savePeriodDrafts,refreshedDraft};
