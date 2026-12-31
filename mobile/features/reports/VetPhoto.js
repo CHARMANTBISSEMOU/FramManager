@@ -11,7 +11,7 @@ const nextPhotoId=()=>Date.now().toString(36)+'-'+Math.random().toString(36).sli
 
 // Photo bytes are loaded on demand only from this private report scope. The
 // same component serves the collaborator, report editor, audit and comparison.
-export function VetPhoto({scope,date,row,uid}){
+export function VetPhoto({scope,date,row,uid,member=false}){
  const [opened,O]=useState(false),[remote,R]=useState(null),[busy,B]=useState(false),[error,E]=useState('');
  const life=useRef(true),op=useRef(0);
  const identity=[scope?.orgId,scope?.farmId,scope?.bandId,date,row?.photoId,uid].join('/');
@@ -24,7 +24,8 @@ export function VetPhoto({scope,date,row,uid}){
   O(true);E('');if(value)return;
   const token=++op.current;B(true);
   try{
-   const data=await cloudServices?.sharedRecords?.getPhoto(scope,date,row.photoId,uid);
+   const api=member?cloudServices?.memberOffline?.records:cloudServices?.sharedRecords;
+   const data=await api?.getPhoto(scope,date,row.photoId,uid);
    if(!data)throw Error('Photo non disponible. Vérifiez la synchronisation.');
    if(life.current&&token===op.current)R({data,identity});
   }catch(e){if(life.current&&token===op.current){E(e.message||'Chargement impossible.');O(false);}}

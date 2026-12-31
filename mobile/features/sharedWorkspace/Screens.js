@@ -28,13 +28,13 @@ export function RemoteMemberships({rows,go,localIds=[]}){
  return rows.filter(r=>r.status==='accepted'&&r.grant&&!localIds.includes(r.orgId)).map(r=><Tile key={r.id} title={r.companyName} detail={'Membre · '+r.grant.role} onPress={()=>go({name:'shared-company',orgId:r.orgId})}/>);
 }
 function useMembership(orgId){
- const services=cloudServices,[member,M]=useState(null),[err,E]=useState(''),[seq,S]=useState(0),uid=services?.auth.getCurrentUser()?.uid;
+ const services=cloudServices,[member,M]=useState(null),[err,E]=useState(''),[seq,S]=useState(0),uid=services?.memberOffline.current();
  useEffect(()=>services?.auth.subscribe(()=>S(n=>n+1)),[]);
  useEffect(()=>{
   let active=true,busy=false;M(null);E('');
   const load=async()=>{
    if(!active||busy||!uid)return;
-   busy=true;try{const row=await services.joinRequests.mine(orgId);if(active&&services.auth.getCurrentUser()?.uid===uid){M(row);E('');}}
+   busy=true;try{const row=await services.memberOffline.mine(orgId,uid);if(active&&services.memberOffline.current()===uid){M(row);E('');}}
    catch(e){if(active){M(null);E(e.message);}}finally{busy=false;}
   };
   void load();const timer=setInterval(()=>{if(AppState.currentState==='active')void load();},6000);const sub=AppState.addEventListener('change',v=>{if(v==='active')void load();});
@@ -49,7 +49,7 @@ function useBandStatus(route,uid){
   if(!uid||!route.orgId||!route.farmId||!route.bandId)return;
   async function load(){
    if(!active||busy)return;busy=true;
-   try{const value=await cloudServices.sharedRecords.getBandStatus({orgId:route.orgId,farmId:route.farmId,bandId:route.bandId},uid);if(active){S(value);E('');}}
+   try{const value=await cloudServices.memberOffline.records.getBandStatus({orgId:route.orgId,farmId:route.farmId,bandId:route.bandId},uid);if(active){S(value);E('');}}
    catch(e){if(active){S(null);E(e.message);}}finally{busy=false;}
   }
   void load();const timer=setInterval(()=>{if(AppState.currentState==='active')void load();},6000);
@@ -101,7 +101,7 @@ function SharedPeriod({uid,route,band,go}){
   if(!open)return;
   let alive=true,busy=false;
   async function load(){if(busy||!alive)return;busy=true;L(true);E('');
-   try{let invalid=false;const rows=await collectPages(async cursor=>{const page=await cloudServices.sharedRecords.list(scope,route.kind,cursor,uid);if(page.invalid?.length)invalid=true;return page;});if(alive){X(periods.recordedDates(rows));P(invalid);}}
+   try{let invalid=false;const rows=await collectPages(async cursor=>{const page=await cloudServices.memberOffline.records.list(scope,route.kind,cursor,uid);if(page.invalid?.length)invalid=true;return page;});if(alive){X(periods.recordedDates(rows));P(invalid);}}
    catch(e){if(alive){P(true);E(e.message||'Historique indisponible.');}}
    finally{busy=false;if(alive)L(false);}
   }
@@ -126,7 +126,7 @@ function SharedInventory({uid,route,title,writable,go}){
   let active=true,busy=false;
   async function load(){
    if(!active||busy)return;busy=true;L(true);
-   try{const result=await cloudServices.sharedRecords.getFarmStock({orgId:route.orgId,farmId:route.farmId},uid);if(active){S(result);E('');}}
+   try{const result=await cloudServices.memberOffline.records.getFarmStock({orgId:route.orgId,farmId:route.farmId},uid);if(active){S(result);E('');}}
    catch(e){if(active){S(null);E(e.message);}}finally{busy=false;if(active)L(false);}
   }
   void load();const timer=setInterval(()=>{if(AppState.currentState==='active')void load();},15000);
@@ -140,7 +140,7 @@ function SharedInventory({uid,route,title,writable,go}){
  {!data.items.length?<Text style={ui.muted}>Aucun article enregistré.</Text>:null}</>:<Text style={ui.muted}>{err|| (loading?'Chargement…':data?'Module désactivé pour cette ferme.':'Le PDG doit synchroniser le stock.')}</Text>}
  {stock?.updatedAt?<Text style={ui.muted}>Dernière publication : {new Date(stock.updatedAt).toLocaleString('fr-FR')}.</Text>:null}</>;
 }
-const commandStatus={pending:'En attente d’intégration',applied:'Intégré au stock',needs_review:'À vérifier par le PDG'};
+const commandStatus={local:'Enregistré sur cet appareil · à synchroniser',pending:'En attente d’intégration',applied:'Intégré au stock',needs_review:'À vérifier par le PDG'};
 function StockMovement({uid,route,title,back}){
  const creating=route.name==='shared-stock-create-product',completing=route.name==='shared-stock-complete-price';
  const scope={orgId:route.orgId,farmId:route.farmId},key='frammanager.stock.draft.'+[uid,route.orgId,route.farmId,route.stockKind,creating?(route.reportProductId?'new-vet-'+route.reportProductId:'new-vet'):completing?'price-'+route.receiptId:route.itemId].join('.');
@@ -153,7 +153,7 @@ function StockMovement({uid,route,title,back}){
   task.catch(()=>{if(alive.current)E('Brouillon non confirmé. Réessayez.');});return task;
  }
  useEffect(()=>{alive.current=true;(async()=>{try{const raw=await Storage.getItem(key);if(!alive.current)return;const next=raw?JSON.parse(raw):blankForm();working.current=next;D(next);}catch(e){if(alive.current)E('Impossible de récupérer le brouillon.');}})();return()=>{alive.current=false;};},[key]);
- useEffect(()=>{if(!row||row.status!=='pending')return;let active=true;const timer=setInterval(async()=>{if(!active||AppState.currentState!=='active')return;try{const result=await cloudServices.sharedRecords.getStockCommand(scope,row.id,uid);if(active&&result)R(result);}catch{}},6000);return()=>{active=false;clearInterval(timer);};},[row?.id,row?.status]);
+ useEffect(()=>{if(!row||!['pending','local'].includes(row.status))return;let active=true;const timer=setInterval(async()=>{if(!active||AppState.currentState!=='active')return;try{const result=await cloudServices.memberOffline.records.getStockCommand(scope,row.id,uid);if(active&&result)R(result);}catch{}},6000);return()=>{active=false;clearInterval(timer);};},[row?.id,row?.status]);
  function set(k,v){if(!lock.current&&working.current&&!working.current.attempted){
   const payload={...working.current.payload,[k]:v};
   if(k==='direction'&&v!==working.current.payload.direction){payload.measure=route.unit;payload.amountTotal='';payload.quantity='';}
@@ -165,13 +165,13 @@ function StockMovement({uid,route,title,back}){
   try{
    normalizeMovement(working.current.payload);
    const next={...working.current,attempted:true};await persist(next);
-   const confirmed=await cloudServices.sharedRecords.submitStockCommand(scope,next.id,next.payload,uid);
+   const confirmed=await cloudServices.memberOffline.records.submitStockCommand(scope,next.id,next.payload,uid);
    await tail.current;await Storage.removeItem(key);
    if(alive.current)R(confirmed);
   }catch(e){
    if(working.current?.attempted){
     try{
-     const confirmed=await cloudServices.sharedRecords.getStockCommand(scope,working.current.id,uid);
+     const confirmed=await cloudServices.memberOffline.records.getStockCommand(scope,working.current.id,uid);
      if(confirmed&&confirmed.writerUid===uid&&JSON.stringify(confirmed.payload)===JSON.stringify(normalizeMovement(working.current.payload))){await Storage.removeItem(key);if(alive.current){R(confirmed);E('');}return;}
      if(!confirmed)await persist({...working.current,attempted:false});
     }catch{}
@@ -215,7 +215,7 @@ export function StockHistory({uid,route,title,go}){
  const scope={orgId:route.orgId,farmId:route.farmId},[rows,R]=useState([]),[stock,S]=useState(null),[err,E]=useState(''),[busy,B]=useState(false),[next,N]=useState(null),running=useRef(false),active=useRef(true),cursor=useRef(null);
  async function load(more=false){
   if(running.current)return;running.current=true;B(true);
-  try{const page=await cloudServices.sharedRecords.listStockCommands(scope,uid,{after:more?cursor.current:null});const inventory=await cloudServices.sharedRecords.getFarmStock(scope,uid).catch(()=>null);if(active.current){S(inventory);R(old=>more?[...new Map([...old,...page.items].map(x=>[x.id,x])).values()]:page.items);cursor.current=page.next;N(page.next);E(page.invalid.length?'Certaines déclarations nécessitent une vérification.':'');}}
+  try{const page=await cloudServices.memberOffline.records.listStockCommands(scope,uid,{after:more?cursor.current:null});const inventory=await cloudServices.memberOffline.records.getFarmStock(scope,uid).catch(()=>null);if(active.current){S(inventory);R(old=>more?[...new Map([...old,...page.items].map(x=>[x.id,x])).values()]:page.items);cursor.current=page.next;N(page.next);E(page.invalid.length?'Certaines déclarations nécessitent une vérification.':'');}}
   catch(e){if(active.current)E(e.message);}finally{running.current=false;if(active.current)B(false);}
  }
  useEffect(()=>{active.current=true;void load();const timer=setInterval(()=>{if(!cursor.current&&AppState.currentState==='active')void load();},12000);return()=>{active.current=false;clearInterval(timer);};},[]);
@@ -247,7 +247,7 @@ function TariffSelection({uid,route,title,go,back}){
   async function load(){
    if(!alive.current||fetching)return;fetching=true;
    try{
-    const data=await cloudServices.sharedRecords.getTariffs(scope,uid);
+    const data=await cloudServices.memberOffline.records.getTariffs(scope,uid);
     if(!alive.current)return;C(data);
     if(detail&&!working.current){
      const raw=await Storage.getItem(key),selected=data?.tariffs.find(t=>t.storeId===route.storeId&&t.tariffId===route.itemId);
@@ -255,7 +255,7 @@ function TariffSelection({uid,route,title,go,back}){
      const value=raw?JSON.parse(raw):selected?{id:id(),payload:{storeId:selected.storeId,tariffId:selected.tariffId,date:selected.referenceDate}}:null;
      if(value){working.current=value;D(value);}
     }
-    if(detail&&working.current?.attempted){const value=await cloudServices.sharedRecords.getTariffCommand(scope,working.current.id,uid);if(alive.current&&value)R(value);}
+    if(detail&&working.current?.attempted){const value=await cloudServices.memberOffline.records.getTariffCommand(scope,working.current.id,uid);if(alive.current&&value)R(value);}
    }catch(e){if(alive.current)E(e.message);}finally{fetching=false;}
   }
   void load();const timer=setInterval(()=>{if(!lock.current&&AppState.currentState==='active')void load();},6000);return()=>{alive.current=false;clearInterval(timer);};
@@ -266,11 +266,11 @@ function TariffSelection({uid,route,title,go,back}){
   try{
    normalizeTariffRequest(working.current.payload);
    const next={...working.current,attempted:true};await persist(next);
-   const confirmed=await cloudServices.sharedRecords.submitTariffCommand(scope,next.id,next.payload,uid);
+   const confirmed=await cloudServices.memberOffline.records.submitTariffCommand(scope,next.id,next.payload,uid);
    if(alive.current)R(confirmed);
   }catch(e){
    if(working.current?.attempted)try{
-    const confirmed=await cloudServices.sharedRecords.getTariffCommand(scope,working.current.id,uid);
+    const confirmed=await cloudServices.memberOffline.records.getTariffCommand(scope,working.current.id,uid);
     if(confirmed&&confirmed.writerUid===uid&&JSON.stringify(confirmed.payload)===JSON.stringify(normalizeTariffRequest(working.current.payload))){if(alive.current)R(confirmed);return;}
     if(!confirmed)await persist({...working.current,attempted:false});
    }catch{}
@@ -285,9 +285,9 @@ function TariffSelection({uid,route,title,go,back}){
  const t=catalog?.tariffs.find(x=>x.storeId===route.storeId&&x.tariffId===route.itemId);
  const startNew=()=>{if(!t)return;R(null);E('');void persist({id:id(),payload:{storeId:t.storeId,tariffId:t.tariffId,date:t.referenceDate}}).catch(()=>{});};
  return <><Intro title={t?'Tarif '+t.code+' · '+t.formulaName:'Tarif'} kicker={title} caption={t?.storeName}/>
-  {row?<><Tile tint title={row.status==='applied'?'Tarif appliqué':row.status==='pending'?'En attente d’intégration':'À vérifier par le PDG'} detail={row.message||'Demande conservée en ligne.'}/><Tile title="Date d’effet demandée" detail={row.payload.date}/>
+  {row?<><Tile tint title={row.status==='applied'?'Tarif appliqué':row.status==='local'?'Enregistré localement · à synchroniser':row.status==='pending'?'En attente d’intégration':'À vérifier par le PDG'} detail={row.message||'Demande conservée en ligne.'}/><Tile title="Date d’effet demandée" detail={row.payload.date}/>
    <Action label="Retour aux dépenses" onPress={()=>go({...route,name:'shared-expense-costs',costKind:'feed'},{replace:true})}/>
-   {row.status!=='pending'&&t?<Action mode="quiet" label="Nouvelle application" onPress={startNew}/>:null}</>:t&&draft?<><Section>Prix du sac par âge</Section>
+   {!['pending','local'].includes(row.status)&&t?<Action mode="quiet" label="Nouvelle application" onPress={startNew}/>:null}</>:t&&draft?<><Section>Prix du sac par âge</Section>
    {t.stages.map(s=><Tile key={s.id} title={s.name+' · '+fmt(s.amount)} detail={'J'+s.from+(s.to===null?' et plus':' à J'+s.to)}/>)}
    <Field label="Date d’effet pour cette bande" value={draft.payload.date} onChangeText={v=>{if(!working.current?.attempted)void persist({...working.current,payload:{...working.current.payload,date:v}}).catch(()=>{});}} maxLength={10}/>
    <Text style={ui.note}>Date libre, y compris antérieure au tarif. Seule cette bande est concernée jusqu’au tarif suivant. Les corrections manuelles restent prioritaires.</Text>
@@ -300,7 +300,7 @@ function CostOverview({uid,route,title,go,manageTariff}){
  const scope={orgId:route.orgId,farmId:route.farmId,bandId:route.bandId},[summary,S]=useState(null),[error,E]=useState('');
  useEffect(()=>{
   let active=true,busy=false;
-  async function load(){if(!active||busy)return;busy=true;try{const value=await cloudServices.sharedRecords.getBandCosts(scope,uid);if(active){S(value);E('');}}catch(e){if(active){S(null);E(e.message);}}finally{busy=false;}}
+  async function load(){if(!active||busy)return;busy=true;try{const value=await cloudServices.memberOffline.records.getBandCosts(scope,uid);if(active){S(value);E('');}}catch(e){if(active){S(null);E(e.message);}}finally{busy=false;}}
   void load();const timer=setInterval(()=>{if(AppState.currentState==='active')void load();},15000);
   return()=>{active=false;clearInterval(timer);};
  },[uid,route.orgId,route.farmId,route.bandId]);
@@ -323,7 +323,7 @@ function Result({uid,route,title}){
  const scope={orgId:route.orgId,farmId:route.farmId,bandId:route.bandId};
  async function load(){
   if(busy.current)return;busy.current=true;L(true);
-  try{const result=await cloudServices.sharedRecords.getResult(scope,uid);if(alive.current){V(result);E('');}}
+  try{const result=await cloudServices.memberOffline.records.getResult(scope,uid);if(alive.current){V(result);E('');}}
   catch(e){if(alive.current){V(null);E(e.message);}}
   finally{busy.current=false;if(alive.current)L(false);}
  }
@@ -349,7 +349,7 @@ function ExpenseList({uid,route,title,writable,go}){
  async function load(more=false){
   if(busyRef.current)return;busyRef.current=true;B(true);E('');
   try{
-   const page=await cloudServices.sharedRecords.list(scope,'expense',more?cursor.current:null,uid);
+   const page=await cloudServices.memberOffline.records.list(scope,'expense',more?cursor.current:null,uid);
    const draftId=await Storage.getItem(pointer),draft=draftId?await Storage.getItem(draftPrefix(uid,scope)+'.'+draftId):null;
    if(alive.current){R(old=>more?[...new Map([...old,...page.items].map(r=>[r.date,r])).values()]:page.items);cursor.current=page.next;N(page.next);P(draft?draftId:null);if(page.invalid?.length)E('Certaines déclarations non conformes sont isolées.');}
   }catch(e){if(alive.current)E(e.message);}finally{busyRef.current=false;if(alive.current)B(false);}
@@ -373,25 +373,26 @@ function Entry({uid,route,writable:grantedWrite,title,band,back,go,manageInvento
  function persist(next){working.current=next;D(next);const task=tail.current.catch(()=>{}).then(()=>Storage.setItem(key,JSON.stringify(next)));tail.current=task;task.catch(()=>{if(alive.current)E('Le brouillon local n’a pas été confirmé. Réessayez avant de quitter.');});return task;}
  async function refreshHistory(){
   if(kind==='expense'||historyBusy.current)return;historyBusy.current=true;
-  try{let partial=false;const rows=await collectPages(async cursor=>{const page=await cloudServices.sharedRecords.list(scope,kind,cursor,uid);if(page.invalid?.length)partial=true;return page;});if(alive.current){let combined=rows;if(writable){try{const local=await periods.scopedDrafts(Storage,prefix,band.arrivalDate,date);const byDate=new Map(rows.map(r=>[r.date,r]));for(const r of local.valid)if(periods.shouldSend(kind,r.draft))byDate.set(r.date,{kind,date:r.date,payload:r.draft.payload});combined=[...byDate.values()];partial=partial||local.invalid.length>0;}catch{partial=true;}}if(alive.current){H(combined);HP(partial);}}}catch{if(alive.current)HP(true);}
-  if(kind==='report')try{const choices=await cloudServices.sharedRecords.getCatalog(scope,uid);if(alive.current)C(choices);}catch{}
+  try{let partial=false;const rows=await collectPages(async cursor=>{const page=await cloudServices.memberOffline.records.list(scope,kind,cursor,uid);if(page.invalid?.length)partial=true;return page;});if(alive.current){let combined=rows;if(writable){try{const local=await periods.scopedDrafts(Storage,prefix,band.arrivalDate,date);const byDate=new Map(rows.map(r=>[r.date,r]));for(const r of local.valid)if(periods.shouldSend(kind,r.draft))byDate.set(r.date,{kind,date:r.date,payload:r.draft.payload});combined=[...byDate.values()];partial=partial||local.invalid.length>0;}catch{partial=true;}}if(alive.current){H(combined);HP(partial);}}}catch{if(alive.current)HP(true);}
+  if(kind==='report')try{const choices=await cloudServices.memberOffline.records.getCatalog(scope,uid);if(alive.current)C(choices);}catch{}
   historyBusy.current=false;
  }
  async function load(){
   if(loadBusy.current)return;loadBusy.current=true;
   try{
    const stored=await Storage.getItem(key);let pending=stored?JSON.parse(stored):null;
-   const row=await cloudServices.sharedRecords.get(scope,kind,date,uid);
+   const row=await cloudServices.memberOffline.records.get(scope,kind,date,uid);
    if(!alive.current||lock.current)return;
    R(row);
    const receipt=await periods.readReview(Storage,key);let proposal=receipt?.proposal??null;
    try{
     if(receipt?.id){
-     const confirmed=await cloudServices.sharedRecords.getProposal(scope,kind,receipt.id,uid);
+     const confirmed=await cloudServices.memberOffline.records.getProposal(scope,kind,receipt.id,uid);
      if(confirmed){proposal=confirmed;if(!receipt.proposal||receipt.proposal.status!==confirmed.status)await periods.rememberReview(Storage,key,confirmed);}
     }
    }catch{/* A network error never marks an unconfirmed proposal as accepted. */}
    if(!alive.current||lock.current)return;
+   if(row?.localPending){proposal=null;V(null);M('Enregistré sur cet appareil. Synchronisation automatique au retour d’Internet.');}
    if(proposal){
     V(proposal);
     if(pending?.mutationId===proposal.id&&(!working.current||working.current.mutationId===pending.mutationId)&&await Storage.getItem(key)===stored){await Storage.removeItem(key);pending=null;dirty.current=false;}
@@ -418,7 +419,7 @@ function Entry({uid,route,writable:grantedWrite,title,band,back,go,manageInvento
   try{
    if(kind==='sale'&&!deleted&&!periods.shouldSend(kind,pending)){M('Aucune vente renseignée.');return;}
    await persist(pending);
-   const row=await cloudServices.sharedRecords.save(scope,kind,date,pending.payload,pending.mutationId,pending.baseRevision,uid,await periods.employeeSaveOptions(Storage,key));
+   const row=await cloudServices.memberOffline.records.save(scope,kind,date,pending.payload,pending.mutationId,pending.baseRevision,uid,await periods.employeeSaveOptions(Storage,key));
    if(row.reviewPending)await periods.rememberReview(Storage,key,row.proposal);
    await tail.current;
    await Storage.removeItem(key);
@@ -427,7 +428,8 @@ function Entry({uid,route,writable:grantedWrite,title,band,back,go,manageInvento
     dirty.current=false;R(row);
     const next=periods.refreshedDraft(null,row,()=>blank(kind),id,row.proposal);
     working.current=next;D(next);
-    if(row.reviewPending){V(row.proposal);M('Modification transmise au PDG. Enregistrement réussi.');}
+    if(row.localPending){V(null);M('Enregistré sur cet appareil. Synchronisation automatique au retour d’Internet.');}
+    else if(row.reviewPending){V(row.proposal);M('Modification transmise au PDG. Enregistrement réussi.');}
     else M('Enregistré en ligne et relu depuis Firebase.');
     if(kind==='sale'&&moves?.period.count===1)SS(true);
     void refreshHistory();
@@ -448,12 +450,12 @@ function Entry({uid,route,writable:grantedWrite,title,band,back,go,manageInvento
   lock.current=true;B(true);E('');M('');
   try{
    if(dirty.current)await persist({...working.current,attempted:true});await tail.current;
-   const result=await periods.savePeriodDrafts({storage:Storage,api:cloudServices.sharedRecords,scope,uid,kind,band,period:moves.period,alive:()=>alive.current});
+   const result=await periods.savePeriodDrafts({storage:Storage,api:cloudServices.memberOffline.records,scope,uid,kind,band,period:moves.period,alive:()=>alive.current});
    if(!alive.current)return;
-   const current=result.saved.find(r=>r.date===date)??result.proposed.find(r=>r.date===date);
+   const current=result.saved.find(r=>r.date===date)??result.proposed.find(r=>r.date===date)??result.queued?.find(r=>r.date===date);
    if(current){dirty.current=false;R(current);const next=periods.refreshedDraft(null,current,()=>blank(kind),id,current.proposal);working.current=next;D(next);if(current.reviewPending)V(current.proposal);}
    const conflict=result.failed.find(x=>x.date===date&&x.record);if(conflict)R(conflict.record);
-   M(result.saved.length+' jour(s) enregistré(s) et relu(s) en ligne.'+(result.proposed.length?' '+result.proposed.length+' modification(s) transmises pour validation du PDG.':'')+(result.empty.length?' '+result.empty.length+' brouillon(s) vide(s) conservé(s).':''));
+   M(result.saved.length+' jour(s) enregistré(s) et relu(s) en ligne.'+(result.queued?.length?' '+result.queued.length+' jour(s) enregistré(s) sur cet appareil, à synchroniser.':'')+(result.proposed.length?' '+result.proposed.length+' modification(s) transmises pour validation du PDG.':'')+(result.empty.length?' '+result.empty.length+' brouillon(s) vide(s) conservé(s).':''));
    if(result.failed.length)E(result.failed.map(r=>r.date+' : '+r.message).join('\n'));
    void refreshHistory();
   }catch(e){if(alive.current)E(e.message);}
@@ -472,7 +474,7 @@ function Entry({uid,route,writable:grantedWrite,title,band,back,go,manageInvento
  return <><Intro title={kindTitle[kind]} kicker={title} caption={(kind==='expense'?(payload.date??''):date)+(writable?' · Saisie partagée':' · Consultation')}/>
  {['report','sale'].includes(kind)?<View style={{alignSelf:'flex-end'}}><Action compact mode="quiet" label="Chat de cette journée" disabled={busy} onPress={openChat}/></View>:null}
  {moves?.period.count>1?<><View style={ui.pair}><Action compact mode="quiet" label="‹ Jour précédent" disabled={busy||!moves.previous} onPress={()=>moveDay(moves.previous)}/><Action compact mode="quiet" label="Jour suivant ›" disabled={busy||!moves.next} onPress={()=>moveDay(moves.next)}/></View><Text style={ui.note}>Jour {moves.number} · {moves.index} sur {moves.period.count}</Text></>:null}
- {record?<Text style={ui.muted}>Version en ligne : {record.revision}</Text>:null}
+ {record?.localPending?<Text style={ui.note}>Dernière saisie sur cet appareil · en attente de synchronisation{record.blocked?' · '+record.blocked:''}</Text>:record?<Text style={ui.muted}>Version en ligne : {record.revision}</Text>:null}
  {review?<Tile tint={review.status==='pending'} title={review.status==='pending'?'Modification en attente du PDG':review.status==='accepted'?'Modification acceptée':'Modification refusée'} detail={review.status==='pending'?'Votre dernière saisie a été enregistrée. Vous pouvez la modifier à nouveau. Le PDG choisira la version officielle.':review.status==='rejected'?'La version officielle a été conservée.':'Le PDG a validé la correction.'}/>:null}
  {kind==='expense'?<>
   {field('Date de la dépense','date')}{field('Libellé de la dépense','label')}{field('Montant (FCFA)','amount','number-pad')}
@@ -488,7 +490,7 @@ function Entry({uid,route,writable:grantedWrite,title,band,back,go,manageInvento
   {(payload.products??[]).map((p,i)=>writable?<View key={p.id??i} style={ui.box}>{catalog.length?<Action compact mode="outline" label="Choisir dans la pharmacie" onPress={()=>{CI(catalogIndex===i?null:i);Q('');}}/>:null}
    {catalogIndex===i?<><Field label="Rechercher un produit" value={search} onChangeText={Q}/>{catalog.filter(v=>v.name.toLowerCase().includes(search.toLowerCase())).slice(0,8).map((v,index)=><Tile key={v.catalogId??index} title={v.name} detail={v.unit??'Choisir g ou ml'} onPress={()=>{set('products',payload.products.map((x,n)=>n===i?{...x,name:v.name,catalogId:v.catalogId,unit:v.unit??x.unit??'g',quantity:v.unit&&x.unit&&v.unit!==x.unit?'':x.quantity,price:null,priceBasis:undefined}:x));CI(null);}}/>)}</>:null}
    <Field label={'Produit vétérinaire '+(i+1)} value={p.name??''} onChangeText={v=>set('products',payload.products.map((x,n)=>n===i?{...x,name:v,catalogId:undefined,price:null,priceBasis:undefined}:x))}/>
-   <VetPhotoPicker scope={scope} date={date} row={p} uid={uid} disabled={busy} onChange={fields=>{const current=working.current?.payload;if(current?.products.some(x=>x.id===p.id))change({...current,products:current.products.map(x=>x.id===p.id?{...x,...fields}:x)});}}/><Field label='Quantité consommée' value={text(p.quantity)} keyboardType='decimal-pad' onChangeText={v=>set('products',payload.products.map((x,n)=>n===i?{...x,quantity:v}:x))}/><View style={ui.pair}>{['g','ml'].map(unit=><Action key={unit} compact mode={p.unit===unit?'primary':'outline'} label={unit} onPress={()=>set('products',payload.products.map((x,n)=>n===i&&x.unit!==unit?{...x,unit,quantity:'',catalogId:undefined,price:null,priceBasis:undefined}:x))}/>)}</View>{manageInventory&&!p.catalogId?<Action compact mode='outline' label='Créer la fiche dans la pharmacie' onPress={()=>openProduct(p)}/>:null}<Action mode='quiet' label='Retirer le produit' onPress={()=>set('products',payload.products.filter((_,n)=>n!==i))}/></View>:<View key={p.id??i}><Tile title={vetPhoto.label(p)} detail={vetPhoto.quantityLabel(p)}/><VetPhoto scope={scope} date={date} row={p} uid={uid}/></View>)}
+   <VetPhotoPicker scope={scope} date={date} row={p} uid={uid} disabled={busy} onChange={fields=>{const current=working.current?.payload;if(current?.products.some(x=>x.id===p.id))change({...current,products:current.products.map(x=>x.id===p.id?{...x,...fields}:x)});}}/><Field label='Quantité consommée' value={text(p.quantity)} keyboardType='decimal-pad' onChangeText={v=>set('products',payload.products.map((x,n)=>n===i?{...x,quantity:v}:x))}/><View style={ui.pair}>{['g','ml'].map(unit=><Action key={unit} compact mode={p.unit===unit?'primary':'outline'} label={unit} onPress={()=>set('products',payload.products.map((x,n)=>n===i&&x.unit!==unit?{...x,unit,quantity:'',catalogId:undefined,price:null,priceBasis:undefined}:x))}/>)}</View>{manageInventory&&!p.catalogId?<Action compact mode='outline' label='Créer la fiche dans la pharmacie' onPress={()=>openProduct(p)}/>:null}<Action mode='quiet' label='Retirer le produit' onPress={()=>set('products',payload.products.filter((_,n)=>n!==i))}/></View>:<View key={p.id??i}><Tile title={vetPhoto.label(p)} detail={vetPhoto.quantityLabel(p)}/><VetPhoto member scope={scope} date={date} row={p} uid={uid}/></View>)}
   {writable?<Action mode='outline' label='Ajouter un produit vétérinaire' onPress={()=>set('products',[...(payload.products??[]),{id:id(),name:'',quantity:'',unit:'g',price:null}])}/>:null}
  </>:<>
   {totals?<Tile title="Cumul des ventes" detail={totals.quantity+' sujets · '+totals.net+' FCFA'}/>:<Text style={ui.muted}>Cumul en cours de chargement…</Text>}
