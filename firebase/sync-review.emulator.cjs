@@ -79,11 +79,40 @@ test('review existing record: distinct accounts, owner-only decision, exact hist
  await sync('report');assert.equal(getBand(state,scope).live,97);
  assert.equal((await ma.get(scope,'report',day,mid)).payload.deaths,2);
  // Sale modifications follow the same gate and do not alter report totals.
- const sp={lines:[{id:'line-1',label:'Client QA',quantity:1,unitPrice:3000,discount:0}]};
- await ma.save(scope,'sale',day,sp,'review-sale-new',null,mid,{reviewExisting:true});await sync('sale');
- const sp2=await ma.save(scope,'sale',day,{lines:[{...sp.lines[0],quantity:2}]},'review-sale-edit',1,mid,{reviewExisting:true});
- await sync('sale');assert.equal(getBand(state,scope).salesRecords[day].net,3000);assert.equal(sp2.proposal.status,'pending');
- await decision(byId(sp2.proposal.id),await api.get(scope,'sale',day,uid),true,'review-sale-accept');assert.equal(getBand(state,scope).salesRecords[day].net,6000);
+ const sp={lines:[{id:'line-1',label:'Client QA',quantity:5,unitPrice:3500,discount:0},{id:'line-blank',label:'',quantity:'',unitPrice:'',discount:'0'}]};
+ const saleSubmit=(qty,id,previousProposalId=null,rev=1)=>ma.save(scope,'sale',day,{lines:[{...sp.lines[0],quantity:qty}]},id,rev,mid,{reviewExisting:true,previousProposalId});
+ const original=await ma.save(scope,'sale',day,sp,'review-sale-new',null,mid,{reviewExisting:true});
+ assert.equal(original.payload.lines.length,1);
+ const repeated=await ma.save(scope,'sale',day,{lines:[{...sp.lines[0],id:'new-line-same-values'}]},'review-sale-repeat',null,mid,{reviewExisting:true});
+ assert.equal(repeated.revision,1);assert.equal(repeated.reviewPending,undefined);
+ await sync('sale');assert.equal(getBand(state,scope).salesRecords[day].net,17500);
+ const second=await saleSubmit(6,'review-sale-edit-2');
+ const duplicate=await saleSubmit(6,'review-sale-edit-duplicate',second.proposal.id);
+ assert.equal(duplicate.proposal.id,second.proposal.id);
+ const third=await saleSubmit(7,'review-sale-edit-3',second.proposal.id);
+ const fourth=await saleSubmit(8,'review-sale-edit-4',third.proposal.id);
+ await sync('sale');assert.equal(getBand(state,scope).salesRecords[day].net,17500);
+ const proposals=(await api.listProposals(scope,'sale',null,uid)).items;
+ assert.deepEqual(proposals.map(p=>p.payload.lines[0].quantity).sort((a,b)=>a-b),[6,7,8]);
+ assert.equal(byId(second.proposal.id).reviewStatus,'pending');
+ assert.equal(byId(third.proposal.id).reviewStatus,'pending');
+ assert.equal(byId(fourth.proposal.id).reviewStatus,'pending');
+ await decision(byId(third.proposal.id),await api.get(scope,'sale',day,uid),true,'review-sale-accept');
+ assert.equal(getBand(state,scope).salesRecords[day].net,24500);
+ assert.equal((await ma.getProposal(scope,'sale',third.proposal.id,mid)).status,'accepted');
+ assert.equal((await ma.getProposal(scope,'sale',fourth.proposal.id,mid)).status,'pending');
+ // A lost initial-save response, retried after the PDG approved a later change,
+ // must return the official state rather than create a spurious new proposal.
+ const repeatAfterReview=await ma.save(scope,'sale',day,sp,'review-sale-new',null,mid,{reviewExisting:true});
+ assert.equal(repeatAfterReview.revision,2);assert.equal(repeatAfterReview.reviewPending,undefined);
+ assert.equal((await api.listProposals(scope,'sale',null,uid)).items.length,3);
+ // Two concurrent first declarations for a single day: exactly one canonical record,
+ // the competing content becomes a pending proposal instead of a compare error.
+ const raceDate='2026-12-04';
+ const race=await Promise.all([5,6].map(q=>ma.save(scope,'sale',raceDate,{lines:[{...sp.lines[0],quantity:q}]},'review-sale-race-'+q,null,mid,{reviewExisting:true})));
+ assert.equal(race.filter(x=>x.reviewPending).length,1);assert.equal(race.filter(x=>!x.reviewPending).length,1);
+ assert.equal((await api.get(scope,'sale',raceDate,uid)).revision,1);
+ assert.equal((await api.listProposals(scope,'sale',null,uid)).items.length,4);
  await join(owner).respond(request.id,'accepted','Lecture uniquement',uid,{...grant,rights:grant.rights.filter(x=>!x.endsWith('.write'))});
  await assert.rejects(submit(9,'review-no-write',4),/Droits/);
 });

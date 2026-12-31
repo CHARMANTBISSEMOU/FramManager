@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const a=require('../access/model.cjs'),profile=require('../access/local-profile.cjs'),reports=require('../reports/model.cjs');
 const {syncOwnerScope}=require('./owner-sync.cjs'),{getBand}=require('./reconcile.cjs');
-const {groups,markSeen,canRestore}=require('./audit.cjs');
+const {groups,markSeen,canRestore,currentEntryStatus}=require('./audit.cjs');
 const scope={orgId:'org',farmId:'farm',bandId:'band'},uid='owner',d1='2026-12-02',d2='2026-12-03';
 function fixture(){
  let s=profile.createLocalProfile(a.initialState(),'local-owner-001','PDG fictif');
@@ -30,7 +30,8 @@ test('recover all immutable revisions, group unique days by author, preserve pri
 test('a missing server revision cannot silently acknowledge the latest record',async()=>{
  let s=fixture();const latest=row(d1,3,'member',3);
  const api={list:async()=>({items:[latest],next:null}),listVersions:async()=>({items:[latest],next:null})};
- await assert.rejects(syncOwnerScope({api,scope,kind:'report',uid,getState:()=>s,commit:async f=>s=f(s)}),/Historique distant incomplet/);
+ const result=await syncOwnerScope({api,scope,kind:'report',uid,getState:()=>s,commit:async f=>s=f(s)});
+ assert.match(result.conflicts[0].error,/Historique distant incomplet/);
  assert.equal(getBand(s,scope).live,100);assert.equal(groups(s).length,0);
 });
 test('restoring an overwritten report publishes a new revision; newly declared report is reversed with no active record',async()=>{
@@ -49,4 +50,27 @@ test('restoring an overwritten report publishes a new revision; newly declared r
  await sync();assert.equal(getBand(s,scope).live,99);
  await assert.rejects(require('./audit.cjs').restoreChange({...opts,state:s,row:g.rows.find(x=>x.date===d1),mutationId:'restore-three'}),/changé/);
  assert.equal(groups(s)[0].rows.filter(x=>x.restoredBy).length,2);
+});
+
+test('read alerts and pending decisions remain separate and opening one entry does not mark every day',()=>{
+ let s=fixture();
+ const props=[{id:'p1',kind:'report',date:d1,observedRevision:1,baseRevision:1,writerUid:'member',payload:{deaths:3,sacks:1,products:[]},previous:{deaths:2,sacks:1,products:[]},status:'pending',createdAt:'2026-12-05T01:00:00Z'},{id:'p2',kind:'report',date:d2,observedRevision:1,baseRevision:1,writerUid:'member',payload:{deaths:4,sacks:1,products:[]},previous:{deaths:2,sacks:1,products:[]},status:'pending',createdAt:'2026-12-06T01:00:00Z'}];
+ s=require('./audit.cjs').auditProposals(s,scope,props,uid,[{orgId:'org',requesterUid:'member',name:'Solange'}]);
+ let g=groups(s)[0];assert.equal(g.author,'Solange');assert.equal(g.pendingCount,2);assert.deepEqual(g.unreadDays,[d1,d2]);
+ assert.equal(require('../alerts/model.cjs').alertSummary(s).count,1);
+ s=markSeen(s,scope,[g.rows.find(r=>r.day===d1).id]);
+ g=groups(s)[0];assert.deepEqual(g.unreadDays,[d2]);assert.equal(g.pendingCount,2);
+ s=markSeen(s,scope,[g.rows.find(r=>r.day===d2).id]);
+ g=groups(s)[0];assert.deepEqual(g.unreadDays,[]);assert.equal(g.pendingCount,2);
+ assert.equal(require('../alerts/model.cjs').alertSummary(s).count,0);
+});
+test('alert route opens only an actual locally integrated revision',async()=>{
+ let s=fixture();const sale={kind:'sale',date:d1,revision:1,mutationId:'test-sale-1',writerUid:'member',payload:{lines:[{id:'sale-1',quantity:5,unitPrice:3500,discount:0,net:17500}]}};
+ s=require('./audit.cjs').auditVersions(s,scope,[sale],uid,[{orgId:'org',requesterUid:'member',name:'Solange'}],0);
+ const r=groups(s)[0].rows[0];assert.equal(currentEntryStatus(getBand(s,scope),r),'missing');
+ s=require('./reconcile.cjs').receiveRecord(s,scope,sale);
+ assert.equal(currentEntryStatus(getBand(s,scope),r),'ready');
+ const deleted={...sale,revision:2,mutationId:'test-sale-deleted',payload:{deleted:true}};
+ s=require('./reconcile.cjs').receiveRecord(s,scope,deleted);
+ assert.equal(currentEntryStatus(getBand(s,scope),r),'deleted');
 });

@@ -1,7 +1,7 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {AppState} from 'react-native';
 import {cloudServices} from '../cloudBackup/services';
-const {scopesFor,statusScopesFor,stockScopesFor,syncOwnerScope,syncOwnerProposals,historicalReviewScopes}=require('./owner-sync.cjs');
+const {scopesFor,statusScopesFor,stockScopesFor,syncOwnerScope,syncOwnerProposals,historicalReviewScopes,prioritizeScopes,pendingSignature}=require('./owner-sync.cjs');
 const {reportCatalog}=require('./catalog.cjs');
 const {bandResult}=require('./result.cjs');
 const {summarizeCosts}=require('./cost-summary.cjs');
@@ -9,9 +9,9 @@ const {farmStock}=require('./inventory-view.cjs');
 const {ownedStockScopes,syncStockCommands}=require('./stock-sync.cjs');
 const {getBand}=require('./reconcile.cjs');
 const {tariffScopesFor,tariffWriterAllowed,bandTariffCatalog,syncTariffRequests}=require('./tariffs.cjs');
-export default function useOwnerSync(state,commit,directory,ready){
- const latest=useRef({state,commit,directory}),running=useRef(false),[status,S]=useState({conflicts:[],error:null,checkedAt:null});
- latest.current={state,commit,directory};
+export default function useOwnerSync(state,commit,directory,ready,route){
+ const latest=useRef({state,commit,directory,route}),running=useRef(false),trigger=useRef(null),again=useRef(false),lastStart=useRef(0),[status,S]=useState({conflicts:[],error:null,checkedAt:null});
+ latest.current={state,commit,directory,route};
  const uid=cloudServices?.auth.getCurrentUser()?.uid;
  const scopeKey=JSON.stringify([scopesFor(state,directory.received??[],uid),statusScopesFor(state,directory.received??[],uid),stockScopesFor(state,directory.received??[],uid),ownedStockScopes(state,uid),tariffScopesFor(state,directory.received??[],uid)]);
  useEffect(()=>{
@@ -19,8 +19,9 @@ export default function useOwnerSync(state,commit,directory,ready){
   let active=true;const catalogs=new Map(),records=new Map();
   S({conflicts:[],error:null,checkedAt:null});
   const run=async()=>{
-   if(!active||!ready||!uid||!cloudServices||running.current||AppState.currentState!=='active')return;
-   running.current=true;
+   if(!active||!ready||!uid||!cloudServices||AppState.currentState!=='active')return;
+   if(running.current){again.current=true;return;}
+   running.current=true;lastStart.current=Date.now();
    const alive=()=>active&&cloudServices.auth.getCurrentUser()?.uid===uid;
    let conflicts=[],error=null;
    try{
@@ -30,16 +31,7 @@ export default function useOwnerSync(state,commit,directory,ready){
      const key='status:'+JSON.stringify(scope),prior=catalogs.get(key);
      try{if(prior?.signature!==status||Date.now()-prior.checkedAt>300000){await cloudServices.sharedRecords.publishBandStatus(scope,status,uid);catalogs.set(key,{signature:status,checkedAt:Date.now()});}}catch(e){error=e.message;}
     }
-    for(const scope of tariffScopesFor(latest.current.state,latest.current.directory.received??[],uid)){
-     if(!alive())return;
-     try{
-      const result=await syncTariffRequests({api:cloudServices.sharedRecords,scope,uid,getState:()=>latest.current.state,commit:async f=>{const next=await latest.current.commit(f);latest.current.state=next;return next;},alive,authorized:writer=>tariffWriterAllowed(latest.current.directory.received??[],scope,writer)});
-      if(result.needsReview||result.invalid)error='Des demandes de tarif nécessitent une vérification.';
-      const value=bandTariffCatalog(latest.current.state,scope),key='tariffs:'+JSON.stringify(scope),signature=JSON.stringify(value),prior=catalogs.get(key);
-      if(prior?.signature!==signature||Date.now()-prior.checkedAt>300000){await cloudServices.sharedRecords.publishTariffs(scope,value,uid);catalogs.set(key,{signature,checkedAt:Date.now()});}
-     }catch(e){error=e.message;}
-    }
-    const scopes=scopesFor(latest.current.state,latest.current.directory.received??[],uid);
+    const scopes=prioritizeScopes(scopesFor(latest.current.state,latest.current.directory.received??[],uid),latest.current.route);
     for(const {scope,kinds} of scopes)for(const kind of kinds){
      if(!alive())return;
      try{
@@ -59,6 +51,15 @@ export default function useOwnerSync(state,commit,directory,ready){
         if(prior?.signature!==signature||Date.now()-prior.checkedAt>300000){await cloudServices.sharedRecords.publishBandCosts(scope,data,uid);catalogs.set(key,{signature,checkedAt:Date.now()});}}
       }
 
+     }catch(e){error=e.message;}
+    }
+    for(const scope of tariffScopesFor(latest.current.state,latest.current.directory.received??[],uid)){
+     if(!alive())return;
+     try{
+      const result=await syncTariffRequests({api:cloudServices.sharedRecords,scope,uid,getState:()=>latest.current.state,commit:async f=>{const next=await latest.current.commit(f);latest.current.state=next;return next;},alive,authorized:writer=>tariffWriterAllowed(latest.current.directory.received??[],scope,writer)});
+      if(result.needsReview||result.invalid)error='Des demandes de tarif nécessitent une vérification.';
+      const value=bandTariffCatalog(latest.current.state,scope),key='tariffs:'+JSON.stringify(scope),signature=JSON.stringify(value),prior=catalogs.get(key);
+      if(prior?.signature!==signature||Date.now()-prior.checkedAt>300000){await cloudServices.sharedRecords.publishTariffs(scope,value,uid);catalogs.set(key,{signature,checkedAt:Date.now()});}
      }catch(e){error=e.message;}
     }
     // Previously shared bands which no longer have active grants retain
@@ -93,11 +94,17 @@ export default function useOwnerSync(state,commit,directory,ready){
       if(prior?.signature!==signature||Date.now()-prior.checkedAt>300000){await cloudServices.sharedRecords.publishFarmStock(scope,stock,uid);catalogs.set(key,{signature,checkedAt:Date.now()});}
      }catch(e){error=e.message;}
     }
-   }finally{running.current=false;if(alive())S({conflicts,error,checkedAt:Date.now()});}
+   }finally{running.current=false;if(alive())S({conflicts,error,checkedAt:Date.now()});if(again.current){again.current=false;trigger.current?.();}}
   };
-  const timer=setTimeout(run,1000),period=setInterval(run,12000);
+  let requested=null;
+  const request=()=>{if(!active||requested)return;requested=setTimeout(()=>{requested=null;void run();},Math.max(100,1800-(Date.now()-lastStart.current)));};
+  trigger.current=request;
+  const timer=setTimeout(run,500),period=setInterval(()=>{if(!running.current)void run();},10000);
   const focus=AppState.addEventListener('change',v=>{if(v==='active')void run();});
-  return()=>{active=false;clearTimeout(timer);clearInterval(period);focus.remove();};
+  return()=>{active=false;clearTimeout(timer);clearTimeout(requested);clearInterval(period);focus.remove();if(trigger.current===request)trigger.current=null;};
  },[ready,uid,scopeKey]);
+ const pending=useMemo(()=>pendingSignature(state,directory.received??[],uid),[state,scopeKey,uid]);
+ const routeKey=JSON.stringify([route?.name,route?.orgId,route?.farmId,route?.bandId,route?.date,route?.saleDate]);
+ useEffect(()=>{trigger.current?.();},[pending,routeKey]);
  return status;
 }

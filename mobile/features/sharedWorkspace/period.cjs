@@ -1,11 +1,12 @@
 'use strict';
 const reports=require('../reports/model.cjs');
 const {validDate,normalize}=require('./records.cjs');
+const sales=require('../sales/model.cjs');
 const draftPrefix=(uid,scope,kind)=>'frammanager.shared.draft.'+[uid,scope.orgId,scope.farmId,scope.bandId,kind,''].join('.');
 const dateKey=(prefix,date)=>prefix+date;
 const reviewKey=key=>key+'.review';
 async function rememberReview(storage,key,proposal){
- if(proposal?.id)await storage.setItem(reviewKey(key),JSON.stringify({id:proposal.id}));
+ if(proposal?.id)await storage.setItem(reviewKey(key),JSON.stringify({id:proposal.id,...(proposal.payload?{proposal}: {})}));
 }
 const recordedDates=rows=>Object.fromEntries(rows.filter(x=>x&&validDate(x.date)&&!x.payload?.deleted).map(x=>[x.date,true]));
 function selectedPeriod(band,start,end){
@@ -17,10 +18,16 @@ function dayMoves(band,selection,date){
  return {period:p,number:reports.bandDay(band,date),index:reports.bandDay(band,date)-reports.bandDay(band,p.start)+1,
   previous:date>p.start?reports.addDays(date,-1):null,next:date<p.end?reports.addDays(date,1):null};
 }
-const present=v=>String(v??'').trim()!=='';
+async function readReview(storage,key){
+ try{const value=JSON.parse(await storage.getItem(reviewKey(key))||'null');return value&&typeof value.id==='string'?value:null;}catch{return null;}
+}
+async function employeeSaveOptions(storage,key){
+ const receipt=await readReview(storage,key);
+ return {reviewExisting:true,...(receipt?.id?{previousProposalId:receipt.id}:{})};
+}
 function shouldSend(kind,draft){
  if(kind==='report')return draft.baseRevision!==null||reports.reportEntered(draft.payload);
- if(kind==='sale')return (draft.payload?.lines??[]).some(l=>[l.label,l.quantity,l.unitPrice].some(present)||Number(l.discount)>0);
+ if(kind==='sale')return sales.saleEntered(draft.payload?.lines??[]);
  return false;
 }
 async function scopedDrafts(storage,prefix,start,end){
@@ -49,10 +56,13 @@ async function savePeriodDrafts({storage,api,scope,kind,uid,band,period,alive=()
   try{
    if(!shouldSend(kind,row.draft)){empty.push(row.date);continue;}
    normalize(kind,row.date,row.draft.payload); // reject malformed declarations before transmission
-   const result=await api.save(scope,kind,row.date,row.draft.payload,row.draft.mutationId,row.draft.baseRevision,uid,{reviewExisting:true});
+   const attempted=JSON.stringify({...row.draft,attempted:true});
+   if(await storage.getItem(row.key)!==row.raw){failed.push({date:row.date,message:'Brouillon actualisé, conservé.'});continue;}
+   await storage.setItem(row.key,attempted);
+   const result=await api.save(scope,kind,row.date,row.draft.payload,row.draft.mutationId,row.draft.baseRevision,uid,await employeeSaveOptions(storage,row.key));
    if(result.reviewPending)await rememberReview(storage,row.key,result.proposal);
    // Never delete a draft that changed on another screen during transmission.
-   if(await storage.getItem(row.key)===row.raw)await storage.removeItem(row.key);
+   if(await storage.getItem(row.key)===attempted)await storage.removeItem(row.key);
    (result.reviewPending?proposed:saved).push(result);
   }catch(e){failed.push({date:row.date,message:e.message||'Transmission non confirmée.',...(e.code==='conflict'?{conflict:true,record:e.record}: {})});}
  }
@@ -61,9 +71,11 @@ async function savePeriodDrafts({storage,api,scope,kind,uid,band,period,alive=()
 // Polling is not a new form: keep the exact draft object and line IDs
 // while the remote revision is unchanged, even if the user has focused a blank
 // input but has not typed yet. A new ID would remount the native TextInput.
-function refreshedDraft(current,row,makeBlank,makeId){
- const baseRevision=row?.revision??null;
- if(current&&current.baseRevision===baseRevision)return current;
- return {payload:row?.payload??makeBlank(),baseRevision,mutationId:makeId()};
+function refreshedDraft(current,row,makeBlank,makeId,proposal){
+ const pending=proposal?.status==='pending'&&proposal.payload?proposal:null;
+ const baseRevision=row?.revision??pending?.observedRevision??null;
+ const sourceProposalId=pending?.id??null;
+ if(current&&current.baseRevision===baseRevision&&(current.sourceProposalId??null)===sourceProposalId)return current;
+ return {payload:pending?.payload??row?.payload??makeBlank(),baseRevision,mutationId:makeId(),...(sourceProposalId?{sourceProposalId}: {})};
 }
-module.exports={draftPrefix,dateKey,reviewKey,rememberReview,recordedDates,selectedPeriod,dayMoves,shouldSend,scopedDrafts,savePeriodDrafts,refreshedDraft};
+module.exports={draftPrefix,dateKey,reviewKey,rememberReview,readReview,employeeSaveOptions,recordedDates,selectedPeriod,dayMoves,shouldSend,scopedDrafts,savePeriodDrafts,refreshedDraft};

@@ -20,6 +20,7 @@ import ModuleIcon from './features/navigation/ModuleIcon';
 import LinkScreens from './features/moduleLinks/LinkScreens';
 import CompanyChat from './features/companyChat/CompanyChat';
 import ContextChat from './features/companyChat/ContextChat';
+import useChatInbox from './features/companyChat/useChatInbox';
 import Alerts from './features/alerts/Alerts';
 import OwnerAudit from './features/alerts/OwnerAudit';
 import useDirectoryAlerts from './features/publicDirectory/useDirectoryAlerts';
@@ -100,14 +101,15 @@ function Parcours({updateReady}) {
  const tabs=navigation.entries(state,route),tab=navigation.selected(route);
  const showTabs=navigation.mayShowBar(route);
  const directoryAlerts=useDirectoryAlerts(state,!storageLoading&&!storageMessage);
- const ownerSync=useOwnerSync(state,commit,directoryAlerts,!storageLoading&&!storageMessage);
+ const ownerSync=useOwnerSync(state,commit,directoryAlerts,!storageLoading&&!storageMessage,route);
+ const chatInbox=useChatInbox(state,directoryAlerts,!storageLoading&&!storageMessage,route);
  const inboxCount=alertSummary(state).count+directoryAlerts.count+ownerSync.conflicts.length;
  const {width,fontScale}=useWindowDimensions();
  const columns=navigation.tabColumns(width,tabs.length,fontScale*getLevel(state.devicePreferences?.textSize).factor);
  const onTab=entry=>{
   if(entry.kind==='home'){if(!isHome)reset();return;}
   if(route.name===entry.route.name&&['settings','alerts'].includes(entry.kind))return;
-  if(route.name==='company-chat'&&entry.kind==='chat'&&!route.orgId)return;
+  if(route.name==='company-chat'&&entry.kind==='chat'&&!route.orgId&&!route.legacyLocal)return;
   if(route.name==='module-hub'&&route.kind===entry.kind&&!route.orgId&&!route.farmId&&!route.subject)return;
   go(entry.route);
  };
@@ -126,19 +128,19 @@ function Parcours({updateReady}) {
   {storageMessage&&<Text accessibilityRole="alert" style={ui.note}>{storageMessage}</Text>}
   <ScrollView key={idOf(route)} keyboardShouldPersistTaps="handled" contentContainerStyle={[ui.body,isHome&&ui.homeBody]}>
    <Extensions key={'extensions/'+idOf(route)} state={state} route={route} commit={commit} go={go} back={back} GuideNarration={GuideNarration}>
-   {route.name==='shared-conflict'?<ConflictScreen key={idOf(route)} state={state} route={route} commit={commit} back={back}/>:route.name.startsWith('shared-')?<SharedScreens key={idOf(route)} route={route} go={go} back={back}/>:route.name.startsWith('partners-')?<Partners key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:route.name==='module-hub'?<ModuleHub state={state} route={route} go={go}/>:route.name.startsWith('owner-audit')?<OwnerAudit key={idOf(route)} state={state} route={route} go={go} commit={commit}/>:route.name==='alerts'?<Alerts state={state} go={go} directoryAlerts={directoryAlerts} ownerSync={ownerSync}/>:route.name==='company-chat-context'?<ContextChat key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit} directoryAlerts={directoryAlerts}/>:route.name.startsWith('company-chat')?<CompanyChat key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:route.name.startsWith('module-link')?<LinkScreens key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:route.name.startsWith('store-ops-')?<StoreOps key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:route.name.startsWith('feed-forecast')?<FeedForecast key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:route.name.startsWith('vet-forecast')?<VetForecast key={idOf(route)} state={state} route={route} go={go} back={back}/>:route.name.startsWith('feed-')?<FeedStores key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:route.name.startsWith('inventory-')?<Inventory key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:salesRoute?<Sales key={idOf(route)} ref={salesRef} state={state} route={route} go={go} back={back} commit={commit}/>:(route.name.startsWith('report')||route.name.startsWith('expense'))?<Reports key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:['band-settings','band-participants','band-formula','band-initial','band-adjustment'].includes(route.name)?<BandSettings key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:<AccessScreens key={idOf(route)} state={state} route={route} go={go} back={back} reset={reset} commit={commit} directoryAlerts={directoryAlerts}/>}
+   {route.name==='shared-conflict'?<ConflictScreen key={idOf(route)} state={state} route={route} commit={commit} back={back}/>:route.name.startsWith('shared-')?<SharedScreens key={idOf(route)} route={route} go={go} back={back}/>:route.name.startsWith('partners-')?<Partners key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:route.name==='module-hub'?<ModuleHub state={state} route={route} go={go}/>:route.name.startsWith('owner-audit')?<OwnerAudit key={idOf(route)} state={state} route={route} go={go} commit={commit}/>:route.name==='alerts'?<Alerts state={state} go={go} directoryAlerts={directoryAlerts} ownerSync={ownerSync}/>:route.name==='company-chat-context'?<ContextChat key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit} directoryAlerts={directoryAlerts} chatInbox={chatInbox}/>:route.name.startsWith('company-chat')?<CompanyChat key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit} chatInbox={chatInbox}/>:route.name.startsWith('module-link')?<LinkScreens key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:route.name.startsWith('store-ops-')?<StoreOps key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:route.name.startsWith('feed-forecast')?<FeedForecast key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:route.name.startsWith('vet-forecast')?<VetForecast key={idOf(route)} state={state} route={route} go={go} back={back}/>:route.name.startsWith('feed-')?<FeedStores key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:route.name.startsWith('inventory-')?<Inventory key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:salesRoute?<Sales key={idOf(route)} ref={salesRef} state={state} route={route} go={go} back={back} commit={commit}/>:(route.name.startsWith('report')||route.name.startsWith('expense'))?<Reports key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:['band-settings','band-participants','band-formula','band-initial','band-adjustment'].includes(route.name)?<BandSettings key={idOf(route)} state={state} route={route} go={go} back={back} commit={commit}/>:<AccessScreens key={idOf(route)} state={state} route={route} go={go} back={back} reset={reset} commit={commit} directoryAlerts={directoryAlerts}/>}
    </Extensions>
   </ScrollView>
   {showTabs&&<View accessibilityRole="tablist" style={{flexDirection:'row',flexWrap:'wrap',backgroundColor:colors.white,borderTopColor:colors.line,borderTopWidth:1}}>
    {tabs.map(entry=><Pressable key={entry.kind} accessibilityRole="tab"
-    accessibilityLabel={entry.kind==='alerts'&&inboxCount?entry.label+' · '+inboxCount+' demande(s)':entry.label}
+    accessibilityLabel={entry.kind==='alerts'&&inboxCount?entry.label+' · '+inboxCount+' demande(s)':entry.kind==='chat'&&chatInbox.unread?entry.label+' · '+chatInbox.unread+' message(s) non lu(s)':entry.label}
     accessibilityState={{selected:tab===entry.kind}} onPress={()=>onTab(entry)} style={({pressed})=>({
      width:(100/columns)+'%',alignItems:'center',justifyContent:'center',minHeight:50,paddingHorizontal:2,paddingVertical:4,
      backgroundColor:pressed?colors.soft:colors.white,
     })}>
     <View style={{minHeight:23,position:'relative'}}>
      <ModuleIcon kind={entry.kind} color={tab===entry.kind?colors.navy:colors.quiet}/>
-     {entry.kind==='alerts'&&inboxCount>0&&<View accessible={false} importantForAccessibility="no" style={{position:'absolute',right:-3,top:0,minWidth:17,height:17,paddingHorizontal:2,borderRadius:9,backgroundColor:colors.red,justifyContent:'center',alignItems:'center'}}><Text style={{fontSize:10,color:colors.white,fontWeight:'bold'}}>{inboxCount>99?'99+':String(inboxCount)}</Text></View>}
+     {((entry.kind==='alerts'&&inboxCount>0)||(entry.kind==='chat'&&chatInbox.unread>0))&&<View accessible={false} importantForAccessibility="no" style={{position:'absolute',right:-3,top:0,minWidth:17,height:17,paddingHorizontal:2,borderRadius:9,backgroundColor:colors.red,justifyContent:'center',alignItems:'center'}}><Text style={{fontSize:10,color:colors.white,fontWeight:'bold'}}>{(entry.kind==='chat'?chatInbox.unread:inboxCount)>99?'99+':String(entry.kind==='chat'?chatInbox.unread:inboxCount)}</Text></View>}
     </View>
     <Text style={{textAlign:'center',fontSize:11,color:tab===entry.kind?colors.navy:colors.quiet,fontWeight:tab===entry.kind?'800':'500'}}>{entry.label}</Text>
    </Pressable>)}

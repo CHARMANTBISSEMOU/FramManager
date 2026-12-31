@@ -1,4 +1,4 @@
-import React,{forwardRef,useImperativeHandle,useRef,useState} from 'react';
+import React,{forwardRef,useEffect,useImperativeHandle,useRef,useState} from 'react';
 import { Alert, Image, Platform, View } from 'react-native';
 import { Text, TextInput } from '../layout/AppText';
 import * as Print from 'expo-print';
@@ -66,6 +66,13 @@ const Sales=forwardRef(function Sales({state,route,go,back,commit},ref){
  const [start,setStart]=useState(firstDay),[end,setEnd]=useState(firstDay);
  const [lines,setLines]=useState(()=>b?sales.saleDraft(b,when,id):[]);
  const latest=useRef(lines),changeFlag=useRef(false),saving=useRef(false),chatOpening=useRef(false);
+ const storedSale=b?.salesRecords?.[date],storedDraft=b?.saleDrafts?.[date];
+ const sourceSignature=JSON.stringify([storedSale??null,storedDraft??null]);
+ useEffect(()=>{
+  if(!b||!['sales-edit','sales-read'].includes(route.name)||changeFlag.current||saving.current)return;
+  const restored=sales.saleDraft(b,date,id);
+  latest.current=restored;setLines(restored);
+ },[sourceSignature,date,route.name]);
  const [filter,setFilter]=useState(route.filter??'all'),[filterOpen,setFilterOpen]=useState(false);
  const [kind,setKind]=useState(route.kind??'band'),[person,setPerson]=useState(route.person??null);
  const entry=b?.participants?.find(p=>p.id===route.person);
