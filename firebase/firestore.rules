@@ -384,7 +384,7 @@ service cloud.firestore {
       }
       function validPhoto(d) {
         return d.keys().hasOnly(['photoB64','mutationId','writerUid','createdAt'])
-          && d.photoB64 is string && d.photoB64.size() >= 20 && d.photoB64.size() <= 160000
+          && d.photoB64 is string && d.photoB64.size() >= 20 && d.photoB64.size() <= 600000
           && d.photoB64.matches('^/9j/[A-Za-z0-9+/]*={0,2}$')
           && d.mutationId is string && d.mutationId.matches('^[A-Za-z0-9_-]{8,100}$')
           && d.writerUid == request.auth.uid && d.createdAt == request.time;

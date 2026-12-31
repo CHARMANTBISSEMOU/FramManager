@@ -5,7 +5,7 @@ const {Inflate}=require('./vendor/pako-inflate.cjs');
 const MAX_INPUT_BYTES=8*1024*1024,MAX_PHOTO_B64=48000,MAX_DIM=6000,MAX_PIXELS=12000000,MAX_EDGE=256;
 const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 const fail=()=>{throw Error('Photo trop volumineuse ou format non pris en charge. Choisissez une image JPEG ou PNG plus petite.');};
-const safeDimensions=(width,height)=>Number.isInteger(width)&&Number.isInteger(height)&&width>0&&height>0&&width<=MAX_DIM&&height<=MAX_DIM&&width*height<=MAX_PIXELS;
+const safeDimensions=(width,height,maxDim=MAX_DIM,maxPixels=MAX_PIXELS)=>Number.isInteger(width)&&Number.isInteger(height)&&width>0&&height>0&&width<=maxDim&&height<=maxDim&&width*height<=maxPixels;
 function b64(bytes){
  let out='';
  for(let i=0;i<bytes.length;i+=3){
@@ -68,7 +68,7 @@ const crcTable=new Uint32Array(256);
 for(let n=0;n<256;n++){let c=n;for(let i=0;i<8;i++)c=c&1?(0xedb88320^(c>>>1)):(c>>>1);crcTable[n]=c>>>0;}
 function crc32(a,start,end){let c=0xffffffff;for(let i=start;i<end;i++)c=crcTable[(c^a[i])&255]^(c>>>8);return (c^0xffffffff)>>>0;}
 function paeth(a,b,c){const p=a+b-c,pa=Math.abs(p-a),pb=Math.abs(p-b),pc=Math.abs(p-c);return pa<=pb&&pa<=pc?a:pb<=pc?b:c;}
-function decodePng(bytes){
+function decodePng(bytes,maxDim=MAX_DIM,maxPixels=MAX_PIXELS){
  let off=8,width,height,depth,type,interlace,channels,palette=null,trns=null,seenIDAT=false,idatEnded=false,ended=false,parts=[],compressedLength=0;
  const types={0:[1,2,4,8,16],2:[8,16],3:[1,2,4,8],4:[8,16],6:[8,16]};
  const channelCount={0:1,2:3,3:1,4:2,6:4};
@@ -83,7 +83,7 @@ function decodePng(bytes){
    case 'IHDR':
     if(chunks!==1||n!==13)fail();
     width=u32(data,0);height=u32(data,4);depth=data[8];type=data[9];interlace=data[12];channels=channelCount[type];
-    if(!safeDimensions(width,height)||!types[type]?.includes(depth)||data[10]!==0||data[11]!==0||interlace>1)fail();
+    if(!safeDimensions(width,height,maxDim,maxPixels)||!types[type]?.includes(depth)||data[10]!==0||data[11]!==0||interlace>1)fail();
     break;
    case 'PLTE':
     if(palette||seenIDAT||!n||n%3||n>768||type===0||type===4||type===3&&n/3>2**depth)fail();
@@ -107,7 +107,7 @@ function decodePng(bytes){
  const info=passes.map(([x,y,dx,dy])=>({x,y,dx,dy,pw:Math.max(0,Math.ceil((width-x)/dx)),ph:Math.max(0,Math.ceil((height-y)/dy))})).filter(p=>p.pw&&p.ph);
  let expected=0;
  for(const p of info){p.rowBytes=Math.ceil(p.pw*channels*depth/8);expected+=(p.rowBytes+1)*p.ph;}
- if(expected>MAX_PIXELS*8+MAX_DIM*8)fail();
+ if(expected>maxPixels*8+maxDim*8)fail();
  const compressed=new Uint8Array(compressedLength);let cursor=0;
  for(const data of parts){compressed.set(data,cursor);cursor+=data.length;}
  const raw=new Uint8Array(expected);let produced=0;
@@ -187,15 +187,18 @@ function resize(image,edge){
  }
  return {width,height,data};
 }
-function makeThumbnail(bytes,maxEdge=MAX_EDGE,maxBytes=MAX_PHOTO_B64){
+function makeThumbnail(bytes,maxEdge=MAX_EDGE,maxBytes=MAX_PHOTO_B64,limits=null){
+ const maxInput=limits?.maxInput??MAX_INPUT_BYTES,maxDim=limits?.maxDim??MAX_DIM,
+       maxPixels=limits?.maxPixels??MAX_PIXELS,maxPngPixels=limits?.maxPngPixels??MAX_PIXELS;
  try{
-  if(!(bytes instanceof Uint8Array)||bytes.length<8||bytes.length>MAX_INPUT_BYTES)fail();
+  if(!(bytes instanceof Uint8Array)||bytes.length<8)throw Error('Format non pris en charge.');
+  if(bytes.length>maxInput)throw Error('Taille de fichier supérieure à la limite.');
   let image;
-  if(pngSignature(bytes))image=decodePng(bytes);
-  else if(bytes[0]===255&&bytes[1]===216&&bytes[2]===255)image=decodeJpeg(bytes,{useTArray:true,formatAsRGBA:true,tolerantDecoding:false,maxResolutionInMP:12,maxMemoryUsageInMB:96});
-  else fail();
-  if(!safeDimensions(image.width,image.height)||image.data.length!==image.width*image.height*4)fail();
-  for(const edge of [maxEdge,Math.round(maxEdge*0.75),Math.round(maxEdge*0.5)]){
+  if(pngSignature(bytes))image=decodePng(bytes,maxDim,maxPngPixels);
+  else if(bytes[0]===255&&bytes[1]===216&&bytes[2]===255)image=decodeJpeg(bytes,{useTArray:true,formatAsRGBA:true,tolerantDecoding:false,maxResolutionInMP:maxPixels/1000000,maxMemoryUsageInMB:limits?.maxMemoryMB??96,...(limits?{maxOutputEdge:maxEdge*2,maxInputDimension:maxDim}:{})});
+  else throw Error('Format non pris en charge.');
+  if(!safeDimensions(image.width,image.height,maxDim,maxPixels)||image.data.length!==image.width*image.height*4)fail();
+  for(const edge of limits?[maxEdge,Math.round(maxEdge*0.85),Math.round(maxEdge*0.7),Math.round(maxEdge*0.5)]:[maxEdge,Math.round(maxEdge*0.75),Math.round(maxEdge*0.5)]){
    const thumbnail=resize(image,edge);
    for(const quality of [82,67,52,37]){
     const out=b64(encodeJpeg(thumbnail,quality).data);
@@ -203,7 +206,13 @@ function makeThumbnail(bytes,maxEdge=MAX_EDGE,maxBytes=MAX_PHOTO_B64){
    }
   }
   fail();
- }catch(_){fail();}
+ }catch(e){
+  if(limits){
+   if(/limit|memory|mémoire|allocat|dimension|resolution|volumineuse/i.test(e?.message??''))throw Error('Photo exceptionnellement grande. Utilisez « Recadrer une image » pour la réduire automatiquement ; le brouillon reste intact.');
+   throw Error('Photo illisible. Essayez le recadrage ou une photo JPEG/PNG ; le brouillon reste intact.');
+  }
+  fail();
+ }
 }
 const makePublicThumbnail=bytes=>makeThumbnail(bytes);
 module.exports={makePublicThumbnail,makeThumbnail,validPhotoB64,MAX_INPUT_BYTES,MAX_PHOTO_B64,MAX_EDGE};

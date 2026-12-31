@@ -6,7 +6,7 @@ import {Text} from '../layout/AppText';
 import {Action,ui} from '../access/chrome';
 import {cloudServices} from '../cloudBackup/services';
 const photos=require('./vet-photo.cjs');
-const {MAX_INPUT_BYTES}=require('../publicDirectory/photo.cjs');
+const {MAX_INPUT_BYTES}=photos;
 const nextPhotoId=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,12)+'-vet';
 
 // Photo bytes are loaded on demand only from this private report scope. The
@@ -40,15 +40,16 @@ export function VetPhotoPicker({scope,date,row,uid,onChange,disabled=false}){
  const [busy,B]=useState(false),[error,E]=useState('');
  const lock=useRef(false),life=useRef(true);
  useEffect(()=>{life.current=true;return()=>{life.current=false;};},[]);
- async function choose(camera){
+ async function choose(camera,crop=false){
   if(disabled||lock.current)return;lock.current=true;B(true);E('');
   try{
    if(camera){const permission=await Picker.requestCameraPermissionsAsync();if(!permission.granted)throw Error('Caméra non autorisée. Activez-la dans les réglages ou choisissez une photo existante.');}
-   const options={mediaTypes:['images'],quality:0.8,allowsEditing:false,exif:false};
+   const options={mediaTypes:['images'],quality:0.8,allowsEditing:crop,exif:false};
    const result=camera?await Picker.launchCameraAsync(options):await Picker.launchImageLibraryAsync(options);
    if(result.canceled)return;
    const file=new File(result.assets?.[0]?.uri??'');
-   if(!file.exists||!file.size||file.size>MAX_INPUT_BYTES)throw Error('Photo trop volumineuse. Choisissez une image JPEG ou PNG plus légère.');
+   if(!file.exists||!file.size)throw Error('Impossible de lire cette photo. Réessayez, votre brouillon reste intact.');
+   if(file.size>MAX_INPUT_BYTES)throw Error('Cette photo dépasse 32 Mo. Utilisez « Recadrer une image » ; le brouillon reste intact.');
    const photoB64=photos.compress(await file.bytes());
    if(life.current)onChange({photoId:nextPhotoId(),photoB64});
   }catch(e){if(life.current)E(e.message||'Impossible d’ajouter la photo. Le brouillon reste intact.');}
@@ -59,6 +60,6 @@ export function VetPhotoPicker({scope,date,row,uid,onChange,disabled=false}){
   <Action compact mode="outline" label={row.photoId?'Reprendre la photo du produit':'Prendre une photo du produit'} disabled={busy||disabled} onPress={()=>choose(true)}/>
   <Action compact mode="quiet" label="Choisir une image existante" disabled={busy||disabled} onPress={()=>choose(false)}/>
   {row.photoId?<><Text style={ui.muted}>{!row.name?.trim()||!row.catalogId?'Photo jointe · À identifier par le responsable de la pharmacie.':'Photo jointe à cette consommation.'}</Text><Action compact mode="quiet" disabled={busy||disabled} label="Retirer la photo" onPress={()=>Alert.alert('Retirer la photo de ce rapport ?','Cette action concerne la saisie actuelle. Les anciennes versions enregistrées restent conservées.',[{text:'Annuler',style:'cancel'},{text:'Retirer',style:'destructive',onPress:()=>onChange({photoId:undefined,photoB64:undefined})}])}/></>:null}
-  {error?<Text accessibilityRole="alert" style={ui.error}>{error}</Text>:null}
+  {error?<><Text accessibilityRole="alert" style={ui.error}>{error}</Text><Action compact mode="quiet" label="Recadrer une image" disabled={busy||disabled} onPress={()=>choose(false,true)}/><Action compact mode="quiet" label="Reprendre et recadrer une photo" disabled={busy||disabled} onPress={()=>choose(true,true)}/></>:null}
  </View>;
 }

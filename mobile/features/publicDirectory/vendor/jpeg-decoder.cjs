@@ -735,6 +735,7 @@ var JpegImage = (function jpegImage() {
             frame.componentsOrder = [];
 
             var pixelsInFrame = frame.scanLines * frame.samplesPerLine;
+            if (this.opts.maxInputDimension && Math.max(frame.scanLines, frame.samplesPerLine) > this.opts.maxInputDimension) throw new Error('Input dimension limit exceeded');
             if (pixelsInFrame > maxResolutionInPixels) {
               var exceededAmount = Math.ceil((pixelsInFrame - maxResolutionInPixels) / 1e6);
               throw new Error(`maxResolutionInMP limit exceeded by ${exceededAmount}MP`);
@@ -1116,12 +1117,15 @@ function decode(jpegData, userOpts = {}) {
   decoder.parse(arr);
 
   var channels = (opts.formatAsRGBA) ? 4 : 3;
-  var bytesNeeded = decoder.width * decoder.height * channels;
+  var scale = opts.maxOutputEdge ? Math.min(1, opts.maxOutputEdge / Math.max(decoder.width, decoder.height)) : 1;
+  var outputWidth = Math.max(1, Math.round(decoder.width * scale));
+  var outputHeight = Math.max(1, Math.round(decoder.height * scale));
+  var bytesNeeded = outputWidth * outputHeight * channels;
   try {
     JpegImage.requestMemoryAllocation(bytesNeeded);
     var image = {
-      width: decoder.width,
-      height: decoder.height,
+      width: outputWidth,
+      height: outputHeight,
       exifBuffer: decoder.exifBuffer,
       data: opts.useTArray ?
         new Uint8Array(bytesNeeded) :
