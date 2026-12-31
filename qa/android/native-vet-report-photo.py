@@ -33,7 +33,7 @@ def file_picker(d,filename='fram-vet-qa.png'):
                 optional_tap(d,r"^List view$");opened.add("list");continue
             x1,y1,x2,y2=map(int,re.findall(r"\d+",row.attrib["bounds"]))
             d.adb("shell","input","tap",str(x1+int((x2-x1)*.24)),str(y1+int((y2-y1)*.65)));selected=True;time.sleep(1.8);continue
-        if optional_tap(d,r"^(Allow|Autoriser|While using the app|While using this app|Choose|Select|Use photo|Done|OK)$"):continue
+        if optional_tap(d,r"^(Allow|Autoriser|While using the app|While using this app|Choose|Select|Use photo|Done|OK|Crop|Apply|Enregistrer|Rogner|Valider|Save)$"):continue
         for label in [r"^Downloads$",r"^Téléchargements$",r"^Images$",r"^Photos$",r"Show roots|Open navigation drawer|Afficher les racines|Ouvrir le menu"]:
             if label not in opened and optional_tap(d,label):opened.add(label);break
         else:time.sleep(1)
@@ -60,11 +60,28 @@ member.fill(r"Votre nom complet","Collaborateur Photo QA");member.fill(r"Votre m
 member.tap(r"^Envoyer la demande$");member.wait(r"En attente de réponse")
 owner.home();owner.wait(r"Alertes.*1 demande",seconds=45);owner.tap(r"Entreprise Native QA");owner.tap(r"Demandes d’intégration");owner.tap(r"Collaborateur Photo QA")
 owner.fill(r"Poste / fonction","Rapports QA");owner.tap(r"^Rapports.*cochées");owner.tap(r"Enregistrer et corriger les rapports")
-owner.wait(r"Actions autorisées \(2/9\)",seconds=30,scroll=True);owner.tap(r"Fermes et bandes accessibles");owner.enable_switch(r"^Ferme Native QA$");owner.enable_switch(r"^Bande Native QA$")
+# The two checked report rights and other groups' zero counters were visible
+# in the native accessibility tree, while the total header was offscreen.
+for _ in range(6):
+    root=owner.dump()
+    group=owner.search(root,r"^Rapports, 2/2 cochées")
+    read=owner.search(root,r"^Consulter les rapports$")
+    write=owner.search(root,r"^Enregistrer et corriger les rapports$")
+    if group is not None and read is not None and write is not None:
+        checkboxes={n.get("content-desc"):n.get("checked") for n in root.iter("node") if n.get("checked")=="true"}
+        assert checkboxes.get("Consulter les rapports")=="true" and checkboxes.get("Enregistrer et corriger les rapports")=="true",checkboxes
+        break
+    owner.swipe(down=True)
+else:raise AssertionError("Les deux droits de rapport ne sont pas visibles cochés.")
+owner.screenshot("vet-report-only-rights")
+for label,total in [("Ventes",2),("Dépenses",2),("Magasin et pharmacie",2),("Résultat",1)]:
+    owner.wait(r"^"+label+r", 0/"+str(total)+r" cochées",seconds=45,scroll=True)
+owner.tap(r"Fermes et bandes accessibles");owner.enable_switch(r"^Ferme Native QA$");owner.enable_switch(r"^Bande Native QA$")
 owner.tap_at_bottom(r"Accepter et attribuer les droits");owner.tap(r"^Confirmer$")
 member.home();member.wait(r"Membre.*Rapports QA",seconds=60);member.tap(r"Entreprise Native QA.*Membre.*Rapports QA")
 member.tap(r"Ferme Native QA");assert not member.search(member.dump(),r"^Pharmacie$"),"Le droit de rapport ne doit pas donner l’accès à la pharmacie"
 member.tap(r"Bande Native QA");member.tap(r"^Rapports$");member.tap(r"^Aujourd’hui$")
+print("PASS: exact report-only scope; pharmacy inaccessible",flush=True)
 member.tap(r"Ajouter un produit vétérinaire");member.wait(r"Prendre une photo du produit",seconds=30,scroll=True)
 image=OUT/"fram-vet-qa.png";fixture(image);target="/sdcard/Download/fram-vet-qa.png"
 member.adb("shell","mkdir","-p","/sdcard/Download");member.adb("push",str(image),target)
@@ -75,6 +92,7 @@ member.wait(r"Photo privée du produit vétérinaire",seconds=30,scroll=True);me
 member.tap(r"Masquer la photo");member.fill(r"Quantité consommée","5")
 assert not member.search(member.dump(),r"Créer la fiche dans la pharmacie"),"Le collaborateur ne peut pas créer la fiche pharmacie"
 member.tap_at_bottom(r"Enregistrer la journée");member.wait(r"Enregistré en ligne et relu depuis Firebase",seconds=60)
+print("PASS: report and photo submitted from member",flush=True)
 owner.home();owner.tap(r"^Alertes");owner.wait(r"Modifications des collaborateurs",seconds=90);owner.tap(r"Modifications des collaborateurs")
 owner.tap(r"Collaborateur Photo QA.*Rapports");owner.tap(day_label+r".*modification reçue");owner.tap(r"Nouvelle saisie.*Photo vétérinaire")
 owner.wait(r"Produit à identifier",seconds=45,scroll=True);owner.tap(r"Voir la photo du produit")
@@ -82,7 +100,7 @@ owner.wait(r"Photo privée du produit vétérinaire",seconds=45,scroll=True);own
 owner.tap(r"Masquer la photo");owner.tap(r"Ouvrir la saisie actuelle");owner.wait(r"Saisir le rapport",seconds=30)
 owner.wait(r"Voir la photo du produit",seconds=35,scroll=True);owner.tap(r"Créer dans la pharmacie")
 owner.fill(r"^Nom du produit$","Vitamine Photo QA");owner.fill(r"Quantité directe .*facultatif","10");owner.fill(r"Prix unitaire .*facultatif","20")
-owner.tap(r"Créer et utiliser");owner.wait(r"Catalogue de cette ferme",seconds=45,scroll=True);owner.screenshot("vet-photo-03-owner-association")
+owner.tap(r"Créer et utiliser");owner.wait(r"Catalogue de cette ferme",seconds=45,scroll=True);owner.screenshot("vet-photo-03-owner-association");print("PASS: owner identified product from report",flush=True)
 owner.tap_at_bottom(r"^Enregistrer$");owner.wait(r"1 rapport enregistré",seconds=60,scroll=True)
 member.launch();enter_band(member,True);member.tap(r"^Rapports$");member.tap(r"^Aujourd’hui$")
 member.wait(r"Produit vétérinaire 1",seconds=75,scroll=True,editable=True)
