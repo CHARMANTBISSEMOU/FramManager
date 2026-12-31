@@ -49,8 +49,19 @@ def file_picker(d,filename='fram-vet-qa.jpg',existing=False):
     opened=set();selected=False;attempts=0;camera=False
     for i in range(60):
         root=d.dump()
-        if selected and is_app(root) and d.search(root,r"Voir la photo du produit"):
-            print("PASS: camera-size JPEG selected via Android gallery",filename,flush=True);return
+        if selected and is_app(root):
+            choose=d.search(root,r"^Choisir une image existante$")
+            see=d.search(root,r"^Voir la photo du produit$")
+            if choose is not None and choose.get("enabled")=="true" and see is not None:
+                # Replacing an existing photo initially leaves its old preview button
+                # visible. Wait for processing to finish before opening the new one.
+                time.sleep(2)
+                root=d.dump()
+                choose=d.search(root,r"^Choisir une image existante$")
+                see=d.search(root,r"^Voir la photo du produit$")
+                if choose is not None and choose.get("enabled")=="true" and see is not None:
+                    assert not d.search(root,r"Cette photo dépasse|Impossible de lire cette photo|Impossible d’ajouter la photo|format.*non pris en charge"),"Image processing failed"
+                    print("PASS: camera-size JPEG selected via Android gallery",filename,flush=True);return
         d.screenshot("vet-photo-picker-"+filename+"-"+str(i))
         # If Android opened a preview, choose its explicit confirmation.
         if optional_tap(d,r"^(Allow|Autoriser|While using the app|While using this app|Choose|Select|Use photo|Done|OK|Crop|Apply|Enregistrer|Rogner|Valider|Save|Open)$"):
@@ -89,6 +100,27 @@ def file_picker(d,filename='fram-vet-qa.jpg',existing=False):
     (OUT/("vet-picker-failure-"+filename+".xml")).write_text(d.last_xml)
     d.screenshot("vet-picker-failure-"+filename)
     raise AssertionError("Le sélecteur natif n’a pas confirmé la photo JPEG haute résolution.")
+def show_image(d,name,expected=None):
+    from PIL import Image
+    for attempt in range(5):
+        root=d.dump()
+        show=d.search(root,r"^Voir la photo du produit$")
+        picture=d.search(root,r"^Photo privée du produit vétérinaire$")
+        if picture is not None:
+            d.screenshot(name)
+            if expected:
+                box=list(map(int,re.findall(r"\d+",picture.get("bounds"))))
+                im=Image.open(OUT/(name+".png")).convert("RGB").crop(tuple(box))
+                pixels=list(im.getdata())
+                count=sum(1 for r,g,b in pixels if (r>g+45 and r>b+25) if expected=="red") if expected=="red" else sum(1 for r,g,b in pixels if b>r+40 and b>g+20)
+                if count<500:
+                    d.swipe();time.sleep(.5);continue
+            return
+        if show is not None and show.get("enabled")=="true":
+            x,y=d.bounds(show);d.adb("shell","input","tap",str(x),str(y));time.sleep(2)
+        else:d.swipe()
+    d.screenshot(name+"-failure")
+    raise AssertionError("Photo preview missing or wrong image: "+name)
 def enter_band(d,remote=False):
     d.home();d.tap(r"Entreprise Native QA.*Membre.*Rapports QA" if remote else r"Entreprise Native QA")
     d.tap(r"Ferme Native QA");d.tap(r"Bande Native QA")
@@ -166,13 +198,13 @@ new_target="/sdcard/Download/"+new_name
 member.adb("push",str(new_image),new_target)
 member.adb("shell","am","broadcast","-a","android.intent.action.MEDIA_SCANNER_SCAN_FILE","-d","file://"+new_target,check=False)
 member.tap(r"Choisir une image existante");file_picker(member,new_name,existing=True)
-member.tap(r"Voir la photo du produit");member.wait(r"Photo privée du produit vétérinaire",seconds=45,scroll=True);member.screenshot("vet-photo-06-member-proposed")
+show_image(member,"vet-photo-06-member-proposed","red")
 member.tap(r"Masquer la photo");member.tap_at_bottom(r"Enregistrer la journée")
 member.wait(r"Modification transmise au PDG",seconds=60,scroll=True)
 for _ in range(4):member.swipe(down=True)
 member.wait(r"Modification en attente du PDG",seconds=60);member.wait(r"Version en ligne : "+str(revision)+r"$",seconds=35)
 member.screenshot("vet-photo-07-official-revision-unchanged")
-member.tap(r"Voir la photo du produit");member.wait(r"Photo privée du produit vétérinaire",seconds=40,scroll=True);member.screenshot("vet-photo-08-official-image-while-pending")
+show_image(member,"vet-photo-08-official-image-while-pending","blue")
 
 owner.home();owner.tap(r"^Alertes");owner.wait(r"Modifications des collaborateurs",seconds=90);owner.tap(r"Modifications des collaborateurs")
 owner.wait(r"Collaborateur Photo QA.*Rapports.*1 modification",seconds=90,scroll=True);owner.tap(r"Collaborateur Photo QA.*Rapports")
