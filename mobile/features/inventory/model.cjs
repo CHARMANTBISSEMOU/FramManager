@@ -282,7 +282,7 @@ function vetPriceFields(quote){
  return {price:basis?vet.rateText(basis.amount,{capacity:basis.capacity}):vet.rateText(quote.amount,quote.packaging),priceBasis:basis??undefined};
 }
 function matchVetItem(data,row){
- if(!data||!row)return null;
+ if(!data||!row||!String(row.name??'').trim())return null;
  if(row.catalogId)return data.items.find(i=>i.id===row.catalogId&&i.unit===row.unit)??null;
  if(!vet.measures.includes(row.unit))return null;
  const candidates=data.items.filter(i=>i.unit===row.unit&&nameKey(i.name)===nameKey(row.name));
@@ -303,7 +303,7 @@ function declaredVetProducts(farm,data,org,session){
 function hasRepairableVetPrices(state,orgId,farmId){
  const c=moduleContext(state,orgId,farmId,'vet');if(!c.edit)return false;
  return c.farm.bands.some(b=>!b.archived&&a.canBand(c.org,state.session,c.farm,b)&&Object.values(b.reports??{}).some(r=>(r.products??[]).some(p=>{
-  if(p.price!=null)return false;const item=matchVetItem(c.data,p);return item&&vet.measures.includes(item.unit)&&!!vetReference(c.data,item,r.date);
+  if(p.price!=null||p.quantity==null)return false;const item=matchVetItem(c.data,p);return item&&vet.measures.includes(item.unit)&&!!vetReference(c.data,item,r.date);
  })));
 }
 function refreshVetPrices(state,orgId,farmId,sourceId){
@@ -326,7 +326,7 @@ function fillMissingVetPrices(state,orgId,farmId,itemId,sourceId){
    const quote=vetReference(c.data,item,row.date);
    if(!quote)continue;
    const fields=vetPriceFields(quote);
-   for(const p of row.products??[])if(matchVetItem(c.data,p)?.id===itemId&&p.price==null){
+   for(const p of row.products??[])if(matchVetItem(c.data,p)?.id===itemId&&p.price==null&&p.quantity!=null){
     const mutation=JSON.stringify(['vet-price',sourceId,b.id,row.date,p.id]);
     next=reports.priceProduct(next,row.date,p.id,fields.price,mutation,fields.priceBasis,itemId);
     if(!p.catalogId)movements=reconcileReports(movements,b.id,[next.reports[row.date]],state.session,'vet');

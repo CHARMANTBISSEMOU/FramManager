@@ -59,12 +59,14 @@ export default function CompanyChat({state,route,go,back,commit}){
  if(shared&&sharedChatReady)return <SharedCompanyChat initialRoom={route.sharedOrgId??orgId} onClose={()=>setShared(false)} go={go}/>;
  if(!orgId)return <><Intro title="Chats d’entreprise" caption="Conversations locales enregistrées sur cet appareil uniquement."/>
  {sharedChatReady&&<Action mode="outline" label={sharedPdfReady?'Chats partagés':'Chats partagés (texte uniquement)'} onPress={()=>setShared(true)}/>}
+ <Tile tint title="Discussions sur les saisies" detail="Rapports et ventes · entreprises locales et partagées" onPress={()=>go({name:'company-chat-context'})}/>
  {list.map(o=><Tile key={o.id} title={o.name} onPress={()=>go({name:'company-chat',orgId:o.id})}/>)}
  {!list.length&&<Text>Aucune entreprise accessible.</Text>}</>;
  if(!m.canRead(state,orgId))return <Intro title="Conversation non autorisée"/>;
- const messages=m.history(state,orgId);
+ const messages=m.history(state,orgId).filter(x=>x.type!=='context');
  return <><Intro title={list.find(o=>o.id===orgId)?.name??'Chat d’entreprise'} caption="Historique local. Les messages ne sont pas synchronisés entre appareils."/>
  {sharedChatReady&&<Action mode="outline" label="Ouvrir le chat en ligne" onPress={()=>setShared(true)}/>}
+ <Tile tint title="Discussions sur les saisies" detail="Rapports et ventes · liens vers chaque journée" onPress={()=>go({name:'company-chat-context',orgId})}/>
  {!messages.length&&<Text>Aucun message.</Text>}
  {messages.map(x=><View key={x.id} style={{padding:12,borderBottomWidth:1,borderColor:'#D9E1E8'}}>
  <Text style={{fontWeight:'700'}}>{x.authorName}</Text>

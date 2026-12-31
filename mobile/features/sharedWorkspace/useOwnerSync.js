@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {AppState} from 'react-native';
 import {cloudServices} from '../cloudBackup/services';
-const {scopesFor,statusScopesFor,stockScopesFor,syncOwnerScope}=require('./owner-sync.cjs');
+const {scopesFor,statusScopesFor,stockScopesFor,syncOwnerScope,syncOwnerProposals,historicalReviewScopes}=require('./owner-sync.cjs');
 const {reportCatalog}=require('./catalog.cjs');
 const {bandResult}=require('./result.cjs');
 const {summarizeCosts}=require('./cost-summary.cjs');
@@ -60,6 +60,19 @@ export default function useOwnerSync(state,commit,directory,ready){
       }
 
      }catch(e){error=e.message;}
+    }
+    // Previously shared bands which no longer have active grants retain
+    // pending proposals. Check those owner-only journals at a slower cadence.
+    const activeReviewKeys=new Set(scopes.flatMap(({scope,kinds})=>kinds.map(kind=>JSON.stringify(scope)+':'+kind)));
+    for(const {scope,kind} of historicalReviewScopes(latest.current.state,uid)){
+     if(!alive())return;
+     const key=JSON.stringify(scope)+':'+kind;
+     if(activeReviewKeys.has(key))continue;
+     const cache=records.get(key)??{};records.set(key,cache);
+     if(cache.reviewCheckedAt&&Date.now()-cache.reviewCheckedAt<300000)continue;
+     try{const problems=await syncOwnerProposals({api:cloudServices.sharedRecords,scope,kind,uid,cache,requests:latest.current.directory.received??[],getState:()=>latest.current.state,commit:async f=>{const next=await latest.current.commit(f);latest.current.state=next;return next;},alive});
+      conflicts.push(...problems);cache.reviewCheckedAt=Date.now();}
+     catch(e){error=e.message;}
     }
     const activeManagers=new Set((latest.current.directory.received??[]).filter(r=>r.status==='accepted'&&r.grant?.rights.includes('farm.inventory.manage')).flatMap(r=>Object.keys(r.grant.farms).map(f=>r.orgId+'/'+f)));
     for(const scope of ownedStockScopes(latest.current.state,uid)){

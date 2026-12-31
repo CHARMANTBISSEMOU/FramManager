@@ -13,10 +13,10 @@ const safePdfName=s=>{
 };
 function history(state,orgId){
  if(!canRead(state,orgId))throw new Error('Conversation non autorisée.');
- return a.orgOf(state,orgId).companyChat??[];
+ return (a.orgOf(state,orgId).companyChat??[]).filter(x=>x.type!=='context');
 }
 function add(state,orgId,input,now=new Date()){
- const messages=history(state,orgId),member=a.memberOf(a.orgOf(state,orgId),state.session);
+ history(state,orgId);const messages=a.orgOf(state,orgId).companyChat??[],member=a.memberOf(a.orgOf(state,orgId),state.session);
  if(!okId(input.id))throw new Error('Identifiant invalide.');
  const text=String(input.text??'').trim();
  if((!!text)===!!input.pdf||text.length>2000)throw new Error('Saisissez un message de 1 à 2 000 caractères ou joignez un PDF.');

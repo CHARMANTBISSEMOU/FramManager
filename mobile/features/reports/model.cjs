@@ -1,5 +1,6 @@
 'use strict';
 const settings=require('../bandSettings/model.cjs'),vet=require('../inventory/conditionnement.cjs');
+const photos=require('./vet-photo.cjs');
 const DAY=86400000;
 function stamp(d){const t=Date.parse(d+'T00:00:00Z');if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||!Number.isFinite(t)||new Date(t).toISOString().slice(0,10)!==d)throw new Error('Saisissez une date valide au format AAAA-MM-JJ.');return t;}
 const dateBy=t=>new Date(t).toISOString().slice(0,10);
@@ -43,7 +44,7 @@ function readFuel(f){
  if(!Number.isSafeInteger(Math.round(quantity*price)))throw new Error('Le montant du chauffage est trop élevé.');
  return {type:f.type,quantity,price};
 }
-const reportEntered=draft=>[draft.deaths,draft.consumed,draft.sacks,draft.heating,draft.ration,draft.observations].some(entered)||fuelEntered(draft.fuel)||(draft.products??[]).some(x=>[x.name,x.quantity,x.price].some(entered));
+const reportEntered=draft=>[draft.deaths,draft.consumed,draft.sacks,draft.heating,draft.ration,draft.observations].some(entered)||fuelEntered(draft.fuel)||(draft.products??[]).some(x=>[x.name,x.quantity,x.price,x.photoId,x.photoB64].some(entered));
 function saveReportPeriod(b,p,drafts,makeId,feedItems,state){
  const checked=period(b,p.start,'end',p.end);
  return Object.keys(drafts).sort().filter(d=>d>=checked.start&&d<=checked.end&&(records(b)[d]||reportEntered(drafts[d]))).reduce((next,d)=>{
@@ -53,7 +54,7 @@ function saveReportPeriod(b,p,drafts,makeId,feedItems,state){
 function heatingTotal(draft){try{const fuel=readFuel(draft?.fuel);return fuel?Math.round(fuel.quantity*fuel.price):num(draft?.heating,'Le chauffage');}catch{return null;}}
 function vetPreview(product){try{const quantity=num(product.quantity,'Quantité',{fraction:true,required:true}),price=num(product.price,'Prix',{rate:true,required:true});if(quantity<=0)return null;return vetAmount({...product,quantity,price});}catch{return null;}}
 function vetAmount(product){
- if(product.price===null)return null;
+ if(product.price===null||product.quantity===null)return null;
  const basis=product.priceBasis;
  return Math.round(basis?product.quantity*basis.amount/basis.capacity:product.quantity*product.price);
 }
@@ -66,16 +67,20 @@ function saveReport(b,d,draft,mutationId,feedItems,state){
  const fuel=readFuel(draft.fuel),heating=fuel?Math.round(fuel.quantity*fuel.price):num(draft.heating,'Le chauffage');
  const ration=String(draft.ration??'').trim(),observations=String(draft.observations??'').trim();
  if(ration.length>160||observations.length>500)throw new Error('La ration ou les observations dépassent la longueur autorisée.');
- const products=(draft.products??[]).filter(x=>String(x.name??'').trim()||String(x.quantity??'').trim()||String(x.price??'').trim()).map(x=>{
+ photos.photosForReport(draft.products);
+ const products=(draft.products??[]).filter(x=>[x.name,x.quantity,x.price,x.photoId,x.photoB64].some(entered)).map(x=>{
   const name=String(x.name??'').trim();
-  if(!x.id||!name||name.length>90)throw new Error('Indiquez le nom du produit vétérinaire.');
-  const quantity=num(x.quantity,'La quantité du produit',{required:true,fraction:true});
+  const image=photos.photoFields(x);
+  if(!x.id||(!name&&!image.photoId)||name.length>90)throw new Error('Indiquez le nom du produit vétérinaire ou prenez une photo.');
+  const quantity=num(x.quantity,'La quantité du produit',{required:!image.photoId,fraction:true});
   if(quantity===0)throw new Error('La quantité du produit doit être supérieure à zéro.');
-  const price=num(x.price,'Le prix unitaire du produit',{rate:true}), basis=x.priceBasis;
+  const price=name&&quantity!==null?num(x.price,'Le prix unitaire du produit',{rate:true}):null, basis=x.priceBasis;
   const priceBasis=price!==null&&basis&&Number.isSafeInteger(basis.amount)&&basis.amount>=0&&basis.amount<=1e12
    &&Number.isFinite(basis.capacity)&&basis.capacity>=0.001&&basis.capacity<=1e9
    &&price===Number((basis.amount/basis.capacity).toFixed(12))?basis:null;
-  const product={id:x.id,name,quantity,price,...(priceBasis?{priceBasis}:{}),...(x.catalogId?{catalogId:x.catalogId,unit:x.unit}:vet.measures.includes(x.unit)?{unit:x.unit}:{})};
+  const product={id:x.id,name,quantity,price,...(priceBasis?{priceBasis}:{}),...(name&&x.catalogId?{catalogId:x.catalogId,unit:x.unit}:vet.measures.includes(x.unit)?{unit:x.unit}:{}),...image};
+  const prior=records(b)[d]?.products?.find(p=>p.id===x.id&&p.photoId===image.photoId);
+  if(prior?.photoB64&&!product.photoB64&&image.photoId)product.photoB64=prior.photoB64;
   if(price!==null&&!Number.isSafeInteger(vetAmount(product)))throw new Error('Le montant du produit est trop élevé.');
   return product;
  });
@@ -206,6 +211,7 @@ function priceProduct(b,d,productId,raw,mutationId,priceBasis,catalogId){
  const r=records(b)[d], row=r?.products.find(x=>x.id===productId);
  if(!r||!row)throw new Error('Produit du rapport introuvable.');
  if(row.price!=null)throw new Error('Ce produit est déjà valorisé.');
+ if(!row.name?.trim()||row.quantity==null)throw new Error('Identifiez le produit et renseignez sa quantité dans le rapport avant de le valoriser.');
  num(raw,'Le prix unitaire',{required:true,rate:true});
  const draft=draftShape({...b,reportDrafts:{}},d);
  const next=saveReport(b,d,{...draft,products:draft.products.map(x=>x.id===productId?{...x,price:raw,priceBasis,...(catalogId?{catalogId}: {})}:x)},mutationId);
@@ -244,7 +250,7 @@ function journal(b){
  for(const [d,r] of Object.entries(records(b))){
   if(r.sacks!=null&&b.feedCostMode!=='manual')entries.push({id:d+'/feed',date:d,source:'report',category:'feed',label:'Aliment',quantity:r.sacks,amount:settings.reportFeedCost(b,r,bandDay(b,d)),feedRate:r.feedRate??null});
   if(r.heating!==null)entries.push({id:d+'/heating',date:d,source:'report',category:'heating',label:r.fuel?'Chauffage · '+r.fuel.type:'Chauffage',quantity:r.fuel?.quantity,amount:r.heating});
-  for(const x of r.products)entries.push({id:d+'/'+x.id,productId:x.id,catalogId:x.catalogId,date:d,source:'report',category:'vet',label:x.name,quantity:x.quantity,unit:x.unit,amount:vetAmount(x)});
+  for(const x of r.products)entries.push({id:d+'/'+x.id,productId:x.id,catalogId:x.catalogId,date:d,source:'report',category:'vet',label:photos.label(x),quantity:x.quantity,unit:x.unit,amount:vetAmount(x),...(x.photoId?{photoId:x.photoId,unidentified:!x.name?.trim()}: {})});
  }
  return entries.sort((a,b)=>(b.date??'').localeCompare(a.date??''));
 }
@@ -258,8 +264,8 @@ function vetExpenses(b,includeRows=false){
  }
  const groups=new Map();
  for(const x of rows){
-  const ids=idsByName.get(nameKey(x)),catalogId=x.catalogId??(ids?.size===1?[...ids][0]:null);
-  const id=catalogId?'catalog:'+catalogId:'name:'+nameKey(x);
+  const ids=idsByName.get(nameKey(x)),catalogId=x.unidentified?null:x.catalogId??(ids?.size===1?[...ids][0]:null);
+  const id=x.unidentified?'unidentified':catalogId?'catalog:'+catalogId:'name:'+nameKey(x);
   let g=groups.get(id);
   if(!g){g={id,label:x.label,amount:0,pricedCount:0,missingCount:0,missingRowId:null};groups.set(id,g);}
   if(includeRows)(g.rows??=[]).push(x);

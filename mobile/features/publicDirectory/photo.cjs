@@ -14,8 +14,8 @@ function b64(bytes){
  }
  return out;
 }
-function fromB64(value){
- if(typeof value!=='string'||value.length<20||value.length>MAX_PHOTO_B64||value.length%4||!value.startsWith('/9j/')||!/^[A-Za-z0-9+/]+={0,2}$/.test(value))return null;
+function fromB64(value,maxBytes=MAX_PHOTO_B64){
+ if(typeof value!=='string'||value.length<20||value.length>maxBytes||value.length%4||!value.startsWith('/9j/')||!/^[A-Za-z0-9+/]+={0,2}$/.test(value))return null;
  const pad=value.endsWith('==')?2:value.endsWith('=')?1:0;
  const out=new Uint8Array(value.length/4*3-pad);
  let j=0;
@@ -28,8 +28,8 @@ function fromB64(value){
  if(b64(out)!==value)return null;
  return out;
 }
-function validPhotoB64(value){
- const bytes=fromB64(value);
+function validPhotoB64(value,maxBytes=MAX_PHOTO_B64,maxEdge=MAX_EDGE){
+ const bytes=fromB64(value,maxBytes);
  if(!bytes||bytes[0]!==255||bytes[1]!==216)return false;
  let pos=2,frame=false;
  while(pos+3<bytes.length){
@@ -40,7 +40,7 @@ function validPhotoB64(value){
   if(marker===0xc0){
    if(frame||len<11||bytes[pos+2]!==8)return false;
    const height=(bytes[pos+3]<<8)|bytes[pos+4],width=(bytes[pos+5]<<8)|bytes[pos+6];
-   if(width<1||height<1||width>MAX_EDGE||height>MAX_EDGE||bytes[pos+7]!==3)return false;
+   if(width<1||height<1||width>maxEdge||height>maxEdge||bytes[pos+7]!==3)return false;
    frame=true;
   }else if(marker===0xe0){
    if(len!==16||bytes[pos+2]!==74||bytes[pos+3]!==70||bytes[pos+4]!==73||bytes[pos+5]!==70||bytes[pos+6]!==0||bytes[pos+14]!==0||bytes[pos+15]!==0)return false;
@@ -187,7 +187,7 @@ function resize(image,edge){
  }
  return {width,height,data};
 }
-function makePublicThumbnail(bytes){
+function makeThumbnail(bytes,maxEdge=MAX_EDGE,maxBytes=MAX_PHOTO_B64){
  try{
   if(!(bytes instanceof Uint8Array)||bytes.length<8||bytes.length>MAX_INPUT_BYTES)fail();
   let image;
@@ -195,14 +195,15 @@ function makePublicThumbnail(bytes){
   else if(bytes[0]===255&&bytes[1]===216&&bytes[2]===255)image=decodeJpeg(bytes,{useTArray:true,formatAsRGBA:true,tolerantDecoding:false,maxResolutionInMP:12,maxMemoryUsageInMB:96});
   else fail();
   if(!safeDimensions(image.width,image.height)||image.data.length!==image.width*image.height*4)fail();
-  for(const edge of [MAX_EDGE,192,128]){
+  for(const edge of [maxEdge,Math.round(maxEdge*0.75),Math.round(maxEdge*0.5)]){
    const thumbnail=resize(image,edge);
    for(const quality of [82,67,52,37]){
     const out=b64(encodeJpeg(thumbnail,quality).data);
-    if(out.length<=MAX_PHOTO_B64&&validPhotoB64(out))return out;
+    if(out.length<=maxBytes&&validPhotoB64(out,maxBytes,maxEdge))return out;
    }
   }
   fail();
  }catch(_){fail();}
 }
-module.exports={makePublicThumbnail,validPhotoB64,MAX_INPUT_BYTES,MAX_PHOTO_B64,MAX_EDGE};
+const makePublicThumbnail=bytes=>makeThumbnail(bytes);
+module.exports={makePublicThumbnail,makeThumbnail,validPhotoB64,MAX_INPUT_BYTES,MAX_PHOTO_B64,MAX_EDGE};

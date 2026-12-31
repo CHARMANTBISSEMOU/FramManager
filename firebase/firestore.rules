@@ -256,6 +256,52 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
       allow list, delete: if false;
     }
+    // Private contextual chat: only readers of this exact band and report/sale
+    // may exchange text about a day, without modifying its operational record.
+    function contextualChatRight(org,farm,band,kind) {
+      return kind in ['reportChat','saleChat']
+        && sharedRight(org,farm,band,kind == 'reportChat' ? 'band.reports' : 'band.sales')
+        && exists(sharedStatusPath(org,farm,band))
+        && get(sharedStatusPath(org,farm,band)).data.status in ['active','archived'];
+    }
+    match /frammanagerSharedWorkspacesV1/{org}/farms/{farm}/bands/{band}/{contextKind}/{mid} {
+      function messageKind() {
+        return contextKind in ['reportChat','reportChatRate'] ? 'reportChat' : 'saleChat';
+      }
+      function rateKind() {
+        return messageKind() == 'reportChat' ? 'reportChatRate' : 'saleChatRate';
+      }
+      function isMessage() { return contextKind in ['reportChat','saleChat']; }
+      function isRate() { return contextKind in ['reportChatRate','saleChatRate']; }
+      function allowed() { return (isMessage() || isRate()) && contextualChatRight(org,farm,band,messageKind()); }
+      function messagePath(id) {
+        return /databases/$(database)/documents/frammanagerSharedWorkspacesV1/$(org)/farms/$(farm)/bands/$(band)/$(messageKind())/$(id);
+      }
+      function ratePath() {
+        return /databases/$(database)/documents/frammanagerSharedWorkspacesV1/$(org)/farms/$(farm)/bands/$(band)/$(rateKind())/$(request.auth.uid);
+      }
+      function validMessage(d) {
+        return d.keys().hasAll(['writerUid','writerLabel','date','text','createdAt'])
+          && d.keys().hasOnly(['writerUid','writerLabel','date','text','createdAt'])
+          && mid.matches('^[A-Za-z0-9_-]{8,100}$') && d.writerUid == request.auth.uid
+          && d.writerLabel is string && d.writerLabel == (directoryIsOwner(org) ? 'PDG' : sharedGrant(org).name)
+          && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && d.text is string && d.text.size() >= 1 && d.text.size() <= 2000 && d.createdAt == request.time
+          && getAfter(ratePath()).data.messageId == mid && getAfter(ratePath()).data.sentAt == request.time;
+      }
+      function validRate(d) {
+        return mid == request.auth.uid && d.keys().hasAll(['messageId','sentAt']) && d.keys().hasOnly(['messageId','sentAt'])
+          && d.messageId is string && d.messageId.matches('^[A-Za-z0-9_-]{8,100}$') && d.sentAt == request.time
+          && !exists(messagePath(d.messageId)) && getAfter(messagePath(d.messageId)).data.writerUid == request.auth.uid
+          && getAfter(messagePath(d.messageId)).data.createdAt == request.time;
+      }
+      allow get: if isMessage() && allowed();
+      allow list: if isMessage() && allowed() && request.query.limit != null && request.query.limit <= 20;
+      allow create: if allowed() && (isMessage() && validMessage(request.resource.data) || isRate() && validRate(request.resource.data));
+      allow update: if isRate() && allowed() && validRate(request.resource.data)
+        && resource.data.sentAt + duration.value(5,'s') <= request.time;
+      allow delete: if false;
+    }
     function sharedRecordValid(d) {
       return d.keys().hasOnly(['mutationId','writerUid','payload','revision','updatedAt','voided'])
         && (!('voided' in d) || d.voided == true)
@@ -320,6 +366,45 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
       allow list, delete: if false;
     }
+    // Private report photos. No public-directory or inventory access is granted.
+    // A new photo must travel with the same report revision or pending review.
+    match /frammanagerSharedWorkspacesV1/{org}/farms/{farm}/bands/{band}/reports/{date}/photos/{photoId} {
+      function parentReport() {
+        return /databases/$(database)/documents/frammanagerSharedWorkspacesV1/$(org)/farms/$(farm)/bands/$(band)/reports/$(date);
+      }
+      function proposalPath(op) {
+        return /databases/$(database)/documents/frammanagerSharedWorkspacesV1/$(org)/farms/$(farm)/bands/$(band)/reportProposals/$(op);
+      }
+      function parentWritten(d) {
+        return (existsAfter(parentReport()) && getAfter(parentReport()).data.writerUid == request.auth.uid
+          && getAfter(parentReport()).data.mutationId == d.mutationId && getAfter(parentReport()).data.updatedAt == request.time)
+          || (existsAfter(proposalPath(d.mutationId)) && getAfter(proposalPath(d.mutationId)).data.writerUid == request.auth.uid
+          && getAfter(proposalPath(d.mutationId)).data.date == date && getAfter(proposalPath(d.mutationId)).data.createdAt == request.time
+          && getAfter(proposalPath(d.mutationId)).data.status == 'pending');
+      }
+      function validPhoto(d) {
+        return d.keys().hasOnly(['photoB64','mutationId','writerUid','createdAt'])
+          && d.photoB64 is string && d.photoB64.size() >= 20 && d.photoB64.size() <= 160000
+          && d.photoB64.matches('^/9j/[A-Za-z0-9+/]*={0,2}$')
+          && d.mutationId is string && d.mutationId.matches('^[A-Za-z0-9_-]{8,100}$')
+          && d.writerUid == request.auth.uid && d.createdAt == request.time;
+      }
+      // A pending/rejected proposal is private to its author and PDG.
+      // Confirmed ordinary report attachments and accepted proposals follow
+      // the band's report-read grant. A missing photo may be tested by an
+      // authorized writer so a new immutable document can be created.
+      function canOpenPhoto() {
+        return resource == null || directoryIsOwner(org) || resource.data.writerUid == request.auth.uid
+          || !exists(proposalPath(resource.data.mutationId))
+          || get(proposalPath(resource.data.mutationId)).data.status == 'accepted';
+      }
+      allow get: if sharedRight(org,farm,band,'band.reports') && canOpenPhoto();
+      allow create: if sharedRight(org,farm,band,'band.reports') && sharedRight(org,farm,band,'band.reports.write')
+        && sharedWritable(org,farm,band)
+        && date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && photoId.matches('^[A-Za-z0-9_-]{8,100}$')
+        && validPhoto(request.resource.data) && parentWritten(request.resource.data);
+      allow list, update, delete: if false;
+    }
     match /frammanagerSharedWorkspacesV1/{org}/farms/{farm}/bands/{band}/meta/report-catalog {
       allow get: if sharedRight(org,farm,band,'band.reports');
       allow create, update: if directoryIsOwner(org)
@@ -327,6 +412,48 @@ service cloud.firestore {
         && request.resource.data.catalog is string && request.resource.data.catalog.size() <= 25000
         && request.resource.data.updatedAt == request.time;
       allow list, delete: if false;
+    }
+    // Edits are immutable pending proposals inside the exact granted band.
+    // Only the PDG may update an authoritative existing record, including
+    // older clients that still attempt a direct write.
+    match /frammanagerSharedWorkspacesV1/{org}/farms/{farm}/bands/{band}/{proposalKind}/{id} {
+      function isProposal() { return proposalKind in ['reportProposals','saleProposals','expenseProposals']; }
+      function recordKind() { return proposalKind == 'reportProposals' ? 'reports' : proposalKind == 'saleProposals' ? 'sales' : 'expenses'; }
+      function permission(write) {
+        return isProposal() && ((proposalKind == 'reportProposals' && sharedRight(org,farm,band,write?'band.reports.write':'band.reports'))
+           || (proposalKind == 'saleProposals' && sharedRight(org,farm,band,write?'band.sales.write':'band.sales'))
+           || (proposalKind == 'expenseProposals' && sharedRight(org,farm,band,write?'band.expenses.write':'band.expenses')));
+      }
+      function target(d) {
+        return /databases/$(database)/documents/frammanagerSharedWorkspacesV1/$(org)/farms/$(farm)/bands/$(band)/$(recordKind())/$(d.date);
+      }
+      function validProposal(d) {
+        return d.keys().hasOnly(['date','writerUid','status','payload','baseRevision','observedRevision','observedMutationId','observedPayload','createdAt','updatedAt'])
+          && (recordKind() == 'expenses' ? directoryId(d.date) : d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+          && d.writerUid == request.auth.uid && d.status == 'pending' && d.createdAt == request.time && d.updatedAt == request.time
+          && d.payload is string && d.payload.size() > 1 && d.payload.size() <= 18000
+          && d.observedPayload is string && d.observedPayload.size() > 1 && d.observedPayload.size() <= 18000
+          && d.baseRevision is int && d.baseRevision >= 0 && d.observedRevision is int && d.observedRevision >= 1 && d.baseRevision <= d.observedRevision
+          && exists(target(d)) && get(target(d)).data.revision == d.observedRevision
+          && get(target(d)).data.mutationId == d.observedMutationId && get(target(d)).data.payload == d.observedPayload;
+      }
+      function validDecision(d) {
+        return d.diff(resource.data).affectedKeys().hasOnly(['status','decisionRevision','decisionMutationId','decisionBy','decisionAt','decisionPreviousPayload','updatedAt'])
+          && resource.data.status == 'pending' && d.decisionBy == request.auth.uid && d.decisionAt == request.time && d.updatedAt == request.time
+          && d.status in ['accepted','rejected'] && d.decisionRevision is int
+          && d.decisionPreviousPayload == get(target(d)).data.payload
+          && getAfter(target(d)).data.revision == d.decisionRevision && getAfter(target(d)).data.mutationId == d.decisionMutationId
+          && (d.status == 'accepted'
+              ? getAfter(target(d)).data.writerUid == request.auth.uid && getAfter(target(d)).data.updatedAt == request.time
+                && getAfter(target(d)).data.payload == d.payload && d.decisionRevision == get(target(d)).data.revision + 1
+              : getAfter(target(d)).data == get(target(d)).data);
+      }
+      allow get: if permission(false) && (directoryIsOwner(org) || resource == null || resource.data.writerUid == request.auth.uid);
+      allow list: if isProposal() && directoryIsOwner(org) && request.query.limit <= 30;
+      allow create: if permission(true) && !directoryIsOwner(org) && sharedWritable(org,farm,band)
+        && id.matches('^[a-zA-Z0-9_-]{8,100}$') && validProposal(request.resource.data);
+      allow update: if isProposal() && directoryIsOwner(org) && validDecision(request.resource.data);
+      allow delete: if false;
     }
     match /frammanagerSharedWorkspacesV1/{org}/farms/{farm}/bands/{band}/{kind}/{date} {
       function recordPath() { return /databases/$(database)/documents/frammanagerSharedWorkspacesV1/$(org)/farms/$(farm)/bands/$(band)/$(kind)/$(date); }
@@ -341,12 +468,12 @@ service cloud.firestore {
       allow list: if right(false) && request.query.limit <= 30;
       allow create: if right(true) && sharedWritable(org,farm,band) && (kind == 'expenses' ? directoryId(date) : date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
         && sharedRecordValid(request.resource.data) && (!('voided' in request.resource.data) || directoryIsOwner(org)) && request.resource.data.revision == 1 && versionCreated(request.resource.data);
-      allow update: if right(true) && sharedWritable(org,farm,band) && sharedRecordValid(request.resource.data) && (!('voided' in request.resource.data) || directoryIsOwner(org))
+      allow update: if directoryIsOwner(org) && right(true) && sharedWritable(org,farm,band) && sharedRecordValid(request.resource.data) && (!('voided' in request.resource.data) || directoryIsOwner(org))
         && request.resource.data.revision == resource.data.revision + 1 && versionCreated(request.resource.data);
       allow delete: if false;
       match /versions/{op} {
         allow get: if right(false);
-        allow create: if right(true) && sharedWritable(org,farm,band) && op == request.resource.data.mutationId
+        allow create: if right(true) && sharedWritable(org,farm,band) && (directoryIsOwner(org) || !exists(recordPath())) && op == request.resource.data.mutationId
           && sharedRecordValid(request.resource.data) && (!('voided' in request.resource.data) || directoryIsOwner(org)) && getAfter(recordPath()).data == request.resource.data;
         allow list: if directoryIsOwner(org) && right(false) && request.query.limit <= 30;
         allow update, delete: if false;

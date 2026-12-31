@@ -6,6 +6,7 @@ import {cloudServices} from '../cloudBackup/services';
 const access=require('../access/model.cjs');
 const {getBand,localRecord,localCanonical,noteSynced,receiveRecord}=require('./reconcile.cjs');
 const {rightFor}=require('./records.cjs');
+const {differences}=require('./review-diff.cjs');
 const id=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);
 function Description({kind,record}){
  if(!record)return <Text style={ui.muted}>Aucune déclaration enregistrée.</Text>;
@@ -49,6 +50,7 @@ export default function ConflictScreen({state,route,commit,back}){
  return <><Intro title="Comparer les saisies" kicker={band.name} caption={kind==='expense'?(local?.date??remote?.payload?.date??'Dépense'):date}/><Section>Version sur ce téléphone</Section><Description kind={kind} record={local}/>
  {draft?<Text style={ui.note}>Un brouillon local existe. Il sera conservé dans l’historique si vous appliquez la version distante.</Text>:null}
  <Section>Version reçue</Section>{remote?<Description kind={kind} record={remote}/>:<Text style={ui.muted}>Version distante non chargée.</Text>}
+ {remote?<><Section>Champs modifiés</Section>{differences(kind,local,remote.payload).map((x,i)=><Tile key={i} title={x.label} detail={'Ici : '+x.before+' → Firebase : '+x.after}/>)}</>:null}
  {error?<Text accessibilityRole="alert" style={ui.error}>{error}</Text>:null}{notice?<Text style={ui.note}>{notice}</Text>:null}
  {notice?<Action label="Retour" onPress={back}/>:remote?<><Action disabled={busy} label="Appliquer la version distante" onPress={()=>Alert.alert('Appliquer la déclaration reçue ?', 'La version locale sera conservée dans l’historique.',[{text:'Annuler',style:'cancel'},{text:'Appliquer',onPress:()=>resolve(true)}])}/><Action mode="outline" disabled={busy||!local||!!draft} label="Conserver et transmettre ma version" onPress={()=>Alert.alert('Transmettre la version locale ?', 'La version distante sera conservée dans l’historique.',[{text:'Annuler',style:'cancel'},{text:'Confirmer',onPress:()=>resolve(false)}])}/></>:null}
  <Action mode="quiet" disabled={busy} label="Actualiser les versions" onPress={load}/>

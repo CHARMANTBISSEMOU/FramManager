@@ -118,11 +118,16 @@ test('Comptable distant : dépenses multiples, correction, suppression immuable,
  assert.equal((await sync()).received,0);
  assert.equal((await memberApi.list(scope,'expense',null,mid)).items.length,2);
  assert.deepEqual(await memberApi.save(scope,'expense','expense-first',d,'expense-op-001',null,mid),first);
- assert.equal((await memberApi.save(scope,'expense','expense-first',{...d,amount:2500},'expense-op-003',1,mid)).revision,2);
+ const editRequest=await memberApi.save(scope,'expense','expense-first',{...d,amount:2500},'expense-op-003',1,mid,{reviewExisting:true});
+ assert.equal(editRequest.proposal.status,'pending');assert.equal((await sync()).received,0);assert.equal(reports.totalCharges(getBand(state,scope)),7000);
+ await api.resolveProposal(scope,'expense',editRequest.proposal.id,true,first,'expense-accept-003',oid);
  assert.equal((await sync()).received,1);assert.equal(reports.totalCharges(getBand(state,scope)),7500);
  state=access.updateBand(state,card.id,scope.farmId,scope.bandId,b=>reports.changeManualExpense(b,'expense-first',{...d,amount:3000},'expense-op-004',localRecord(b,'expense','expense-first')),'band.expenses.write');
  assert.equal((await sync()).sent,1);assert.equal((await memberApi.get(scope,'expense','expense-first',mid)).payload.amount,3000);
- await memberApi.save(scope,'expense','expense-second',{...d,label:'Bois fictif',category:'heating',amount:5000,deleted:true},'expense-op-005',1,mid);
+ const second=await memberApi.get(scope,'expense','expense-second',mid);
+ const deleteRequest=await memberApi.save(scope,'expense','expense-second',{...d,label:'Bois fictif',category:'heating',amount:5000,deleted:true},'expense-op-005',1,mid,{reviewExisting:true});
+ assert.equal(deleteRequest.proposal.status,'pending');assert.equal((await sync()).received,0);
+ await api.resolveProposal(scope,'expense',deleteRequest.proposal.id,true,second,'expense-accept-005',oid);
  assert.equal((await sync()).received,1);assert.equal(reports.totalCharges(getBand(state,scope)),3000);
  const history=F+'/v1/projects/'+projectId+'/databases/(default)/documents/frammanagerSharedWorkspacesV1/'+scope.orgId+'/farms/'+scope.farmId+'/bands/'+scope.bandId+'/expenses/expense-second/versions/expense-op-002';
  const old=await fetch(history,{headers:{Authorization:'Bearer '+await member.getIdToken()}});

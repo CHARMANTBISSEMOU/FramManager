@@ -1,6 +1,7 @@
 'use strict';
 const {idOK}=require('./model.cjs');
 const {validateGrant,grantFromField,encode}=require('../sharedWorkspace/grant.cjs');
+const {MAX_REMOTE,addedBandGrant}=require('../access/band-members.cjs');
 const COLLECTION='frammanagerPublicJoinRequestsV1',LIMIT=30;
 const str=stringValue=>({stringValue});
 const uidOK=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(v);
@@ -74,6 +75,29 @@ function createJoinRequests({projectId,auth,fetchImpl=globalThis.fetch,emulatorO
   try{await call(s,':commit','POST',{writes:[write]});}catch(e){const confirmed=parse(await doc(s,id).catch(()=>null));if(!matches(confirmed))throw e;}
   const saved=parse(await doc(s,id));if(!matches(saved))throw Error('Réponse non confirmée.');return saved;
  }
- return {mine,get,listMine:after=>list('requesterUid',null,after),listReceived:(orgId,after)=>list('orgId',orgId,after),send,respond};
+ // Les droits de chaque membre sont lus à nouveau, puis le lot validé en une seule transaction CAS.
+ // Aucun poste, droit d’action ni autre accès ne peut être modifié par cette opération.
+ async function grantBand({orgId,farmId,band,selected},expectedUid){
+  if(!idOK(orgId)||!idOK(farmId)||!idOK(band?.id)||!Array.isArray(selected)||!selected.length||selected.length>MAX_REMOTE||new Set(selected.map(x=>x.id)).size!==selected.length||selected.some(x=>!keyOK(x.id)||!x.id.startsWith(orgId+'~')||typeof x.updatedAt!=='string'))throw Error('Sélection des accès invalide.');
+  const s=await identity(expectedUid),writes=[];
+  const current=await Promise.all(selected.map(x=>doc(s,x.id)));
+  for(let i=0;i<current.length;i++){
+   const raw=current[i],row=parse(raw),selection=selected[i];
+   if(!row||row.orgId!==orgId||row.status!=='accepted'||!row.grant)throw Error('Un membre n’a plus accès à l’entreprise. Actualisez les accès.');
+   // Si le serveur a déjà confirmé le lot lors d’un précédent essai, aucun nouvel enregistrement.
+   if(row.grant.farms?.[farmId]?.bands?.[band.id])continue;
+   if(row.updatedAt!==selection.updatedAt)throw Error('Les droits de '+row.name+' ont changé. Actualisez puis vérifiez votre sélection.');
+   const grant=addedBandGrant(row,orgId,farmId,band);
+   writes.push({update:{name:raw.name,fields:{grant:encode(grant)}},updateMask:{fieldPaths:['grant']},currentDocument:{updateTime:raw.updateTime},updateTransforms:[{fieldPath:'updatedAt',setToServerValue:'REQUEST_TIME'}]});
+  }
+  async function confirmed(){
+   const rows=await Promise.all(selected.map(x=>doc(s,x.id).then(parse)));
+   return rows.every(r=>r?.orgId===orgId&&r.status==='accepted'&&r.grant?.farms?.[farmId]?.bands?.[band.id]);
+  }
+  if(writes.length){try{await call(s,':commit','POST',{writes});}catch(e){if(!await confirmed().catch(()=>false))throw e;}}
+  if(!await confirmed())throw Error('Attribution non confirmée. Vérifiez les accès avant de réessayer.');
+  return true;
+ }
+ return {grantBand,mine,get,listMine:after=>list('requesterUid',null,after),listReceived:(orgId,after)=>list('orgId',orgId,after),send,respond};
 }
 module.exports={createJoinRequests,COLLECTION,LIMIT,keyFor,parse};
