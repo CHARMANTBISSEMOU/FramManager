@@ -1,9 +1,10 @@
 'use strict';
 const codec=require('../publicDirectory/photo.cjs');
-const MAX_B64=160000,MAX_EDGE=640,MAX_PER_REPORT=10;
+const MAX_B64=600000,MAX_EDGE=1600,MAX_PER_REPORT=10,MAX_INPUT_BYTES=32*1024*1024;
+const INPUT_LIMITS=Object.freeze({maxInput:MAX_INPUT_BYTES,maxDim:10000,maxPixels:32000000,maxPngPixels:16000000,maxMemoryMB:256});
 const validId=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{8,100}$/.test(v);
 const validPhotoB64=b64=>codec.validPhotoB64(b64,MAX_B64,MAX_EDGE);
-function compress(bytes){return codec.makeThumbnail(bytes,MAX_EDGE,MAX_B64);}
+function compress(bytes){return codec.makeThumbnail(bytes,MAX_EDGE,MAX_B64,INPUT_LIMITS);}
 function photoFields(row,{local=true}={}){
  if(row?.photoId==null&&row?.photoB64==null)return {};
  if(!validId(row.photoId)||row.photoB64!=null&&!validPhotoB64(row.photoB64))throw Error('Photo vétérinaire non conforme. Reprenez la photo.');
@@ -46,4 +47,4 @@ function pruneConfirmedPhotoBytes(band,remote){
 }
 const label=row=>row?.name?.trim()||'Produit à identifier';
 const quantityLabel=row=>row.quantity==null||row.quantity===''?'Quantité à préciser':String(row.quantity)+' '+(row.unit??'');
-module.exports={MAX_B64,MAX_EDGE,MAX_PER_REPORT,validId,validPhotoB64,compress,photoFields,photosForReport,pruneConfirmedPhotoBytes,label,quantityLabel};
+module.exports={MAX_B64,MAX_EDGE,MAX_PER_REPORT,MAX_INPUT_BYTES,validId,validPhotoB64,compress,photoFields,photosForReport,pruneConfirmedPhotoBytes,label,quantityLabel};

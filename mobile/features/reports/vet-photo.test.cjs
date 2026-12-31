@@ -26,16 +26,34 @@ function stateFixture(){
  return s;
 }
 const unknown={id:'row-photo',name:'',quantity:'',unit:'g',price:null,photoId:'vet-photo-123',photoB64:b64};
-test('bounded private image up to 640px, clean JPEG without metadata, malformed images rejected',()=>{
+test('bounded private image up to 1600px, clean JPEG without metadata, malformed images rejected',()=>{
  assert(photo.validPhotoB64(b64));assert(b64.length<=photo.MAX_B64);
  const decoded=decode(Buffer.from(b64,'base64'),{useTArray:true});
- assert.equal(decoded.width,640);assert.equal(decoded.height,480);
+ assert.equal(decoded.width,800);assert.equal(decoded.height,600);
  assert.equal(decoded.comments,undefined);assert.equal(decoded.exifBuffer,undefined);
  assert(!photo.validPhotoB64('data:image/jpeg;base64,'+b64));
  assert.throws(()=>photo.compress(new Uint8Array([1,2,3])),/Photo/);
  assert.throws(()=>photo.photoFields({photoId:'invalid/',photoB64:b64}),/Photo/);
  assert.throws(()=>photo.photosForReport([unknown,{...unknown,id:'other'}]),/déjà/);
  assert.throws(()=>photo.photosForReport(Array.from({length:11},(_,i)=>({...unknown,photoId:'photo-123-'+i}))),/maximum/);
+});
+test('camera-sized JPEG above former 12 MP limit is compressed automatically, with high detail retained',()=>{
+ const width=4200,height=3100,source=fixtureImage(width,height);
+ const result=photo.compress(source);
+ assert(photo.validPhotoB64(result));assert(result.length<=600000);
+ const raster=decode(Buffer.from(result,'base64'),{useTArray:true});
+ assert(raster.width>1000&&raster.width<=1600);assert(Math.abs(raster.height/raster.width-height/width)<0.002);
+ assert.equal(raster.exifBuffer,undefined);
+ assert(source.length>result.length*3);
+ assert(photo.MAX_INPUT_BYTES>=32*1024*1024);
+});
+test('larger detailed attachment exceeds former 160k base64 but still fits a Firestore document',()=>{
+ const width=1600,height=1200,data=new Uint8Array(width*height*4);let seed=7;
+ for(let i=0;i<data.length;i+=4){for(let k=0;k<3;k++){seed=(Math.imul(seed,1664525)+1013904223)>>>0;data[i+k]=seed>>>24;}data[i+3]=255;}
+ const result=photo.compress(new Uint8Array(encode({width,height,data},85).data));
+ assert(result.length>160000&&result.length<=600000);assert(photo.validPhotoB64(result));
+ const decoded=decode(Buffer.from(result,'base64'),{useTArray:true});assert(decoded.width<=1600&&decoded.height<=1600);
+ assert.throws(()=>photo.compress(new Uint8Array(photo.MAX_INPUT_BYTES+1)),/Photo exceptionnellement grande/);
 });
 test('photo-only report can save, has no invented identity, amount or stock; normalized shared payload includes only ID',()=>{
  const s=stateFixture(),b=getBand(s,scope),draft={products:[unknown]};

@@ -40,10 +40,10 @@ test('photo vétérinaire identifiée plus tard : rapport seul, document privé 
  const date='2026-12-02',photoId='vet-photo-0001';
  // Synthetic high-detail texture, to exercise the practical attachment bound
  // through the actual Firestore REST request and rules.
- let seed=42;const image=new Uint8Array(640*480*4);
+ let seed=42;const image=new Uint8Array(1600*1200*4);
  for(let i=0;i<image.length;i+=4){for(let j=0;j<3;j++){seed=(Math.imul(seed,1664525)+1013904223)>>>0;image[i+j]=seed>>>24;}image[i+3]=255;}
- const photoB64=photo.compress(new Uint8Array(encode({width:640,height:480,data:image},80).data));
- assert(photoB64.length>100000&&photoB64.length<=photo.MAX_B64);
+ const photoB64=photo.compress(new Uint8Array(encode({width:1600,height:1200,data:image},80).data));
+ assert(photoB64.length>160000&&photoB64.length<=photo.MAX_B64);
  const input={products:[{id:'row-vet',name:'',quantity:'5',unit:'g',photoId,photoB64}],observations:'Produit à identifier'};
  // Standalone writes cannot upload arbitrary documents, and a restricted grant
  // cannot create pharmacy stock or publish a report catalogue.

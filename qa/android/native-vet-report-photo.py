@@ -11,33 +11,84 @@ recipe=importlib.util.module_from_spec(spec);spec.loader.exec_module(recipe)
 owner,member,OUT=recipe.owner,recipe.member,recipe.OUT
 
 def fixture(path,variant=0):
-    w,h=420,300
-    def chunk(tag,data): return struct.pack(">I",len(data))+tag+data+struct.pack(">I",zlib.crc32(tag+data)&0xffffffff)
-    # Fictitious packaging, strongly recognizable color pattern.
+    from PIL import Image, ImageDraw, ImageChops
+    w,h=4200,3100
     palette=((20,120,190),(220,230,20),(120,20,160)) if variant==0 else ((225,40,40),(30,210,160),(25,35,200))
-    raw=b"".join(b"\x00"+b"".join(bytes((230,250,255) if x<30 or x>w-30 or y<30 or y>h-30 else palette[0] if y<100 else palette[1] if y<170 else palette[2]) for x in range(w)) for y in range(h))
-    path.write_bytes(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",w,h,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(raw))+chunk(b"IEND",b""))
+    im=Image.new("RGB",(w,h),(230,250,255));draw=ImageDraw.Draw(im)
+    for i,col in enumerate(palette):
+        draw.rectangle((250,250+i*850,w-250,250+(i+1)*850),fill=col)
+    noise=Image.effect_noise((w,h),55).convert("RGB")
+    im=Image.blend(im,noise,0.38)
+    im.save(path,"JPEG",quality=94)
+    assert Image.open(path).size==(w,h)
+    print("FIXTURE camera-size",w,h,path.stat().st_size,flush=True)
 def optional_tap(d,pattern):
     n=d.search(d.dump(),pattern)
     if n is None:return False
     x,y=d.bounds(n);d.adb("shell","input","tap",str(x),str(y));time.sleep(.6);return True
-def file_picker(d,filename='fram-vet-qa.png'):
-    opened=set();selected=False
+def is_app(root):
+    return any(n.get("package")==recipe.PACKAGE for n in root.iter("node"))
+def camera_picker(d,filename):
+    # Real camera intent on the AVD, not a mock attachment. No coordinates
+    # guessed for the camera: choose accessibility-described controls.
+    opened=False
     for i in range(20):
+        root=d.dump();d.screenshot("vet-camera-"+filename+"-"+str(i))
+        if opened and is_app(root) and d.search(root,r"Voir la photo du produit"):
+            return True
+        if optional_tap(d,r"^(Allow|Autoriser|While using the app|While using this app|Only this time|OK)$"):
+            continue
+        if optional_tap(d,r"^(Take photo|Take picture|Capture photo|Capture|Shutter|Camera shutter|Prendre une photo|Prendre photo)$"):
+            opened=True;time.sleep(2);continue
+        if optional_tap(d,r"^(Done|Use photo|Use this photo|OK|Save|Confirm|Valider|Utiliser la photo|Accept|Accept photo)$"):
+            opened=True;time.sleep(2);continue
+        time.sleep(1)
+    (OUT/("vet-camera-failure-"+filename+".xml")).write_text(d.last_xml)
+    return False
+def file_picker(d,filename='fram-vet-qa.jpg',existing=False):
+    opened=set();selected=False;attempts=0;camera=False
+    for i in range(60):
         root=d.dump()
-        if selected and d.search(root,r"Voir la photo du produit"):return
+        if selected and is_app(root) and d.search(root,r"Voir la photo du produit"):
+            print("PASS: camera-size JPEG selected via Android gallery",filename,flush=True);return
         d.screenshot("vet-photo-picker-"+filename+"-"+str(i))
+        # If Android opened a preview, choose its explicit confirmation.
+        if optional_tap(d,r"^(Allow|Autoriser|While using the app|While using this app|Choose|Select|Use photo|Done|OK|Crop|Apply|Enregistrer|Rogner|Valider|Save|Open)$"):
+            selected=True;time.sleep(1);continue
         row=d.search(root,r"^"+re.escape(filename)+r"(?:,|$)")
         if row is not None:
-            if "list" not in opened and d.search(root,r"^List view$") is not None:
-                optional_tap(d,r"^List view$");opened.add("list");continue
-            x1,y1,x2,y2=map(int,re.findall(r"\d+",row.attrib["bounds"]))
-            d.adb("shell","input","tap",str(x1+int((x2-x1)*.24)),str(y1+int((y2-y1)*.65)));selected=True;time.sleep(1.8);continue
-        if optional_tap(d,r"^(Allow|Autoriser|While using the app|While using this app|Choose|Select|Use photo|Done|OK)$"):continue
+            attempts+=1
+            item=next((n for n in root.iter("node") if n.get("resource-id","").endswith("/item_root") and row in list(n.iter("node"))),row)
+            x1,y1,x2,y2=map(int,re.findall(r"\d+",item.attrib["bounds"]))
+            if attempts==1:
+                # Prefer the thumbnail/body, away from the preview icon.
+                d.adb("shell","input","tap",str(x1+int((x2-x1)*.20)),str((y1+y2)//2));selected=True
+            elif attempts==2:
+                d.adb("shell","input","tap",str(x1+int((x2-x1)*.45)),str((y1+y2)//2));selected=True
+                d.adb("shell","input","keyevent","23")
+            elif attempts<=12:
+                # Android DocumentsUI has focusable item_root even though it
+                # is not exposed as clickable. Navigate with actual keyboard,
+                # and press Enter only after the correct file row has focus.
+                focused=next((n for n in root.iter("node") if n.get("focused")=="true"),None)
+                if focused is not None and (focused is item or focused in list(item.iter("node"))) and not focused.get("resource-id","").endswith("/preview_icon"):
+                    d.adb("shell","input","keyevent","66");selected=True
+                else:d.adb("shell","input","keyevent","61")
+            elif attempts==13:
+                optional_tap(d,r"^Preview the file "+re.escape(filename)+r"$")
+            elif attempts==14 and d.search(root,r"^Grid view$"):
+                optional_tap(d,r"^Grid view$")
+            elif attempts<=16:
+                d.adb("shell","input","tap",str(x1+int((x2-x1)*.25)),str(y1+int((y2-y1)*.35)));selected=True
+                d.adb("shell","input","keyevent","23")
+            else:break
+            time.sleep(1.5);continue
         for label in [r"^Downloads$",r"^Téléchargements$",r"^Images$",r"^Photos$",r"Show roots|Open navigation drawer|Afficher les racines|Ouvrir le menu"]:
             if label not in opened and optional_tap(d,label):opened.add(label);break
         else:time.sleep(1)
-    raise AssertionError("Le sélecteur d’image Android n’a pas confirmé la photo fictive.")
+    (OUT/("vet-picker-failure-"+filename+".xml")).write_text(d.last_xml)
+    d.screenshot("vet-picker-failure-"+filename)
+    raise AssertionError("Le sélecteur natif n’a pas confirmé la photo JPEG haute résolution.")
 def enter_band(d,remote=False):
     d.home();d.tap(r"Entreprise Native QA.*Membre.*Rapports QA" if remote else r"Entreprise Native QA")
     d.tap(r"Ferme Native QA");d.tap(r"Bande Native QA")
@@ -52,19 +103,36 @@ owner.login("owner");member.login("member")
 owner.home();owner.tap(r"Entreprise Native QA");owner.tap(r"Paramètres de l’entreprise");owner.tap(r"^Modules")
 owner.enable_switch(r"^Pharmacie$")
 owner.home();owner.tap(r"Entreprise Native QA");owner.tap(r"Paramètres de l’entreprise");owner.tap(r"Fiche publique.*Annuaire")
-owner.fill(r"Description publique","Recette photo vétérinaire");owner.tap(r"Publier dans l’annuaire");owner.tap(r"^Publier$");owner.wait(r"Fiche publiée et vérifiée en ligne",seconds=45)
+owner.fill(r"Description publique","Recette photo veterinaire");owner.tap(r"Publier dans l’annuaire");owner.tap(r"^Publier$");owner.wait(r"Fiche publiée et vérifiée en ligne",seconds=45)
 member.home();member.wait(r"Entreprise Native QA",seconds=45);member.tap(r"Entreprise Native QA");member.tap(r"Envoyer une demande d’intégration")
 member.fill(r"Votre nom complet","Collaborateur Photo QA");member.fill(r"Votre message au PDG","Rapports seulement")
 member.tap(r"^Envoyer la demande$");member.wait(r"En attente de réponse")
 owner.home();owner.wait(r"Alertes.*1 demande",seconds=45);owner.tap(r"Entreprise Native QA");owner.tap(r"Demandes d’intégration");owner.tap(r"Collaborateur Photo QA")
 owner.fill(r"Poste / fonction","Rapports QA");owner.tap(r"^Rapports.*cochées");owner.tap(r"Enregistrer et corriger les rapports")
-owner.wait(r"Actions autorisées \(2/9\)",seconds=30,scroll=True);owner.tap(r"Fermes et bandes accessibles");owner.enable_switch(r"^Ferme Native QA$");owner.enable_switch(r"^Bande Native QA$")
+# The two checked report rights and other groups' zero counters were visible
+# in the native accessibility tree, while the total header was offscreen.
+for _ in range(6):
+    root=owner.dump()
+    group=owner.search(root,r"^Rapports, 2/2 cochées")
+    read=owner.search(root,r"^Consulter les rapports$")
+    write=owner.search(root,r"^Enregistrer et corriger les rapports$")
+    if group is not None and read is not None and write is not None:
+        checkboxes={n.get("content-desc"):n.get("checked") for n in root.iter("node") if n.get("checked")=="true"}
+        assert checkboxes.get("Consulter les rapports")=="true" and checkboxes.get("Enregistrer et corriger les rapports")=="true",checkboxes
+        break
+    owner.swipe(down=True)
+else:raise AssertionError("Les deux droits de rapport ne sont pas visibles cochés.")
+owner.screenshot("vet-report-only-rights")
+for label,total in [("Ventes",2),("Dépenses",2),("Magasin et pharmacie",2),("Résultat",1)]:
+    owner.wait(r"^"+label+r", 0/"+str(total)+r" cochées",seconds=45,scroll=True)
+owner.tap(r"Fermes et bandes accessibles");owner.enable_switch(r"^Ferme Native QA$");owner.enable_switch(r"^Bande Native QA$")
 owner.tap_at_bottom(r"Accepter et attribuer les droits");owner.tap(r"^Confirmer$")
 member.home();member.wait(r"Membre.*Rapports QA",seconds=60);member.tap(r"Entreprise Native QA.*Membre.*Rapports QA")
 member.tap(r"Ferme Native QA");assert not member.search(member.dump(),r"^Pharmacie$"),"Le droit de rapport ne doit pas donner l’accès à la pharmacie"
 member.tap(r"Bande Native QA");member.tap(r"^Rapports$");member.tap(r"^Aujourd’hui$")
+print("PASS: exact report-only scope; pharmacy inaccessible",flush=True)
 member.tap(r"Ajouter un produit vétérinaire");member.wait(r"Prendre une photo du produit",seconds=30,scroll=True)
-image=OUT/"fram-vet-qa.png";fixture(image);target="/sdcard/Download/fram-vet-qa.png"
+image=OUT/"fram-vet-qa.jpg";fixture(image);target="/sdcard/Download/fram-vet-qa.jpg"
 member.adb("shell","mkdir","-p","/sdcard/Download");member.adb("push",str(image),target)
 member.adb("shell","am","broadcast","-a","android.intent.action.MEDIA_SCANNER_SCAN_FILE","-d","file://"+target,check=False)
 member.tap(r"Choisir une image existante");file_picker(member)
@@ -73,6 +141,7 @@ member.wait(r"Photo privée du produit vétérinaire",seconds=30,scroll=True);me
 member.tap(r"Masquer la photo");member.fill(r"Quantité consommée","5")
 assert not member.search(member.dump(),r"Créer la fiche dans la pharmacie"),"Le collaborateur ne peut pas créer la fiche pharmacie"
 member.tap_at_bottom(r"Enregistrer la journée");member.wait(r"Enregistré en ligne et relu depuis Firebase",seconds=60)
+print("PASS: report and photo submitted from member",flush=True)
 owner.home();owner.tap(r"^Alertes");owner.wait(r"Modifications des collaborateurs",seconds=90);owner.tap(r"Modifications des collaborateurs")
 owner.tap(r"Collaborateur Photo QA.*Rapports");owner.tap(day_label+r".*modification reçue");owner.tap(r"Nouvelle saisie.*Photo vétérinaire")
 owner.wait(r"Produit à identifier",seconds=45,scroll=True);owner.tap(r"Voir la photo du produit")
@@ -80,7 +149,7 @@ owner.wait(r"Photo privée du produit vétérinaire",seconds=45,scroll=True);own
 owner.tap(r"Masquer la photo");owner.tap(r"Ouvrir la saisie actuelle");owner.wait(r"Saisir le rapport",seconds=30)
 owner.wait(r"Voir la photo du produit",seconds=35,scroll=True);owner.tap(r"Créer dans la pharmacie")
 owner.fill(r"^Nom du produit$","Vitamine Photo QA");owner.fill(r"Quantité directe .*facultatif","10");owner.fill(r"Prix unitaire .*facultatif","20")
-owner.tap(r"Créer et utiliser");owner.wait(r"Catalogue de cette ferme",seconds=45,scroll=True);owner.screenshot("vet-photo-03-owner-association")
+owner.tap(r"Créer et utiliser");owner.wait(r"Catalogue de cette ferme",seconds=45,scroll=True);owner.screenshot("vet-photo-03-owner-association");print("PASS: owner identified product from report",flush=True)
 owner.tap_at_bottom(r"^Enregistrer$");owner.wait(r"1 rapport enregistré",seconds=60,scroll=True)
 member.launch();enter_band(member,True);member.tap(r"^Rapports$");member.tap(r"^Aujourd’hui$")
 member.wait(r"Produit vétérinaire 1",seconds=75,scroll=True,editable=True)
@@ -92,11 +161,11 @@ member.tap(r"Masquer la photo")
 for _ in range(4):member.swipe(down=True)
 revision_node=member.wait(r"Version en ligne : [0-9]+",seconds=60,scroll=True)
 revision=int(re.search(r"Version en ligne : (\d+)",revision_node.attrib.get("text","")+" "+revision_node.attrib.get("content-desc","")).group(1))
-new_name="fram-vet-qa-2.png";new_image=OUT/new_name;fixture(new_image,1)
+new_name="fram-vet-qa-2.jpg";new_image=OUT/new_name;fixture(new_image,1)
 new_target="/sdcard/Download/"+new_name
 member.adb("push",str(new_image),new_target)
 member.adb("shell","am","broadcast","-a","android.intent.action.MEDIA_SCANNER_SCAN_FILE","-d","file://"+new_target,check=False)
-member.tap(r"Choisir une image existante");file_picker(member,new_name)
+member.tap(r"Choisir une image existante");file_picker(member,new_name,existing=True)
 member.tap(r"Voir la photo du produit");member.wait(r"Photo privée du produit vétérinaire",seconds=45,scroll=True);member.screenshot("vet-photo-06-member-proposed")
 member.tap(r"Masquer la photo");member.tap_at_bottom(r"Enregistrer la journée")
 member.wait(r"Modification transmise au PDG",seconds=60,scroll=True)
