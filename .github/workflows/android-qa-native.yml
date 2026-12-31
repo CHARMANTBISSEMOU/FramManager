@@ -1,13 +1,13 @@
 name: FramManager — reprise photo Android isolée
 on:
   push:
-    branches: [work/android-qa-vet-photo-retry2-20261231]
+    branches: [work/android-qa-vet-photo-retry3-20261231]
   workflow_dispatch:
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: frammanager-photo-retry2-20261231
+  group: frammanager-photo-retry3-20261231
   cancel-in-progress: true
 env:
   FRAMMANAGER_QA_BUILD: '1'
@@ -102,7 +102,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: fram-vet-photo-retry2-evidence
+          name: fram-vet-photo-retry3-evidence
           path: final-evidence/
           retention-days: 1
           if-no-files-found: warn
