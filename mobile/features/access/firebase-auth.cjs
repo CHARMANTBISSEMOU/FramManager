@@ -38,7 +38,7 @@ function createFirebaseAuth({projectId,apiKey,fetchImpl=globalThis.fetch,emulato
  if(!/^[a-z][a-z0-9-]{4,29}$/.test(projectId??'')||!/^[a-z0-9_-]+$/i.test(apiKey??'')||typeof fetchImpl!=='function')throw Error('Connexion en ligne non configurée.');
  if(emulatorOrigin&&!/^http:\/\/(?:127\.0\.0\.1|localhost|10\.0\.2\.2):[1-9][0-9]{1,4}$/.test(emulatorOrigin))throw Error('Adresse de l’émulateur Firebase invalide.');
  const origin=service=>emulatorOrigin?emulatorOrigin+'/'+service:'https://'+service;
- let session=null,epoch=0,refresh=null,mfa=null,mfaTimer=null;const watchers=new Set(),verificationByUid=new Map();
+ let session=null,cachedUid=null,epoch=0,refresh=null,mfa=null,mfaTimer=null;const watchers=new Set(),verificationByUid=new Map();
  function emit(){for(const f of watchers)try{f();}catch{}}
  function subscribe(fn){watchers.add(fn);return ()=>watchers.delete(fn);}
  function clearMfa(){if(mfaTimer!==null)clearTimeout(mfaTimer);mfaTimer=null;mfa=null;}
@@ -60,7 +60,7 @@ function createFirebaseAuth({projectId,apiKey,fetchImpl=globalThis.fetch,emulato
   }
  }
  function signOut(){
-  const e=++epoch;session=null;refresh=null;clearMfa();restoreDone=true;restoreState=sessionStore?'signed-out':'unavailable';emit();
+  const e=++epoch;session=null;cachedUid=null;refresh=null;clearMfa();restoreDone=true;restoreState=sessionStore?'signed-out':'unavailable';emit();
   return enqueueStore(async()=>{await sessionStore.clear();}).catch(()=>{
    if(e===epoch){restoreState='storage-error';emit();}throw Error('La déconnexion locale est effectuée mais le stockage sécurisé n’a pas pu être effacé. Réessayez avant de quitter.');
   });
@@ -89,6 +89,7 @@ function createFirebaseAuth({projectId,apiKey,fetchImpl=globalThis.fetch,emulato
        typeof saved.refreshToken!=='string'||!saved.refreshToken||saved.refreshToken.length>16384){
      await signOut();return null;
     }
+    cachedUid=saved.uid;emit(); // local cache only; never an authenticated Firebase identity
     let refreshed;
     try{refreshed=await post('securetoken.googleapis.com','/v1/token',{grant_type:'refresh_token',refresh_token:saved.refreshToken},true);}
     catch(error){
@@ -166,6 +167,7 @@ function createFirebaseAuth({projectId,apiKey,fetchImpl=globalThis.fetch,emulato
   if(typeof uid!=='string'||!uid||typeof idToken!=='string'||!idToken||typeof refreshToken!=='string'||!refreshToken||!Number.isFinite(seconds)||seconds<=0)throw Error(NETWORK);
   return {uid,idToken,refreshToken,expiresAt:now()+seconds*1000};
  }
+ const getOfflineUid=()=>session?(session.emailVerified?session.uid:null):(['pending','offline'].includes(restoreState)?cachedUid:null);
  const getCurrentUser=()=>session?{uid:session.uid,email:session.email,emailVerified:session.emailVerified}:null;
  async function login(rawEmail,password,signup){
   const email=emailAddress(rawEmail);
@@ -314,6 +316,6 @@ function createFirebaseAuth({projectId,apiKey,fetchImpl=globalThis.fetch,emulato
   session={...session,email:account.email??session.email,emailVerified:true};
   emit();return true;
  }
- return {signIn,signUp,mfaChallenge,finalizeMfa,cancelMfa,requestPasswordReset,getCurrentUser,getSessionVersion:()=>epoch,getIdToken,sendVerification,verificationState,recheckVerification,signOut,subscribe,restoreSession,sessionRecoveryState,maintainSession};
+ return {signIn,signUp,mfaChallenge,finalizeMfa,cancelMfa,requestPasswordReset,getCurrentUser,getOfflineUid,getSessionVersion:()=>epoch,getIdToken,sendVerification,verificationState,recheckVerification,signOut,subscribe,restoreSession,sessionRecoveryState,maintainSession};
 }
 module.exports={createFirebaseAuth,RESET,INVALID,VERIFY_SENT,VERIFY_WAIT,VERIFY_THROTTLED,VERIFY_COOLDOWN_MS,VERIFY_THROTTLE_MS};

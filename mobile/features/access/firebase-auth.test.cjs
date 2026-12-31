@@ -265,6 +265,7 @@ test('hors ligne au redémarrage : pas de faux utilisateur vérifié, pas de per
  assert.equal(await auth.restoreSession(),null);
  assert.equal(auth.sessionRecoveryState(),'offline');
  assert.equal(auth.getCurrentUser(),null);
+ assert.equal(auth.getOfflineUid(),'u');
  assert.equal(JSON.parse(store.snapshot()).refreshToken,'first');
  offline=false;
  assert.equal((await auth.restoreSession()).uid,'u');

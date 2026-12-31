@@ -50,7 +50,7 @@ async function savePeriodDrafts({storage,api,scope,kind,uid,band,period,alive=()
  if(!['report','sale'].includes(kind))throw Error('Cette période ne contient pas de rapports ni de ventes.');
  const p=selectedPeriod(band,period.start,period.end),prefix=draftPrefix(uid,scope,kind);
  const {valid,invalid}=await scopedDrafts(storage,prefix,p.start,p.end);
- const saved=[],proposed=[],empty=[],failed=[...invalid];
+ const saved=[],proposed=[],queued=[],empty=[],failed=[...invalid];
  for(const row of valid){
   if(!alive())break;
   try{
@@ -63,10 +63,10 @@ async function savePeriodDrafts({storage,api,scope,kind,uid,band,period,alive=()
    if(result.reviewPending)await rememberReview(storage,row.key,result.proposal);
    // Never delete a draft that changed on another screen during transmission.
    if(await storage.getItem(row.key)===attempted)await storage.removeItem(row.key);
-   (result.reviewPending?proposed:saved).push(result);
+   (result.localPending?queued:result.reviewPending?proposed:saved).push(result);
   }catch(e){failed.push({date:row.date,message:e.message||'Transmission non confirmée.',...(e.code==='conflict'?{conflict:true,record:e.record}: {})});}
  }
- return {saved,proposed,empty,failed};
+ return {saved,proposed,queued,empty,failed};
 }
 // Polling is not a new form: keep the exact draft object and line IDs
 // while the remote revision is unchanged, even if the user has focused a blank
@@ -75,7 +75,7 @@ function refreshedDraft(current,row,makeBlank,makeId,proposal){
  const pending=proposal?.status==='pending'&&proposal.payload?proposal:null;
  const baseRevision=row?.revision??pending?.observedRevision??null;
  const sourceProposalId=pending?.id??null;
- if(current&&current.baseRevision===baseRevision&&(current.sourceProposalId??null)===sourceProposalId)return current;
- return {payload:pending?.payload??row?.payload??makeBlank(),baseRevision,mutationId:makeId(),...(sourceProposalId?{sourceProposalId}: {})};
+ if(current&&current.baseRevision===baseRevision&&(current.sourceProposalId??null)===sourceProposalId&&(current.localMutationId??null)===(row?.localPending?row.mutationId:null))return current;
+ return {payload:pending?.payload??row?.payload??makeBlank(),baseRevision,mutationId:makeId(),...(sourceProposalId?{sourceProposalId}: {}),...(row?.localPending?{localMutationId:row.mutationId}:{})};
 }
 module.exports={draftPrefix,dateKey,reviewKey,rememberReview,readReview,employeeSaveOptions,recordedDates,selectedPeriod,dayMoves,shouldSend,scopedDrafts,savePeriodDrafts,refreshedDraft};
