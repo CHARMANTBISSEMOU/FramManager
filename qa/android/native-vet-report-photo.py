@@ -37,6 +37,8 @@ def file_picker(d,filename='fram-vet-qa.png'):
         for label in [r"^Downloads$",r"^Téléchargements$",r"^Images$",r"^Photos$",r"Show roots|Open navigation drawer|Afficher les racines|Ouvrir le menu"]:
             if label not in opened and optional_tap(d,label):opened.add(label);break
         else:time.sleep(1)
+    (OUT/("vet-picker-failure-"+filename+".xml")).write_text(d.last_xml)
+    d.screenshot("vet-picker-failure-"+filename)
     raise AssertionError("Le sélecteur d’image Android n’a pas confirmé la photo fictive.")
 def enter_band(d,remote=False):
     d.home();d.tap(r"Entreprise Native QA.*Membre.*Rapports QA" if remote else r"Entreprise Native QA")
@@ -52,7 +54,7 @@ owner.login("owner");member.login("member")
 owner.home();owner.tap(r"Entreprise Native QA");owner.tap(r"Paramètres de l’entreprise");owner.tap(r"^Modules")
 owner.enable_switch(r"^Pharmacie$")
 owner.home();owner.tap(r"Entreprise Native QA");owner.tap(r"Paramètres de l’entreprise");owner.tap(r"Fiche publique.*Annuaire")
-owner.fill(r"Description publique","Recette photo vétérinaire");owner.tap(r"Publier dans l’annuaire");owner.tap(r"^Publier$");owner.wait(r"Fiche publiée et vérifiée en ligne",seconds=45)
+owner.fill(r"Description publique","Recette photo veterinaire");owner.tap(r"Publier dans l’annuaire");owner.tap(r"^Publier$");owner.wait(r"Fiche publiée et vérifiée en ligne",seconds=45)
 member.home();member.wait(r"Entreprise Native QA",seconds=45);member.tap(r"Entreprise Native QA");member.tap(r"Envoyer une demande d’intégration")
 member.fill(r"Votre nom complet","Collaborateur Photo QA");member.fill(r"Votre message au PDG","Rapports seulement")
 member.tap(r"^Envoyer la demande$");member.wait(r"En attente de réponse")
