@@ -72,9 +72,27 @@ function createBand(s,id,fid,input) {
  const test=new Date(input.arrivalDate+'T00:00:00Z');
  check(!isNaN(test)&&test.toISOString().slice(0,10)===input.arrivalDate,'Date invalide.');
  const received=Number(input.received);check(Number.isSafeInteger(received)&&received>0,'Indiquez un effectif positif.');
- const b=exampleBand(input.id,name,1,{type,arrivalDate:input.arrivalDate,received,live:received,feedChanges:[]});
+ const selected=input.memberIds??[],remote=input.remoteMembers??[];
+ check(Array.isArray(selected)&&new Set(selected).size===selected.length&&Array.isArray(remote)&&new Set(remote).size===remote.length&&remote.length<=20,'Sélection des membres invalide.');
+ if(selected.length||remote.length)check(o.owner===s.session,'Seul le PDG peut attribuer les accès.');
+ check(selected.every(uid=>uid!==o.owner&&canFarm(o,uid,f)),'Un des membres sélectionnés n’a plus accès à cette ferme.');
+ if(remote.length)check(typeof input.remoteOwner==='string'&&input.remoteOwner===o.directoryOnlineUid&&remote.every(key=>typeof key==='string'&&key.startsWith(id+'~')&&/^[a-zA-Z0-9_-]{1,128}$/.test(key.slice(id.length+1))),'Les accès distants doivent appartenir à cette entreprise.');
+ const b=exampleBand(input.id,name,1,{type,arrivalDate:input.arrivalDate,received,live:received,feedChanges:[],...(remote.length?{pendingBandMembers:{ownerUid:input.remoteOwner,ids:remote}}:{})});
  const next=patchFarm(s,id,fid,old=>({...old,bands:[...old.bands,b]}));
- return o.owner===s.session?next:patchOrg(next,id,old=>({...old,members:old.members.map(m=>m.id===s.session?{...m,bands:[...m.bands,input.id]}:m)}));
+ return patchOrg(next,id,old=>({...old,members:old.members.map(m=>selected.includes(m.id)||o.owner!==s.session&&m.id===s.session?{...m,bands:[...new Set([...m.bands,input.id])]}:m)}));
+}
+// Le lot est conservé jusqu’à confirmation en ligne, afin qu’une coupure ne crée jamais une seconde bande.
+function setPendingBandMembers(s,id,fid,bid,ownerUid,ids){
+ const o=orgOf(s,id),f=o?.farms.find(x=>x.id===fid),b=f?.bands.find(x=>x.id===bid);
+ check(o?.owner===s.session&&memberOf(o,s.session)&&canBand(o,s.session,f,b)&&!b.archived,'Seul le PDG peut attribuer les accès.');
+ check(ownerUid&&ownerUid===o.directoryOnlineUid&&Array.isArray(ids)&&ids.length<=20&&new Set(ids).size===ids.length&&ids.every(key=>typeof key==='string'&&key.startsWith(id+'~')&&/^[a-zA-Z0-9_-]{1,128}$/.test(key.slice(id.length+1))),'Sélection des membres distants invalide.');
+ return patchFarm(s,id,fid,old=>({...old,bands:old.bands.map(x=>x.id!==bid?x:{...x,pendingBandMembers:ids.length?{ownerUid,ids}:null})}));
+}
+function grantLocalBandMembers(s,id,fid,bid,memberIds){
+ const o=orgOf(s,id),f=o?.farms.find(x=>x.id===fid),b=f?.bands.find(x=>x.id===bid);
+ check(o?.owner===s.session&&memberOf(o,s.session)&&canBand(o,s.session,f,b)&&!b.archived,'Seul le PDG peut attribuer les accès.');
+ check(Array.isArray(memberIds)&&new Set(memberIds).size===memberIds.length&&memberIds.every(uid=>uid!==o.owner&&canFarm(o,uid,f)),'Un des membres sélectionnés n’a plus accès à cette ferme.');
+ return patchOrg(s,id,old=>({...old,members:old.members.map(m=>memberIds.includes(m.id)?{...m,bands:[...new Set([...m.bands,bid])]}:m)}));
 }
 function updateBand(s,id,fid,bid,edit,right='band.manage') {
  const o=assertRight(s,id,right), f=o.farms.find(x=>x.id===fid), b=f?.bands.find(x=>x.id===bid);
@@ -191,4 +209,4 @@ function addMessage(s,id,text) {
  const message={author:s.session,text:label(text,500)};
  return {...s,requests:s.requests.map(x=>x.id===id?{...x,messages:[...x.messages,message]}:x)};
 }
-module.exports={all,initialState,orgOf,memberOf,can,canFarm,canBand,companies,directory,publicCard,activeBands,createCompany,renameCompany,updatePublicProfile,updateCompanyPhoto,createFarm,updateFarm,addFarmCatalogItem,createBand,updateBand,archiveBand,canTrashBand,trashBand,trashEntries,restoreBand,revokeFarm,manageMember,saveRole,rotateCode,lookupInvitation,acceptInvitation,requestAccess,decideAccess,addMessage};
+module.exports={all,initialState,orgOf,memberOf,can,canFarm,canBand,companies,directory,publicCard,activeBands,createCompany,renameCompany,updatePublicProfile,updateCompanyPhoto,createFarm,updateFarm,addFarmCatalogItem,createBand,setPendingBandMembers,grantLocalBandMembers,updateBand,archiveBand,canTrashBand,trashBand,trashEntries,restoreBand,revokeFarm,manageMember,saveRole,rotateCode,lookupInvitation,acceptInvitation,requestAccess,decideAccess,addMessage};

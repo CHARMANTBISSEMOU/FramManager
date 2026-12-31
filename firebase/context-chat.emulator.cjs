@@ -1,0 +1,41 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const {createFirebaseAuth}=require('../mobile/features/access/firebase-auth.cjs');
+const {createPublicDirectory}=require('../mobile/features/publicDirectory/transport.cjs');
+const {createJoinRequests}=require('../mobile/features/publicDirectory/join.cjs');
+const {createSharedRecords}=require('../mobile/features/sharedWorkspace/records.cjs');
+const {createContextChat}=require('../mobile/features/companyChat/context-transport.cjs');
+const c=require('../mobile/features/companyChat/context.cjs');
+const projectId=process.env.GCLOUD_PROJECT,ah=process.env.FIREBASE_AUTH_EMULATOR_HOST,fh=process.env.FIRESTORE_EMULATOR_HOST;
+if(!['demo-frammanager','demo-frammanager-context-chat'].includes(projectId)||!/^127\.0\.0\.1:\d+$/.test(ah??'')||!/^127\.0\.0\.1:\d+$/.test(fh??''))throw Error('Émulateurs locaux requis.');
+const A='http://'+ah,F='http://'+fh,uid=a=>a.getCurrentUser().uid;
+const api=(factory,auth)=>factory({projectId,auth,emulatorOrigin:F});
+const join=a=>api(createJoinRequests,a),chat=a=>api(createContextChat,a),records=a=>api(createSharedRecords,a);
+async function verify(label){const a=createFirebaseAuth({projectId,apiKey:'fake-only-emulator',emulatorOrigin:A}),email='context-'+label+'-'+Date.now()+'@example.invalid';await a.signUp(email,'Fictif-Chat-782!');await a.sendVerification();const codes=await(await fetch(A+'/emulator/v1/projects/'+projectId+'/oobCodes')).json(),code=codes.oobCodes.find(x=>x.email===email&&x.requestType==='VERIFY_EMAIL')?.oobCode;assert.ok(code);assert.equal((await fetch(A+'/identitytoolkit.googleapis.com/v1/accounts:update?key=fake-only-emulator',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({oobCode:code})})).ok,true);assert.equal(await a.recheckVerification(),true);return a;}
+test('real Firebase: messages anchored, owner and scoped member reply, cross-kind/band/org denied, idempotent, revoke',async()=>{
+ const [owner,reader,seller,outsider]=await Promise.all(['owner','reader','seller','outsider'].map(verify));
+ const orgId='context-chat-org',farmId='farm-ctx',bandId='band-ctx',otherBand='band-other';
+ const card={id:orgId,name:'Entreprise fictive chat',description:'Recette contextuelle',registered:'Décembre 2026',published:true};await api(createPublicDirectory,owner).publish(card,uid(owner));
+ const grants=(rights,bid=bandId)=>({role:'Lecteur',rights,farms:{[farmId]:{name:'Ferme QA',bands:{[bid]:{name:'Bande QA',arrivalDate:'2026-12-01'}}}}});
+ async function accept(a,name,g){const row=await join(a).send({orgId,companyName:card.name,name,message:'Recette fictive'},uid(a));return join(owner).respond(row.id,'accepted','Accès choisi',uid(owner),g);}
+ const request=await accept(reader,'Lecteur QA',grants(['band.reports']));await accept(seller,'Vendeur QA',grants(['band.sales']));
+ const x={orgId,farmId,bandId,kind:'report',date:'2026-12-03'},sale={...x,kind:'sale',date:'2026-12-04'};
+ await records(owner).publishBandStatus(x,'active',uid(owner));await records(owner).publishBandStatus({...x,bandId:otherBand},'active',uid(owner));
+ assert.deepEqual(await chat(reader).list(x,uid(reader)),[]);
+ await assert.rejects(chat(reader).send(x,'message-fake-label','Impossible','PDG',uid(reader)),/refusé/);
+ const sent=await chat(reader).send(x,'message-entry-01','Mortalité à vérifier','Lecteur QA',uid(reader));assert.deepEqual(sent.context,x);assert.equal(sent.writerUid,uid(reader));
+ assert.deepEqual(await chat(reader).send(x,'message-entry-01','Mortalité à vérifier','Lecteur QA',uid(reader)),sent);
+ await assert.rejects(chat(reader).send({...x,date:'2026-12-05'},'message-entry-01','Mortalité à vérifier','Lecteur QA',uid(reader)),/utilisé/);
+ await assert.rejects(chat(reader).send(x,'message-entry-rate','Trop tôt','Lecteur QA',uid(reader)),/refusé/);
+ assert.deepEqual((await chat(owner).list(x,uid(owner)))[0].context,x);
+ const answer=await chat(owner).send(x,'message-answer-01','Je relève le rapport','PDG',uid(owner));assert.equal(answer.writerLabel,'PDG');
+ assert.deepEqual((await chat(reader).list(x,uid(reader))).map(m=>m.id),['message-entry-01','message-answer-01']);assert.equal((await chat(reader).list(x,uid(reader),1))[0].id,'message-answer-01');assert.equal(c.remoteDestination(await join(reader).mine(orgId),x).date,x.date);
+ await assert.rejects(chat(seller).list(x,uid(seller)),/refusé/);await assert.rejects(chat(reader).list(sale,uid(reader)),/refusé/);
+ await assert.rejects(chat(reader).list({...x,bandId:otherBand},uid(reader)),/refusé/);await assert.rejects(chat(reader).list({...x,orgId:'context-other-org'},uid(reader)),/refusé/);
+ await assert.rejects(chat(outsider).list(x,uid(outsider)),/refusé/);
+ const saleSent=await chat(seller).send(sale,'message-sale-01','Prix de vente à confirmer','Vendeur QA',uid(seller));assert.equal(saleSent.context.date,'2026-12-04');assert.deepEqual((await chat(owner).list(sale,uid(owner))).map(m=>m.context),[sale]);
+ await join(owner).respond(request.id,'revoked','Accès retiré',uid(owner),undefined,request.updatedAt);
+ await assert.rejects(chat(reader).list(x,uid(reader)),/refusé/);await assert.rejects(chat(reader).send(x,'message-entry-02','Après retrait','Lecteur QA',uid(reader)),/refusé/);
+ assert.equal((await chat(owner).list(x,uid(owner))).length,2);assert.throws(()=>c.remoteDestination({orgId,status:'revoked'},x));
+ await records(owner).publishBandStatus(x,'removed',uid(owner));await assert.rejects(chat(owner).list(x,uid(owner)),/refusé/);
+});

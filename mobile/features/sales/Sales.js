@@ -65,7 +65,7 @@ const Sales=forwardRef(function Sales({state,route,go,back,commit},ref){
  const firstDay=b?(b.salesRecords?.[today]?today:today<b.arrivalDate?b.arrivalDate:route.saleDate??today):today;
  const [start,setStart]=useState(firstDay),[end,setEnd]=useState(firstDay);
  const [lines,setLines]=useState(()=>b?sales.saleDraft(b,when,id):[]);
- const latest=useRef(lines),changeFlag=useRef(false),saving=useRef(false);
+ const latest=useRef(lines),changeFlag=useRef(false),saving=useRef(false),chatOpening=useRef(false);
  const [filter,setFilter]=useState(route.filter??'all'),[filterOpen,setFilterOpen]=useState(false);
  const [kind,setKind]=useState(route.kind??'band'),[person,setPerson]=useState(route.person??null);
  const entry=b?.participants?.find(p=>p.id===route.person);
@@ -153,8 +153,10 @@ const Sales=forwardRef(function Sales({state,route,go,back,commit},ref){
   const editable=route.name==='sales-edit'&&canEdit;
   const cumulative=sales.cumulativeSales(b,date,{includeDrafts:editable,...(editable&&changeFlag.current?{currentLines:lines}:{})});
   const show=d=>nav('sales-edit',{saleDate:d,period:p},{replace:true});
+  const openChat=async()=>{if(chatOpening.current||saving.current)return;chatOpening.current=true;try{if(editable&&changeFlag.current)await persist(x=>sales.saveDraft(x,date,latest.current));go({name:'company-chat-context',orgId:route.orgId,farmId:route.farmId,bandId:route.bandId,kind:'sale',date});}catch(e){setError(e.message);}finally{chatOpening.current=false;}};
   return <><Intro kicker={K} title={editable?'Enregistrer des ventes':'Consulter les ventes'} caption={editable?'Saisissez vos ventes puis enregistrez tous les jours en une seule fois.':undefined}/>
    <Tile title={dateText(date)} detail={'Jour '+bandDay(b,date)+(p&&p.count>1?' · '+(bandDay(b,date)-bandDay(b,p.start)+1)+' sur '+p.count+' jours':'')}/>
+   <View style={{alignSelf:'flex-end'}}><Action compact mode="quiet" label="Chat de cette journée" onPress={openChat}/></View>
    {editable&&p&&<View style={ui.topRow}><Action compact mode="quiet" label="‹ Jour précédent" disabled={prev<p.start} onPress={()=>show(prev)}/><Action compact mode="quiet" label="Jour suivant ›" disabled={next>p.end} onPress={()=>show(next)}/></View>}
    {editable?lines.map((line,i)=>{
     const one=sales.compute([line],{partial:true});

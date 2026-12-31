@@ -6,6 +6,8 @@ import {PeriodFields} from '../PeriodFields';
 import {Intro,Field,Action,Tile,Section,ui} from '../access/chrome';
 import {cloudServices} from '../cloudBackup/services';
 import {Choice} from '../PeriodFields';
+import {VetPhoto,VetPhotoPicker} from '../reports/VetPhoto';
+const vetPhoto=require('../reports/vet-photo.cjs');
 const vetCategories=require('../inventory/categories.cjs');
 const {hasRight}=require('./grant.cjs');
 const {validDate,rightFor}=require('./records.cjs');
@@ -60,7 +62,7 @@ export default function SharedScreens({route,go,back}){
  const grant=member?.status==='accepted'?member.grant:null;
  const farm=grant?.farms?.[route.farmId],band=farm?.bands?.[route.bandId];
  if(!grant)return <Intro title={!uid?'Connexion enregistrée indisponible':member?'Accès indisponible':'Vérification de l’accès…'} caption={error||'Cet espace partagé exige uniquement une session associée et des droits actifs.'}/>;
- if(route.name==='shared-company')return <><Intro kicker="Entreprise partagée" title={member.companyName} caption={'Rôle : '+grant.role}/><Section>Fermes accessibles</Section>
+ if(route.name==='shared-company')return <><Intro kicker="Entreprise partagée" title={member.companyName} caption={'Rôle : '+grant.role}/><Tile title="Chat de l’entreprise" detail="Discussions sur les rapports et les ventes" onPress={()=>go({name:'company-chat-context',orgId:route.orgId,remote:true})}/><Section>Fermes accessibles</Section>
   {Object.entries(grant.farms).map(([fid,f])=><Tile key={fid} title={f.name} onPress={()=>go({name:'shared-farm',orgId:route.orgId,farmId:fid})}/>)}
   {!Object.keys(grant.farms).length?<Text style={ui.muted}>Vous êtes membre. Aucune ferme n’a encore été attribuée.</Text>:null}</>;
  if(!farm)return <Intro title="Ferme non autorisée"/>;
@@ -360,10 +362,11 @@ function ExpenseList({uid,route,title,writable,go}){
  {next?<Action mode="outline" label="Afficher la suite" disabled={busy} onPress={()=>load(true)}/>:null}
  <Action mode="quiet" label="Actualiser" disabled={busy} onPress={()=>load()}/></>;
 }
-function Entry({uid,route,writable,title,band,back,go,manageInventory}){
+function Entry({uid,route,writable:grantedWrite,title,band,back,go,manageInventory}){
  const {kind,date}=route,scope={orgId:route.orgId,farmId:route.farmId,bandId:route.bandId};
  const [draft,D]=useState(null),[record,R]=useState(null),[busy,B]=useState(false),[msg,M]=useState(''),[err,E]=useState(''),[catalog,C]=useState([]),[catalogIndex,CI]=useState(null),[search,Q]=useState(''),[history,H]=useState(null),[historyPartial,HP]=useState(false);
  const prefix=periods.draftPrefix(uid,scope,kind),key=periods.dateKey(prefix,date);
+ const [review,V]=useState(null),writable=grantedWrite&&review?.status!=='pending';
  const moves=kind==='expense'?null:periods.dayMoves(band,route.period,date);
  const working=useRef(null),tail=useRef(Promise.resolve()),alive=useRef(true),lock=useRef(false),dirty=useRef(false),historyBusy=useRef(false),loadBusy=useRef(false);
  function persist(next){working.current=next;D(next);const task=tail.current.catch(()=>{}).then(()=>Storage.setItem(key,JSON.stringify(next)));tail.current=task;task.catch(()=>{if(alive.current)E('Le brouillon local n’a pas été confirmé. Réessayez avant de quitter.');});return task;}
@@ -376,10 +379,17 @@ function Entry({uid,route,writable,title,band,back,go,manageInventory}){
  async function load(){
   if(loadBusy.current)return;loadBusy.current=true;
   try{
-   const stored=await Storage.getItem(key),pending=stored?JSON.parse(stored):null;
+   const stored=await Storage.getItem(key);let pending=stored?JSON.parse(stored):null;
    const row=await cloudServices.sharedRecords.get(scope,kind,date,uid);
    if(!alive.current||lock.current)return;
    R(row);
+   try{const receipt=JSON.parse(await Storage.getItem(periods.reviewKey(key))||'null');
+    if(receipt?.id){const proposal=await cloudServices.sharedRecords.getProposal(scope,kind,receipt.id,uid);if(alive.current&&proposal){
+     V(proposal);
+     if(pending?.mutationId===proposal.id&&await Storage.getItem(key)===stored){await Storage.removeItem(key);pending=null;dirty.current=false;}
+    }}
+   }catch{/* A network error never marks an unconfirmed proposal as accepted. */}
+   if(!alive.current||lock.current)return;
    if(dirty.current&&working.current)return;
    if(pending&&writable){dirty.current=true;working.current=pending;D(pending);M('Brouillon conservé sur cet appareil.');}
    else{const activeRow=row?.payload?.deleted&&kind!=='expense'?{...row,payload:null}:row;const next=periods.refreshedDraft(working.current,activeRow,()=>blank(kind),id);if(next!==working.current){working.current=next;D(next);}}
@@ -391,16 +401,22 @@ function Entry({uid,route,writable,title,band,back,go,manageInventory}){
   if(!manageInventory||!writable||lock.current||!working.current)return;
   try{await persist(working.current);go({...route,name:'shared-stock-create-product',stockKind:'vet',declaredName:product.name??'',declaredUnit:product.unit??'g',reportProductId:product.id});}catch(e){E('Brouillon du rapport non confirmé. Réessayez.');}
  }
+ async function openChat(){
+  if(lock.current||!['report','sale'].includes(kind)||!working.current)return;lock.current=true;B(true);E('');
+  try{if(dirty.current)await persist(working.current);await tail.current;if(alive.current)go({name:'company-chat-context',...scope,kind,date,remote:true});}
+  catch(e){if(alive.current)E(e.message||'Le brouillon local n’a pas été confirmé.');}finally{lock.current=false;if(alive.current)B(false);}
+ }
  async function save(deleted=false){
   if(lock.current||!writable||!working.current)return;lock.current=true;B(true);E('');M('');
   const pending=deleted?{...working.current,payload:{...working.current.payload,deleted:true}}:working.current;
   try{
    await persist(pending);
-   const row=await cloudServices.sharedRecords.save(scope,kind,date,pending.payload,pending.mutationId,pending.baseRevision,uid);
+   const row=await cloudServices.sharedRecords.save(scope,kind,date,pending.payload,pending.mutationId,pending.baseRevision,uid,{reviewExisting:true});
+   if(row.reviewPending)await periods.rememberReview(Storage,key,row.proposal);
    await tail.current;
    await Storage.removeItem(key);
-   if(kind==='expense'&&deleted){if(alive.current)back();return;}
-   if(alive.current){dirty.current=false;R(row);const next={payload:row.payload,baseRevision:row.revision,mutationId:id()};working.current=next;D(next);M('Enregistré en ligne et relu depuis Firebase.');void refreshHistory();}
+   if(kind==='expense'&&deleted&&!row.reviewPending){if(alive.current)back();return;}
+   if(alive.current){dirty.current=false;R(row);const next={payload:row.payload,baseRevision:row.revision,mutationId:id()};working.current=next;D(next);if(row.reviewPending){V(row.proposal);M('Modification transmise au PDG. La version en ligne reste inchangée jusqu’à sa décision.');}else M('Enregistré en ligne et relu depuis Firebase.');void refreshHistory();}
   }catch(e){if(alive.current){E(e.message);if(e.code==='conflict'&&e.record)R(e.record);}}
   finally{lock.current=false;if(alive.current)B(false);}
  }
@@ -419,10 +435,10 @@ function Entry({uid,route,writable,title,band,back,go,manageInventory}){
    if(dirty.current)await persist(working.current);await tail.current;
    const result=await periods.savePeriodDrafts({storage:Storage,api:cloudServices.sharedRecords,scope,uid,kind,band,period:moves.period,alive:()=>alive.current});
    if(!alive.current)return;
-   const current=result.saved.find(r=>r.date===date);
-   if(current){dirty.current=false;R(current);const next={payload:current.payload,baseRevision:current.revision,mutationId:id()};working.current=next;D(next);}
+   const current=result.saved.find(r=>r.date===date)??result.proposed.find(r=>r.date===date);
+   if(current){dirty.current=false;R(current);const next={payload:current.payload,baseRevision:current.revision,mutationId:id()};working.current=next;D(next);if(current.reviewPending)V(current.proposal);}
    const conflict=result.failed.find(x=>x.date===date&&x.record);if(conflict)R(conflict.record);
-   M(result.saved.length+' jour(s) enregistré(s) et relu(s) en ligne.'+(result.empty.length?' '+result.empty.length+' brouillon(s) vide(s) conservé(s).':''));
+   M(result.saved.length+' jour(s) enregistré(s) et relu(s) en ligne.'+(result.proposed.length?' '+result.proposed.length+' modification(s) transmises pour validation du PDG.':'')+(result.empty.length?' '+result.empty.length+' brouillon(s) vide(s) conservé(s).':''));
    if(result.failed.length)E(result.failed.map(r=>r.date+' : '+r.message).join('\n'));
    void refreshHistory();
   }catch(e){if(alive.current)E(e.message);}
@@ -434,8 +450,10 @@ function Entry({uid,route,writable,title,band,back,go,manageInventory}){
  const set=(k,v)=>change({...payload,[k]:v});
  const field=(label,k,keyboardType)=>writable?<Field key={k} label={label} value={text(payload[k])} onChangeText={v=>set(k,v)} keyboardType={keyboardType}/>:<Tile key={k} title={label} detail={text(payload[k])||'Non renseigné'}/>;
  return <><Intro title={kindTitle[kind]} kicker={title} caption={(kind==='expense'?(payload.date??''):date)+(writable?' · Saisie partagée':' · Consultation')}/>
+ {['report','sale'].includes(kind)?<View style={{alignSelf:'flex-end'}}><Action compact mode="quiet" label="Chat de cette journée" disabled={busy} onPress={openChat}/></View>:null}
  {moves?.period.count>1?<><View style={ui.pair}><Action compact mode="quiet" label="‹ Jour précédent" disabled={busy||!moves.previous} onPress={()=>moveDay(moves.previous)}/><Action compact mode="quiet" label="Jour suivant ›" disabled={busy||!moves.next} onPress={()=>moveDay(moves.next)}/></View><Text style={ui.note}>Jour {moves.number} · {moves.index} sur {moves.period.count}</Text></>:null}
  {record?<Text style={ui.muted}>Version en ligne : {record.revision}</Text>:null}
+ {review?<Tile tint={review.status==='pending'} title={review.status==='pending'?'Modification en attente du PDG':review.status==='accepted'?'Modification acceptée':'Modification refusée'} detail={review.status==='pending'?'La déclaration officielle reste inchangée.':review.status==='rejected'?'La version officielle a été conservée.':'Le PDG a validé la correction.'}/>:null}
  {kind==='expense'?<>
   {field('Date de la dépense','date')}{field('Libellé de la dépense','label')}{field('Montant (FCFA)','amount','number-pad')}
   {writable&&!record?<><Section>Catégorie</Section>{Object.entries(expenseCategories).filter(([k])=>k!=='feedManual'||band?.feedCostMode==='manual').map(([k,t])=><Tile key={k} title={(payload.category===k?'✓ ':'')+t} onPress={()=>set('category',k)}/>)}</>:<Tile title='Catégorie' detail={expenseCategories[payload.category]??payload.category}/>}
@@ -449,7 +467,8 @@ function Entry({uid,route,writable,title,band,back,go,manageInventory}){
   {field('Observations','observations')}
   {(payload.products??[]).map((p,i)=>writable?<View key={p.id??i} style={ui.box}>{catalog.length?<Action compact mode="outline" label="Choisir dans la pharmacie" onPress={()=>{CI(catalogIndex===i?null:i);Q('');}}/>:null}
    {catalogIndex===i?<><Field label="Rechercher un produit" value={search} onChangeText={Q}/>{catalog.filter(v=>v.name.toLowerCase().includes(search.toLowerCase())).slice(0,8).map((v,index)=><Tile key={v.catalogId??index} title={v.name} detail={v.unit??'Choisir g ou ml'} onPress={()=>{set('products',payload.products.map((x,n)=>n===i?{...x,name:v.name,catalogId:v.catalogId,unit:v.unit??x.unit??'g',quantity:v.unit&&x.unit&&v.unit!==x.unit?'':x.quantity,price:null,priceBasis:undefined}:x));CI(null);}}/>)}</>:null}
-   <Field label={'Produit vétérinaire '+(i+1)} value={p.name??''} onChangeText={v=>set('products',payload.products.map((x,n)=>n===i?{...x,name:v,catalogId:undefined,price:null,priceBasis:undefined}:x))}/><Field label='Quantité consommée' value={text(p.quantity)} keyboardType='decimal-pad' onChangeText={v=>set('products',payload.products.map((x,n)=>n===i?{...x,quantity:v}:x))}/><View style={ui.pair}>{['g','ml'].map(unit=><Action key={unit} compact mode={p.unit===unit?'primary':'outline'} label={unit} onPress={()=>set('products',payload.products.map((x,n)=>n===i&&x.unit!==unit?{...x,unit,quantity:'',catalogId:undefined,price:null,priceBasis:undefined}:x))}/>)}</View>{manageInventory&&!p.catalogId?<Action compact mode='outline' label='Créer la fiche dans la pharmacie' onPress={()=>openProduct(p)}/>:null}<Action mode='quiet' label='Retirer le produit' onPress={()=>set('products',payload.products.filter((_,n)=>n!==i))}/></View>:<Tile key={p.id??i} title={p.name} detail={text(p.quantity)+' '+(p.unit??'')}/>)}
+   <Field label={'Produit vétérinaire '+(i+1)} value={p.name??''} onChangeText={v=>set('products',payload.products.map((x,n)=>n===i?{...x,name:v,catalogId:undefined,price:null,priceBasis:undefined}:x))}/>
+   <VetPhotoPicker scope={scope} date={date} row={p} uid={uid} disabled={busy} onChange={fields=>{const current=working.current?.payload;if(current?.products.some(x=>x.id===p.id))change({...current,products:current.products.map(x=>x.id===p.id?{...x,...fields}:x)});}}/><Field label='Quantité consommée' value={text(p.quantity)} keyboardType='decimal-pad' onChangeText={v=>set('products',payload.products.map((x,n)=>n===i?{...x,quantity:v}:x))}/><View style={ui.pair}>{['g','ml'].map(unit=><Action key={unit} compact mode={p.unit===unit?'primary':'outline'} label={unit} onPress={()=>set('products',payload.products.map((x,n)=>n===i&&x.unit!==unit?{...x,unit,quantity:'',catalogId:undefined,price:null,priceBasis:undefined}:x))}/>)}</View>{manageInventory&&!p.catalogId?<Action compact mode='outline' label='Créer la fiche dans la pharmacie' onPress={()=>openProduct(p)}/>:null}<Action mode='quiet' label='Retirer le produit' onPress={()=>set('products',payload.products.filter((_,n)=>n!==i))}/></View>:<View key={p.id??i}><Tile title={vetPhoto.label(p)} detail={vetPhoto.quantityLabel(p)}/><VetPhoto scope={scope} date={date} row={p} uid={uid}/></View>)}
   {writable?<Action mode='outline' label='Ajouter un produit vétérinaire' onPress={()=>set('products',[...(payload.products??[]),{id:id(),name:'',quantity:'',unit:'g',price:null}])}/>:null}
  </>:<>
   {totals?<Tile title="Cumul des ventes" detail={totals.quantity+' sujets · '+totals.net+' FCFA'}/>:<Text style={ui.muted}>Cumul en cours de chargement…</Text>}

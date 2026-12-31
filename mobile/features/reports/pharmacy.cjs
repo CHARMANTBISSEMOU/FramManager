@@ -31,6 +31,7 @@ function createAndSelect(state,{orgId,farmId,bandId},entryDate,boughtOn,form,id,
 }
 function priceDraft(draft,record,data,day,strict=true){
  return {...draft,products:(draft.products??[]).map(row=>{
+  if(row.photoId&&(!String(row.name??'').trim()||!String(row.quantity??'').trim()))return {...row,...(!String(row.name??'').trim()?{catalogId:undefined}:{}),price:null,priceBasis:undefined};
   if(!String(row.name??'').trim()&&!String(row.quantity??'').trim())return row;
   const prior=record?.products?.find(x=>x.id===row.id&&x.catalogId===row.catalogId&&x.unit===row.unit&&x.name===row.name);
   // Historical known values stay immutable; legacy units may be retained only

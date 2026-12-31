@@ -7,8 +7,9 @@ import {Action,Section,Tile,Toggle,colors,ui} from '../access/chrome';
 const {backupMeta,mutationOf,pristine,restoreOnEmpty}=require('./model.cjs');
 const {savePortable,listPortable}=require('../portableBackup/files.cjs');
 const archiveModel=require('./conflict.cjs');
+const {groups}=require('../sharedWorkspace/audit.cjs');
 
-export default function CloudBackupPanel({auth,backup,sync,state,commit,onSignOut}){
+export default function CloudBackupPanel({auth,backup,sync,state,commit,onSignOut,go}){
  const user=auth.getCurrentUser();
  const [remote,setRemote]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [notice,setNotice]=useState(''),[available,setAvailable]=useState(false);
@@ -116,12 +117,14 @@ export default function CloudBackupPanel({auth,backup,sync,state,commit,onSignOu
    ],{cancelable:true,onDismiss:resolve});
   });
  });
+ const pendingReviews=groups(state).reduce((n,g)=>n+g.pendingCount,0);
  return <View style={{gap:10}}>
   <Section>Sauvegarde et récupération</Section>
   <Text style={ui.muted}>Compte : {user.email}</Text>
   {state.cloudResetPending?<Text style={ui.note}>Une réinitialisation a été interrompue. Terminez-la dans Paramètres avant de sauvegarder ou récupérer des données.</Text>:null}
    {!user.emailVerified?<Text style={ui.note}>Confirmez votre adresse e-mail, puis utilisez « Vérifier mon adresse » pour accéder à la sauvegarde.</Text>:<>
    <Text style={ui.muted}>Les données métier sont sauvegardées dans ce compte. Les photos et les PDF locaux ne sont pas inclus.</Text>
+   {pendingReviews>0&&go?<Tile tint title={pendingReviews+' modification(s) à valider'} detail="Les modifications proposées n’ont pas remplacé les saisies officielles. Consultez les écarts avant décision." onPress={()=>go({name:'owner-audit'})}/>:null}
    {remote?<Tile title={'Sauvegarde n° '+remote.revision} detail={new Date(remote.savedAt).toLocaleString('fr-FR')}/>:available?<Text style={ui.muted}>Aucune sauvegarde disponible.</Text>:null}
    <Action label="Vérifier ma sauvegarde" mode="outline" disabled={busy||!!state.cloudResetPending} onPress={status}/>
    {!pristine(state)&&state.localProfile&&!comparison&&<Action label="Sauvegarder maintenant" disabled={busy||!!state.cloudResetPending} onPress={()=>Alert.alert('Sauvegarder dans ce compte ?',user.email+' recevra une copie des données métier de cet appareil.',[
@@ -154,6 +157,7 @@ export default function CloudBackupPanel({auth,backup,sync,state,commit,onSignOu
     {comparison.knownRevision?<Action label="Sauvegarder les changements" disabled={busy} onPress={save}/>:
      <><Text style={ui.muted}>Une copie différente existe. Conservez d’abord son fichier JSON complet dans un dossier privé si vous souhaitez la remplacer. Ce fichier est une archive de secours Firebase, pas un export métier ordinaire.</Text>
       {Platform.OS==='android'&&<Action label="Sauvegarder cet appareil" disabled={busy||mutationOf(state)!==comparison.localMutation} onPress={replace}/>}</>}
+    <Action mode="outline" label="Conserver la sauvegarde Firebase" disabled={busy} onPress={()=>{setComparison(null);setNotice('La sauvegarde en ligne et les données de ce téléphone restent inchangées.');}}/>
     {mutationOf(state)!==comparison.localMutation&&<Text style={ui.muted}>Les données ont changé. Vérifiez à nouveau la sauvegarde.</Text>}
    </View>}
    <Action label="Récupérer sur ce téléphone" mode="outline" disabled={busy||!pristine(state)} onPress={restore}/>
