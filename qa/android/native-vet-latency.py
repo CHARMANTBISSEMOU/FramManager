@@ -46,23 +46,26 @@ def camera_picker(d,filename):
     (OUT/("vet-camera-failure-"+filename+".xml")).write_text(d.last_xml)
     return False
 def file_picker(d,filename='fram-vet-qa.jpg',existing=False):
-    opened=set();selected=False;attempts=0;camera=False;selected_at=None
+    opened=set();selected=False;attempts=0;camera=False;selected_at=None;picker_seen=False
     for i in range(60):
         root=d.dump()
-        if selected and is_app(root):
+        if not is_app(root) and any('documentsui' in n.get('package','').lower() for n in root.iter('node')):
+            picker_seen=True
+        if picker_seen and is_app(root):
             choose=d.search(root,r"^Choisir une image existante$")
             see=d.search(root,r"^Voir la photo du produit$")
             if choose is not None and choose.get("enabled")=="true" and see is not None and d.search(root,r"Photo enregistrée sur cet appareil"):
                 # Replacing an existing photo initially leaves its old preview button
                 # visible. Wait for processing to finish before opening the new one.
                 elapsed=time.monotonic()-(selected_at or time.monotonic())
-                print("METRIC first visible local photo, gallery tap to UI seconds",round(elapsed,2),flush=True)
+                print("METRIC first visible local photo, gallery tap to UI seconds",round(elapsed,2), 'selection timestamp measured' if selected_at is not None else 'selection time unavailable',flush=True)
                 time.sleep(.3)
                 root=d.dump()
                 choose=d.search(root,r"^Choisir une image existante$")
                 see=d.search(root,r"^Voir la photo du produit$")
                 if choose is not None and choose.get("enabled")=="true" and see is not None:
                     assert not d.search(root,r"Cette photo dépasse|Impossible de lire cette photo|Impossible d’ajouter la photo|format.*non pris en charge"),"Image processing failed"
+                    d.screenshot("vet-local-attachment-"+filename)
                     print("PASS: camera-size JPEG selected via Android gallery",filename,flush=True);return
         d.screenshot("vet-photo-picker-"+filename+"-"+str(i))
         # If Android opened a preview, choose its explicit confirmation.
