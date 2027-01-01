@@ -58,7 +58,7 @@ function parse(doc,kind,date){
  if(kind!=='expense'&&Boolean(payload.deleted)!==Boolean(f.voided?.booleanValue))throw Error('Annulation distante non conforme.');
  return {kind,date,revision,mutationId,writerUid,payload,updatedAt:f.updatedAt?.timestampValue};
 }
-function createSharedRecords({projectId,auth,fetchImpl=globalThis.fetch,emulatorOrigin}){
+function createSharedRecords({projectId,auth,fetchImpl=globalThis.fetch,emulatorOrigin,prepareLocalPhoto}){
  if(!/^[a-z][a-z0-9-]{4,29}$/.test(projectId??'')||typeof fetchImpl!=='function')throw Error('Espace partagé non configuré.');
  if(emulatorOrigin&&!/^http:\/\/(?:127\.0\.0\.1|localhost|10\.0\.2\.2):[0-9]{2,5}$/.test(emulatorOrigin))throw Error('Émulateur invalide.');
  const root='projects/'+projectId+'/databases/(default)/documents',url=(emulatorOrigin??'https://firestore.googleapis.com')+'/v1/'+root;
@@ -145,9 +145,17 @@ function createSharedRecords({projectId,auth,fetchImpl=globalThis.fetch,emulator
   const writes=[];
   for(const photo of vetPhotos.photosForReport(payload.products)){
    const p=photoPath(scope,date,photo.photoId),existing=parsePhoto(await request(s,p,'GET',undefined,true));
-   if(existing){if(photo.photoB64&&photo.photoB64!==existing)throw Error('Une autre photo porte cet identifiant.');continue;}
-   if(!photo.photoB64)throw Error('Photo vétérinaire manquante. Conservez le brouillon et réessayez.');
-   writes.push({update:{name:root+p,fields:{photoB64:stringValue(photo.photoB64),writerUid:stringValue(s.uid),mutationId:stringValue(mutationId)}},currentDocument:{exists:false},updateTransforms:[{fieldPath:'createdAt',setToServerValue:'REQUEST_TIME'}]});
+   // A pending file is resolved only in the already-authorized sync. Stable
+   // photoId + cached canonical JPEG make retries byte-identical.
+   let encoded=photo.photoB64;
+   if(photo.photoPending){
+    if(photo.photoPending.startsWith('member-')&&!photo.photoPending.startsWith('member-'+s.uid+'.'))throw Error('Photo locale d’un autre compte.');
+    try{if(typeof prepareLocalPhoto!=='function')throw Error('Préparation locale indisponible.');encoded=await prepareLocalPhoto(scope,date,photo);s.alive();}
+    catch(e){throw Object.assign(Error(e.message||'Photo locale à vérifier. Reprenez la photo ; la saisie est conservée.'),{status:422});}
+   }
+   if(existing){if(encoded&&encoded!==existing)throw Error('Une autre photo porte cet identifiant.');continue;}
+   if(!vetPhotos.validPhotoB64(encoded))throw Error('Photo vétérinaire manquante. Conservez le brouillon et réessayez.');
+   writes.push({update:{name:root+p,fields:{photoB64:stringValue(encoded),writerUid:stringValue(s.uid),mutationId:stringValue(mutationId)}},currentDocument:{exists:false},updateTransforms:[{fieldPath:'createdAt',setToServerValue:'REQUEST_TIME'}]});
   }
   return writes;
  }

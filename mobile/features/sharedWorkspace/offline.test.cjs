@@ -48,3 +48,12 @@ test('perte réseau avec compte authentifié : garde cache et données de l’ut
  assert.equal((await a.refreshMemberships('alice')).rows.length,1);assert.equal(await a.records.getBandStatus(scope,'alice'),'active');
  const r=await a.records.save(scope,'sale',day,payload(2),'offline-006',null,'alice',{});assert(r.localPending);f.restoreNetwork();await a.flush('alice');assert.equal(f.writes.length,1);
 });
+test('rapport avec photo locale rend la main avant synchronisation, file vérifiée à froid et livraison unique',async()=>{
+ const f=fixture();let a=f.make();await a.refreshMemberships('alice');await a.records.getBandStatus(scope,'alice');
+ const photoPayload={products:[{id:'local-vet-row',photoId:'photo-deferred-1',photoPending:'member-alice.jpg'}]};
+ const saved=await a.records.save(scope,'report',day,photoPayload,'offline-photo-1',null,'alice',{});
+ assert(saved.localPending);assert.equal(f.writes.length,0);assert.equal((await a.pending('alice')).length,1);
+ f.cut();a=f.make();const restored=await a.records.get(scope,'report',day,'alice');assert.equal(restored.payload.products[0].photoPending,'member-alice.jpg');
+ f.join();await a.flush('alice');assert.deepEqual(f.writes,['offline-photo-1']);assert.equal((await a.pending('alice')).length,0);
+ await a.flush('alice');assert.equal(f.writes.length,1);
+});

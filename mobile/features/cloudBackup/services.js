@@ -1,6 +1,7 @@
 import {Platform} from 'react-native';
 import Storage from 'expo-sqlite/kv-store';
 import * as SecureStore from 'expo-secure-store';
+import {vetPhotoStage} from '../reports/vet-photo-files';
 const {createFirebaseAuth}=require('../access/firebase-auth.cjs');
 const {createFirestoreBackup}=require('./firestore.cjs');
 const {createPublicDirectory}=require('../publicDirectory/transport.cjs');
@@ -32,7 +33,7 @@ function configure(){
   const backup=createFirestoreBackup({projectId,auth,...firestoreOptions});
   const publicDirectory=createPublicDirectory({projectId,auth,...firestoreOptions});
   const joinRequests=createJoinRequests({projectId,auth,...firestoreOptions});
-  const sharedRecords=createSharedRecords({projectId,auth,...firestoreOptions});
+  const sharedRecords=createSharedRecords({projectId,auth,...firestoreOptions,prepareLocalPhoto:vetPhotoStage.prepare});
   const memberOffline=createOfflineWorkspace({storage:Storage,auth,join:joinRequests,records:sharedRecords,namespace:projectId});
   const contextChat=createContextChat({projectId,auth,...firestoreOptions});
   const syncDiagnostics=createLocalSyncDiagnostics({getIdentity:()=>{const u=auth.getCurrentUser();return u?u.uid+':'+auth.getSessionVersion():null;}});

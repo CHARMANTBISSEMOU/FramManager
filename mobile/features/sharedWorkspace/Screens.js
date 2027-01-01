@@ -367,7 +367,8 @@ function Entry({uid,route,writable:grantedWrite,title,band,back,go,manageInvento
  const {kind,date}=route,scope={orgId:route.orgId,farmId:route.farmId,bandId:route.bandId};
  const [draft,D]=useState(null),[record,R]=useState(null),[busy,B]=useState(false),[msg,M]=useState(''),[err,E]=useState(''),[catalog,C]=useState([]),[catalogIndex,CI]=useState(null),[search,Q]=useState(''),[history,H]=useState(null),[historyPartial,HP]=useState(false);
  const prefix=periods.draftPrefix(uid,scope,kind),key=periods.dateKey(prefix,date);
- const [review,V]=useState(null),[saleSaved,SS]=useState(false),writable=grantedWrite;
+ const [review,V]=useState(null),[saleSaved,SS]=useState(false),[photoBusy,PB]=useState(false),photoLock=useRef(false),writable=grantedWrite;
+ const beginPhoto=busy=>{if(busy&&photoLock.current)return false;photoLock.current=busy;PB(busy);return true;};
  const moves=kind==='expense'?null:periods.dayMoves(band,route.period,date);
  const working=useRef(null),tail=useRef(Promise.resolve()),alive=useRef(true),lock=useRef(false),dirty=useRef(false),historyBusy=useRef(false),loadBusy=useRef(false);
  function persist(next){working.current=next;D(next);const task=tail.current.catch(()=>{}).then(()=>Storage.setItem(key,JSON.stringify(next)));tail.current=task;task.catch(()=>{if(alive.current)E('Le brouillon local n’a pas été confirmé. Réessayez avant de quitter.');});return task;}
@@ -403,18 +404,18 @@ function Entry({uid,route,writable:grantedWrite,title,band,back,go,manageInvento
   }catch(e){if(alive.current)E(e.message);}finally{loadBusy.current=false;}
  }
  useEffect(()=>{alive.current=true;void load();void refreshHistory();const timer=setInterval(()=>{if(!lock.current&&!dirty.current&&AppState.currentState==='active')void load();},6000);const historyTimer=setInterval(()=>{if(AppState.currentState==='active')void refreshHistory();},30000);return()=>{alive.current=false;clearInterval(timer);clearInterval(historyTimer);};},[]);
- function change(payload){if(writable&&!lock.current&&working.current){dirty.current=true;SS(false);const current=working.current;void persist({...current,payload,...(current.attempted?{mutationId:id(),attempted:false}:{})}).catch(()=>{});}}
+ function change(payload){if(writable&&!lock.current&&working.current){dirty.current=true;SS(false);const current=working.current;const task=persist({...current,payload,...(current.attempted?{mutationId:id(),attempted:false}:{})});void task.catch(()=>{});return task;}}
  async function openProduct(product){
   if(!manageInventory||!writable||lock.current||!working.current)return;
   try{await persist(working.current);go({...route,name:'shared-stock-create-product',stockKind:'vet',declaredName:product.name??'',declaredUnit:product.unit??'g',reportProductId:product.id});}catch(e){E('Brouillon du rapport non confirmé. Réessayez.');}
  }
  async function openChat(){
-  if(lock.current||!['report','sale'].includes(kind)||!working.current)return;lock.current=true;B(true);E('');
+  if(lock.current||photoLock.current||!['report','sale'].includes(kind)||!working.current)return;lock.current=true;B(true);E('');
   try{if(dirty.current)await persist(working.current);await tail.current;if(alive.current)go({name:'company-chat-context',...scope,kind,date,remote:true});}
   catch(e){if(alive.current)E(e.message||'Le brouillon local n’a pas été confirmé.');}finally{lock.current=false;if(alive.current)B(false);}
  }
  async function save(deleted=false){
-  if(lock.current||!writable||!working.current)return;lock.current=true;B(true);E('');M('');
+  if(lock.current||photoLock.current||!writable||!working.current)return;lock.current=true;B(true);E('');M('');
   const pending={...working.current,attempted:true,...(deleted?{payload:{...working.current.payload,deleted:true}}:{})};
   try{
    if(kind==='sale'&&!deleted&&!periods.shouldSend(kind,pending)){M('Aucune vente renseignée.');return;}
@@ -439,14 +440,14 @@ function Entry({uid,route,writable:grantedWrite,title,band,back,go,manageInvento
  }
 
  async function moveDay(next){
-  if(!next||lock.current)return;
+  if(!next||lock.current||photoLock.current)return;
   lock.current=true;B(true);E('');
   try{await tail.current;if(alive.current)go({...route,date:next,period:moves.period},{replace:true});}
   catch{if(alive.current)E('Le brouillon n’a pas été enregistré. Réessayez avant de changer de jour.');}
   finally{lock.current=false;if(alive.current)B(false);}
  }
  async function saveAll(){
-  if(lock.current||!writable||!moves||!working.current)return;
+  if(lock.current||photoLock.current||!writable||!moves||!working.current)return;
   lock.current=true;B(true);E('');M('');
   try{
    if(dirty.current)await persist({...working.current,attempted:true});await tail.current;
@@ -472,8 +473,8 @@ function Entry({uid,route,writable:grantedWrite,title,band,back,go,manageInvento
  </>;
  const field=(label,k,keyboardType)=>writable?<Field key={k} label={label} value={text(payload[k])} onChangeText={v=>set(k,v)} keyboardType={keyboardType}/>:<Tile key={k} title={label} detail={text(payload[k])||'Non renseigné'}/>;
  return <><Intro title={kindTitle[kind]} kicker={title} caption={(kind==='expense'?(payload.date??''):date)+(writable?' · Saisie partagée':' · Consultation')}/>
- {['report','sale'].includes(kind)?<View style={{alignSelf:'flex-end'}}><Action compact mode="quiet" label="Chat de cette journée" disabled={busy} onPress={openChat}/></View>:null}
- {moves?.period.count>1?<><View style={ui.pair}><Action compact mode="quiet" label="‹ Jour précédent" disabled={busy||!moves.previous} onPress={()=>moveDay(moves.previous)}/><Action compact mode="quiet" label="Jour suivant ›" disabled={busy||!moves.next} onPress={()=>moveDay(moves.next)}/></View><Text style={ui.note}>Jour {moves.number} · {moves.index} sur {moves.period.count}</Text></>:null}
+ {['report','sale'].includes(kind)?<View style={{alignSelf:'flex-end'}}><Action compact mode="quiet" label="Chat de cette journée" disabled={busy||photoBusy} onPress={openChat}/></View>:null}
+ {moves?.period.count>1?<><View style={ui.pair}><Action compact mode="quiet" label="‹ Jour précédent" disabled={busy||photoBusy||!moves.previous} onPress={()=>moveDay(moves.previous)}/><Action compact mode="quiet" label="Jour suivant ›" disabled={busy||photoBusy||!moves.next} onPress={()=>moveDay(moves.next)}/></View><Text style={ui.note}>Jour {moves.number} · {moves.index} sur {moves.period.count}</Text></>:null}
  {record?.localPending?<Text style={ui.note}>Dernière saisie sur cet appareil · en attente de synchronisation{record.blocked?' · '+record.blocked:''}</Text>:record?<Text style={ui.muted}>Version en ligne : {record.revision}</Text>:null}
  {review?<Tile tint={review.status==='pending'} title={review.status==='pending'?'Modification en attente du PDG':review.status==='accepted'?'Modification acceptée':'Modification refusée'} detail={review.status==='pending'?'Votre dernière saisie a été enregistrée. Vous pouvez la modifier à nouveau. Le PDG choisira la version officielle.':review.status==='rejected'?'La version officielle a été conservée.':'Le PDG a validé la correction.'}/>:null}
  {kind==='expense'?<>
@@ -490,7 +491,7 @@ function Entry({uid,route,writable:grantedWrite,title,band,back,go,manageInvento
   {(payload.products??[]).map((p,i)=>writable?<View key={p.id??i} style={ui.box}>{catalog.length?<Action compact mode="outline" label="Choisir dans la pharmacie" onPress={()=>{CI(catalogIndex===i?null:i);Q('');}}/>:null}
    {catalogIndex===i?<><Field label="Rechercher un produit" value={search} onChangeText={Q}/>{catalog.filter(v=>v.name.toLowerCase().includes(search.toLowerCase())).slice(0,8).map((v,index)=><Tile key={v.catalogId??index} title={v.name} detail={v.unit??'Choisir g ou ml'} onPress={()=>{set('products',payload.products.map((x,n)=>n===i?{...x,name:v.name,catalogId:v.catalogId,unit:v.unit??x.unit??'g',quantity:v.unit&&x.unit&&v.unit!==x.unit?'':x.quantity,price:null,priceBasis:undefined}:x));CI(null);}}/>)}</>:null}
    <Field label={'Produit vétérinaire '+(i+1)} value={p.name??''} onChangeText={v=>set('products',payload.products.map((x,n)=>n===i?{...x,name:v,catalogId:undefined,price:null,priceBasis:undefined}:x))}/>
-   <VetPhotoPicker scope={scope} date={date} row={p} uid={uid} disabled={busy} onChange={fields=>{const current=working.current?.payload;if(current?.products.some(x=>x.id===p.id))change({...current,products:current.products.map(x=>x.id===p.id?{...x,...fields}:x)});}}/><Field label='Quantité consommée' value={text(p.quantity)} keyboardType='decimal-pad' onChangeText={v=>set('products',payload.products.map((x,n)=>n===i?{...x,quantity:v}:x))}/><View style={ui.pair}>{['g','ml'].map(unit=><Action key={unit} compact mode={p.unit===unit?'primary':'outline'} label={unit} onPress={()=>set('products',payload.products.map((x,n)=>n===i&&x.unit!==unit?{...x,unit,quantity:'',catalogId:undefined,price:null,priceBasis:undefined}:x))}/>)}</View>{manageInventory&&!p.catalogId?<Action compact mode='outline' label='Créer la fiche dans la pharmacie' onPress={()=>openProduct(p)}/>:null}<Action mode='quiet' label='Retirer le produit' onPress={()=>set('products',payload.products.filter((_,n)=>n!==i))}/></View>:<View key={p.id??i}><Tile title={vetPhoto.label(p)} detail={vetPhoto.quantityLabel(p)}/><VetPhoto member scope={scope} date={date} row={p} uid={uid}/></View>)}
+   <VetPhotoPicker member scope={scope} date={date} row={p} uid={uid} disabled={busy||photoBusy} onBusy={beginPhoto} onChange={fields=>{const current=working.current?.payload;if(!current?.products.some(x=>x.id===p.id)||!writable||lock.current)throw Error('La ligne de saisie ne se trouve plus dans ce rapport.');return change({...current,products:current.products.map(x=>x.id===p.id?{...x,...fields}:x)});}}/><Field label='Quantité consommée' value={text(p.quantity)} keyboardType='decimal-pad' onChangeText={v=>set('products',payload.products.map((x,n)=>n===i?{...x,quantity:v}:x))}/><View style={ui.pair}>{['g','ml'].map(unit=><Action key={unit} compact mode={p.unit===unit?'primary':'outline'} label={unit} onPress={()=>set('products',payload.products.map((x,n)=>n===i&&x.unit!==unit?{...x,unit,quantity:'',catalogId:undefined,price:null,priceBasis:undefined}:x))}/>)}</View>{manageInventory&&!p.catalogId?<Action compact mode='outline' label='Créer la fiche dans la pharmacie' onPress={()=>openProduct(p)}/>:null}<Action mode='quiet' label='Retirer le produit' onPress={()=>set('products',payload.products.filter((_,n)=>n!==i))}/></View>:<View key={p.id??i}><Tile title={vetPhoto.label(p)} detail={vetPhoto.quantityLabel(p)}/><VetPhoto member scope={scope} date={date} row={p} uid={uid}/></View>)}
   {writable?<Action mode='outline' label='Ajouter un produit vétérinaire' onPress={()=>set('products',[...(payload.products??[]),{id:id(),name:'',quantity:'',unit:'g',price:null}])}/>:null}
  </>:<>
   {totals?<Tile title="Cumul des ventes" detail={totals.quantity+' sujets · '+totals.net+' FCFA'}/>:<Text style={ui.muted}>Cumul en cours de chargement…</Text>}
@@ -502,7 +503,7 @@ function Entry({uid,route,writable:grantedWrite,title,band,back,go,manageInvento
   {writable?<Action mode="outline" label="Ajouter une ligne" onPress={()=>set('lines',[...payload.lines,{id:id(),label:'',quantity:'',unitPrice:'',discount:'0'}])}/>:null}
  </>}
  {err?<Text accessibilityRole="alert" style={ui.error}>{err}</Text>:null}{msg?<Text style={ui.note}>{msg}</Text>:null}
- {writable?<Action label={busy?'Enregistrement…':kind==='expense'?'Enregistrer la dépense':moves?.period.count>1?'Tout enregistrer':'Enregistrer la journée'} disabled={busy||kind==='expense'&&(!validDate(payload.date)||payload.date<band.arrivalDate||payload.deleted===true)} onPress={()=>moves?.period.count>1?saveAll():save()}/>:null}
+ {writable?<Action label={busy?'Enregistrement…':kind==='expense'?'Enregistrer la dépense':moves?.period.count>1?'Tout enregistrer':'Enregistrer la journée'} disabled={busy||photoBusy||kind==='expense'&&(!validDate(payload.date)||payload.date<band.arrivalDate||payload.deleted===true)} onPress={()=>moves?.period.count>1?saveAll():save()}/>:null}
  {writable&&kind==='expense'&&record&&!record.payload.deleted?<Action mode='danger' label='Supprimer la dépense' disabled={busy} onPress={()=>Alert.alert('Supprimer cette dépense ?', 'La version précédente reste dans l’historique distant.',[{text:'Annuler',style:'cancel'},{text:'Confirmer',onPress:()=>save(true)}])}/>:null}
  {writable&&msg&&moves?.period.count===1?<Action mode="quiet" label="Fermer la saisie" onPress={back}/>:null}
  </>;
