@@ -23,7 +23,7 @@ test('five real Firebase emulator identities: first download, idle, reconnect an
  const [owner,...members]=await Promise.all(['budget-owner','budget-a','budget-b','budget-c','budget-d','budget-e'].map(verify));
  const oid=owner.getCurrentUser().uid,orgId='read-budget-fake-org',farmId='farm-budget';
  const card={id:orgId,name:'Ferme budget fictive',description:'Recette',registered:'2026',published:true};
- let state=createLocalProfile(access.initialState(),'fake-budget-owner','PDG fictif');
+ let state=createLocalProfile(access.initialState(),'local-budget-owner','PDG fictif');
  state=access.createCompany(state,{...card});state=access.createFarm(state,orgId,{id:farmId,name:'Ferme fictive'});
  const scopes=['band-a','band-b'].map(bandId=>({orgId,farmId,bandId}));
  for(const s of scopes)state=access.createBand(state,orgId,farmId,{id:s.bandId,name:s.bandId,type:'Poulets de chair',arrivalDate:'2026-01-01',received:1000});
