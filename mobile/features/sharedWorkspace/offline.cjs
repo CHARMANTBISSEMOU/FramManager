@@ -12,7 +12,11 @@ const validUid=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(x);
 const transient=e=>!e?.status||e.status===408||e.status===429||e.status>=500;
 const sameScope=(a,b)=>a.orgId===b.orgId&&a.farmId===b.farmId&&a.bandId===b.bandId;
 const failure=message=>Object.assign(Error(message),{status:403});
-function createOfflineWorkspace({storage,auth,join,records,namespace='v1'}){
+// History is a background convenience, not the upload permission check. A
+// screen explicitly opened online always fetches current data.
+const HISTORY_WARM_MS=15*60*1000, HISTORY_BACKOFF_MS=5*60*1000;
+
+function createOfflineWorkspace({storage,auth,join,records,namespace='v1',now=Date.now}){
  const prefix='frammanager.member.offline.'+namespace+'.';
  const root=uid=>prefix+keyPart(uid)+'.';
  const current=()=>auth.getOfflineUid?.()??(auth.getCurrentUser()?.emailVerified?auth.getCurrentUser().uid:null);
@@ -21,16 +25,17 @@ function createOfflineWorkspace({storage,auth,join,records,namespace='v1'}){
  const read=async(key,fallback)=>{const raw=await storage.getItem(key);return raw==null?fallback:JSON.parse(raw);};
  const write=(key,value)=>storage.setItem(key,JSON.stringify(value));
  const mkey=uid=>root(uid)+'memberships';
- let serial=Promise.resolve(),refreshing=new Map(),flushing=new Map(),priming=new Map(),primedAt=new Map();
+ let serial=Promise.resolve(),refreshing=new Map(),flushing=new Map(),priming=new Map(),primedAt=new Map(),reconnectEpoch=new Map(),offlineSeen=new Set(),primeSignature=new Map();
+ const lifetime=String(now())+"-"+Math.random().toString(36).slice(2);let reconnectSequence=0;
  const exclusive=fn=>{const task=serial.catch(()=>{}).then(fn);serial=task.catch(()=>{});return task;};
  function validateRow(row,uid){if(!row||row.requesterUid!==uid||!row.orgId)throw failure('Adhésion locale invalide.');if(row.status==='accepted')validateGrant(row.grant);return row;}
  async function membershipRows(uid){check(uid);const rows=await read(mkey(uid),[]);check(uid);return rows.map(r=>validateRow(r,uid));}
  async function refreshMemberships(uid){
-  check(uid);if(!online(uid))return {rows:await membershipRows(uid),offline:true};
+  check(uid);if(!online(uid)){offlineSeen.add(uid);return {rows:await membershipRows(uid),offline:true};}
   if(refreshing.has(uid))return refreshing.get(uid);
   const p=(async()=>{
-   try{const rows=(await collectPages(cursor=>join.listMine(cursor))).map(r=>validateRow(r,uid));check(uid);await exclusive(()=>write(mkey(uid),rows));return {rows,offline:false};}
-   catch(e){check(uid);if(!transient(e)){await exclusive(()=>write(mkey(uid),[]));throw e;}return {rows:await membershipRows(uid),offline:true};}
+   try{const rows=(await collectPages(cursor=>join.listMine(cursor))).map(r=>validateRow(r,uid));check(uid);await exclusive(()=>write(mkey(uid),rows));if(offlineSeen.delete(uid)){reconnectEpoch.set(uid,lifetime+'-'+(++reconnectSequence));primedAt.delete(uid);}return {rows,offline:false};}
+   catch(e){check(uid);if(!transient(e)){await exclusive(()=>write(mkey(uid),[]));throw e;}offlineSeen.add(uid);return {rows:await membershipRows(uid),offline:true};}
   })();refreshing.set(uid,p);try{return await p;}finally{if(refreshing.get(uid)===p)refreshing.delete(uid);}
  }
  async function mine(orgId,uid){
@@ -48,12 +53,13 @@ function createOfflineWorkspace({storage,auth,join,records,namespace='v1'}){
   return g;
  }
  const scopeKey=(uid,scope,method,args=[])=>root(uid)+'data.'+[scope.orgId,scope.farmId,scope.bandId,method,...args].map(keyPart).join('.');
- async function cached(method,scope,uid,args,right,fallback){
+ async function cached(method,scope,uid,args,right,fallback,strictNetwork=false){
   check(uid);await grantFor(uid,scope,right);const key=scopeKey(uid,scope,method,args);
   if(online(uid)){
    try{const result=await records[method](scope,...args,uid);check(uid);await grantFor(uid,scope,right);await write(key,result);if(method==='list')for(const row of result.items??[]){const rk=scopeKey(uid,scope,'get',[args[0],row.date]);await exclusive(async()=>{const prior=await read(rk,null);if(!prior||prior.revision<=row.revision)await write(rk,row);});}return result;}
-   catch(e){check(uid);if(!transient(e)){await storage.removeItem(key);throw e;}}
+   catch(e){check(uid);if(!transient(e)){await storage.removeItem(key);throw e;}if(strictNetwork)throw e;}
   }
+  if(strictNetwork)throw Error('Réseau indisponible pour préparer le cache.');
   const r=await read(key,undefined);check(uid);await grantFor(uid,scope,right);
   if(r!==undefined)return r;
   if(fallback!==undefined)return fallback;
@@ -140,8 +146,16 @@ function createOfflineWorkspace({storage,auth,join,records,namespace='v1'}){
   return {...page,items:[...items.values()]};
  }
  async function prime(uid,rows){
-  if(priming.has(uid)||Date.now()-(primedAt.get(uid)??0)<120000)return;
-  const task=primeImpl(uid,rows);priming.set(uid,task);try{await task;primedAt.set(uid,Date.now());}finally{priming.delete(uid);}
+  check(uid);if(!online(uid)||priming.has(uid))return;
+  const signature=JSON.stringify(rows.filter(r=>r.status==='accepted').map(r=>[r.orgId,r.updatedAt??'',r.grant]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))));
+  if(primeSignature.get(uid)===signature&&primedAt.has(uid)&&now()-primedAt.get(uid)<120000)return;
+  const backoffKey=root(uid)+'historyWarmBackoff';
+  if(await read(backoffKey,0)>now())return;
+  if(priming.has(uid)||!online(uid))return;
+  const task=primeImpl(uid,rows);priming.set(uid,task);
+  try{await task;primedAt.set(uid,now());primeSignature.set(uid,signature);}
+  catch(e){if(e?.status===429){check(uid);await write(backoffKey,now()+HISTORY_BACKOFF_MS);}else throw e;}
+  finally{priming.delete(uid);}
  }
  async function primeImpl(uid,rows){
   // Prepare status for each assigned band before loss of connectivity. Avoid
@@ -150,17 +164,46 @@ function createOfflineWorkspace({storage,auth,join,records,namespace='v1'}){
   for(const row of rows.filter(x=>x.status==='accepted')){
    for(const [fid,f] of Object.entries(row.grant.farms)){
     const farm={orgId:row.orgId,farmId:fid};
-    if(row.grant.rights.includes('farm.inventory.view'))try{await cached('getFarmStock',farm,uid,[],'farm.inventory.view');}catch{}
+    if(row.grant.rights.includes('farm.inventory.view'))try{await cached('getFarmStock',farm,uid,[],'farm.inventory.view',undefined,true);}catch(e){if(e?.status===429)throw e;}
     for(const bid of Object.keys(f.bands)){
      if(current()!==uid)return;
      const s={...farm,bandId:bid};
-     try{const st=await getBandStatus(s,uid);if(!st||st==='removed')continue;}catch{continue;}
-     // Cache all authorized journal pages for offline consultation. Each read is
-     // scoped, bounded and can be resumed on the next warm-up.
-     for(const kind of ['report','sale','expense'])if(row.grant.rights.includes(rightFor(kind)))try{
-      let cursor=null;for(let i=0;i<20;i++){const page=await cached('list',s,uid,[kind,cursor],rightFor(kind));if(!page.next||page.next===cursor)break;cursor=page.next;}
-     }catch{}
-     for(const [method,right] of [['getCatalog','band.reports'],['getResult','band.result'],['getBandCosts','band.expenses'],['getTariffs','band.expenses.write']])if(row.grant.rights.includes(right))try{await cached(method,s,uid,[],right);}catch{}
+     try{const st=await cached('getBandStatus',s,uid,[],null,undefined,true);if(!st||st==='removed')continue;}catch(e){if(e?.status===429)throw e;continue;}
+     // History warm-up is separate from foreground reads and outbox replay.
+     // Persist only a successfully completed pass; do not mistake a fallback
+     // page or interrupted scan for a fresh history. New grants/reconnects
+     // get a fresh pass, and a large history resumes its bounded cursor.
+     for(const kind of ['report','sale','expense'])if(row.grant.rights.includes(rightFor(kind))){
+      const marker=scopeKey(uid,s,'historyWarm',[kind]);
+      const grantRevision=String(row.updatedAt??'');
+      const epoch=reconnectEpoch.get(uid)??0;
+      let state=await read(marker,{});
+      // A process restart by itself does not invalidate a completed download.
+      // An observed network interruption forces a fresh pass once.
+      const matches=state.grantRevision===grantRevision;
+      const currentEpoch=epoch===0||state.epoch===epoch;
+      const fresh=matches&&currentEpoch&&state.complete===true&&now()-state.at<HISTORY_WARM_MS&&now()>=state.at;
+      if(fresh||matches&&currentEpoch&&state.retryAt>now())continue;
+      let cursor=matches&&currentEpoch&&!state.complete?state.cursor??null:null;
+      try{
+       for(let i=0;i<20;i++){
+        const page=await cached('list',s,uid,[kind,cursor],rightFor(kind),undefined,true);
+        if(page.next&&page.next===cursor)throw Error('Pagination de l’historique invalide.');
+        cursor=page.next??null;
+        check(uid);
+        const complete=cursor===null;
+        state={grantRevision,epoch,at:now(),cursor,complete};
+        await write(marker,state);
+        if(complete)break;
+       }
+      }catch(e){
+       check(uid);
+       await write(marker,{grantRevision,epoch,at:now(),cursor,complete:false,retryAt:now()+HISTORY_BACKOFF_MS});
+       // Do not spend the remaining history/metadata quota on a 429.
+       if(e?.status===429)throw e;
+      }
+     }
+     for(const [method,right] of [['getCatalog','band.reports'],['getResult','band.result'],['getBandCosts','band.expenses'],['getTariffs','band.expenses.write']])if(row.grant.rights.includes(right))try{await cached(method,s,uid,[],right,undefined,true);}catch(e){if(e?.status===429)throw e;}
 
     }
    }
