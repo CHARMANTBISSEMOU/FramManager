@@ -109,23 +109,29 @@ def file_picker(d,filename='fram-vet-qa.jpg',existing=False):
     raise AssertionError("Le sélecteur natif n’a pas confirmé la photo JPEG haute résolution.")
 def show_image(d,name,expected=None):
     from PIL import Image
-    for attempt in range(5):
-        root=d.dump()
-        show=d.search(root,r"^Voir la photo du produit$")
+    # A prior wait(scroll=True) may have left the form at its very bottom.
+    # Search toward the top first, then down; a visible preview must contain
+    # the expected pixels, not just an attachment marker.
+    def check_picture(root):
         picture=d.search(root,r"^Photo privée du produit vétérinaire$")
-        if picture is not None:
-            d.screenshot(name)
-            if expected:
-                box=list(map(int,re.findall(r"\d+",picture.get("bounds"))))
-                im=Image.open(OUT/(name+".png")).convert("RGB").crop(tuple(box))
-                pixels=list(im.getdata())
-                count=sum(1 for r,g,b in pixels if (r>g+45 and r>b+25) if expected=="red") if expected=="red" else sum(1 for r,g,b in pixels if b>r+40 and b>g+20)
-                if count<500:
-                    d.swipe();time.sleep(.5);continue
-            return
+        if picture is None:return False
+        d.screenshot(name)
+        if not expected:return True
+        box=list(map(int,re.findall(r"\d+",picture.get("bounds"))))
+        im=Image.open(OUT/(name+".png")).convert("RGB").crop(tuple(box))
+        count=sum(1 for r,g,b in im.getdata() if r>g+45 and r>b+25) if expected=="red" else sum(1 for r,g,b in im.getdata() if b>r+40 and b>g+20)
+        return count>=500
+    for attempt in range(18):
+        root=d.dump()
+        if check_picture(root):return
+        show=d.search(root,r"^Voir la photo du produit$")
+        hide=d.search(root,r"^Masquer la photo$")
         if show is not None and show.get("enabled")=="true":
-            x,y=d.bounds(show);d.adb("shell","input","tap",str(x),str(y));time.sleep(2)
-        else:d.swipe()
+            x,y=d.bounds(show);d.adb("shell","input","tap",str(x),str(y));time.sleep(2);continue
+        if hide is not None:
+            d.swipe();time.sleep(.4);continue
+        d.swipe(down=attempt<7);time.sleep(.4)
+    (OUT/(name+"-failure.xml")).write_text(d.last_xml)
     d.screenshot(name+"-failure")
     raise AssertionError("Photo preview missing or wrong image: "+name)
 def network(cut):
