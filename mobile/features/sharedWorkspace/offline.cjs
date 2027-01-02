@@ -7,6 +7,7 @@ const {normalizeMovement}=require('./stock-command.cjs');
 const {normalizeTariffRequest}=require('./tariffs.cjs');
 const {collectPages}=require('../publicDirectory/alerts.cjs');
 const periods=require('./period.cjs');
+const {pendingPhotos}=require('../reports/vet-photo.cjs');
 const keyPart=x=>encodeURIComponent(String(x??''));
 const validUid=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(x);
 const transient=e=>!e?.status||e.status===408||e.status===429||e.status>=500;
@@ -123,7 +124,16 @@ function createOfflineWorkspace({storage,auth,join,records,namespace='v1'}){
    catch(e){if(current()!==uid)break;if(transient(e)&&e.code!=='conflict')break;await block(uid,op.id,e.message);}
   }return results;})();flushing.set(uid,task);try{return await task;}finally{if(flushing.get(uid)===task)flushing.delete(uid);}
  }
- async function submit(op){const queued=await enqueue(op);let row;try{row=(await flush(op.uid)).get(queued.id);}catch{}return row??(queued.type==='record'?localRecord(queued):command(queued));}
+ async function submit(op){
+  const queued=await enqueue(op);
+  if(queued.type==='record'&&queued.kind==='report'&&pendingPhotos(queued.payload)){
+   // The durable outbox is success, not a completed upload. Let the UI return
+   // before starting the slower network/codec path; restart uses regular flush.
+   setTimeout(()=>{if(current()===op.uid)void flush(op.uid).catch(()=>{});},300);
+   return localRecord(queued);
+  }
+  let row;try{row=(await flush(op.uid)).get(queued.id);}catch{}return row??(queued.type==='record'?localRecord(queued):command(queued));
+ }
  async function save(s,k,d,p,id,base,u,options){normalize(k,d,p);return submit({type:'record',scope:s,kind:k,date:d,payload:p,id,baseRevision:base,uid:u,right:rightFor(k)+'.write',options});}
  async function submitStockCommand(s,id,p,u){return submit({type:'stock',scope:s,id,payload:p,normalized:normalizeMovement(p),uid:u,right:'farm.inventory.manage'});}
  async function submitTariffCommand(s,id,p,u){return submit({type:'tariff',scope:s,id,payload:p,normalized:normalizeTariffRequest(p),uid:u,right:'band.expenses.write'});}

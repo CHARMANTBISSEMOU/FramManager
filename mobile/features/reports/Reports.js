@@ -50,6 +50,8 @@ export default function Reports({state,route,go,back,commit}){
  const vetChoices=pharmacy.choices(state,route),vetData=farm?.inventory?.vet,miscChoices=farm?.preferences?.miscLabels??[];
  const entryDate=route.date??prior?.start;
  const [draft,draw]=useState(()=>b&&entryDate?m.draftShape(b,entryDate):{products:[]});
+ const [photoBusy,setPhotoBusy]=useState(false),photoLock=useRef(false);
+ const beginPhoto=busy=>{if(busy&&photoLock.current)return false;photoLock.current=busy;setPhotoBusy(busy);return true;};
  const latest=useRef(draft),reportDirty=useRef(false),chatOpening=useRef(false),reportSaving=useRef(false);
  const sourceSignature=JSON.stringify([b?.reports?.[entryDate]??null,b?.reportDrafts?.[entryDate]??null]);
  useEffect(()=>{
@@ -83,6 +85,13 @@ export default function Reports({state,route,go,back,commit}){
   return m.vetPreview(priced);
  }catch{return null;}};
  const vetPatch=(id,fn)=>update('products',latest.current.products.map(row=>row.id===id?fn(row):row));
+ const capturePhoto=async(id,fields)=>{
+  const current=latest.current;
+  if(!edit||!current.products.some(row=>row.id===id))throw Error('La ligne de saisie ne se trouve plus dans ce rapport.');
+  const next={...current,products:current.products.map(row=>row.id===id?{...row,...fields}:row)};
+  reportDirty.current=true;latest.current=next;draw(next);
+  await commit(s=>a.updateBand(s,route.orgId,route.farmId,route.bandId,x=>m.saveDraft(x,entryDate,next),writeRight));
+ };
  async function addVet(){
   if(vetSaving.current||!addingVet)return;
   vetSaving.current=true;setError('');setVetBusy(true);
@@ -168,7 +177,7 @@ export default function Reports({state,route,go,back,commit}){
    const rate=recorded?.sacks>0?recorded.feedRate:settings.bandReference(state,b,age,d,feedCatalog);
    const feedItem=feedCatalog.find(x=>x.id===(recorded?.sacks>0?recorded.feedStockId:rate?.itemId));
    const save=(advance)=>{
-    if(reportSaving.current||chatOpening.current)return;reportSaving.current=true;
+    if(reportSaving.current||chatOpening.current||photoLock.current)return;reportSaving.current=true;
     let saved=0,empty=0;
     setError('');
     commit(s=>{
@@ -181,10 +190,10 @@ export default function Reports({state,route,go,back,commit}){
      return pharmacy.save(s,route,advance?d:p,key,true);
     }).then(()=>{reportSaving.current=false;reportDirty.current=false;if(advance&&hasNext){nextTo();return;}setNotice(saved?(saved===1?'1 rapport enregistré.':saved+' rapports enregistrés.')+(empty>0?' '+empty+' jour'+(empty===1?' vide ignoré.':'s vides ignorés.'):''):'Aucune nouvelle saisie à enregistrer.');},e=>{reportSaving.current=false;setError(e.message);});
    };
-   const openChat=async()=>{if(chatOpening.current||vetSaving.current||reportSaving.current)return;chatOpening.current=true;setError('');try{if(edit&&reportDirty.current)await commit(s=>a.updateBand(s,route.orgId,route.farmId,route.bandId,x=>m.saveDraft(x,d,latest.current),'band.reports.write'));go({name:'company-chat-context',orgId:route.orgId,farmId:route.farmId,bandId:route.bandId,kind:'report',date:d});}catch(e){setError(e.message);}finally{chatOpening.current=false;}};
+   const openChat=async()=>{if(chatOpening.current||vetSaving.current||reportSaving.current||photoLock.current)return;chatOpening.current=true;setError('');try{if(edit&&reportDirty.current)await commit(s=>a.updateBand(s,route.orgId,route.farmId,route.bandId,x=>m.saveDraft(x,d,latest.current),'band.reports.write'));go({name:'company-chat-context',orgId:route.orgId,farmId:route.farmId,bandId:route.bandId,kind:'report',date:d});}catch(e){setError(e.message);}finally{chatOpening.current=false;}};
    return <><Intro title={edit?'Saisir le rapport':'Consulter le rapport'} kicker={K} caption={fr(d)+(p.count>1?' · '+(m.bandDay(b,d)-m.bandDay(b,p.start)+1)+' sur '+p.count+' jours':'')}/>
-    <View style={{alignSelf:'flex-end'}}><Action compact mode="quiet" label="Chat de cette journée" disabled={vetBusy} onPress={openChat}/></View>
-    <View style={ui.pair}><View style={ui.fill}><Action compact label={'‹ Jour '+(age-1)} mode="quiet" disabled={prev<p.start||age<=1} onPress={()=>reportTo(prev,p,{replace:true})}/></View><View style={ui.fill}><Text style={[ui.note,{textAlign:'center'}]}>Jour {age}</Text></View><View style={ui.fill}><Action compact label={'Jour '+(age+1)+' ›'} mode="quiet" disabled={!hasNext} onPress={nextTo}/></View></View>
+    <View style={{alignSelf:'flex-end'}}><Action compact mode="quiet" label="Chat de cette journée" disabled={vetBusy||photoBusy} onPress={openChat}/></View>
+    <View style={ui.pair}><View style={ui.fill}><Action compact label={'‹ Jour '+(age-1)} mode="quiet" disabled={photoBusy||prev<p.start||age<=1} onPress={()=>reportTo(prev,p,{replace:true})}/></View><View style={ui.fill}><Text style={[ui.note,{textAlign:'center'}]}>Jour {age}</Text></View><View style={ui.fill}><Action compact label={'Jour '+(age+1)+' ›'} mode="quiet" disabled={photoBusy||!hasNext} onPress={nextTo}/></View></View>
     {!edit?<><View style={ui.pair}><View style={[ui.fill,{minWidth:0}]}><Tile title="Mortalité" detail={draft.deaths||'Non saisi'}/></View><ReportCumulative value={cumulative.deaths} unit="morts"/></View><Tile title="Ration (poulets consommés)" detail={draft.consumed||'Non saisi'}/><View style={ui.pair}><View style={[ui.fill,{minWidth:0}]}><Tile title="Aliment consommé en sacs" detail={draft.sacks||'Non saisi'}/></View><ReportCumulative value={cumulative.sacks} unit="sacs"/></View>{[['Chauffage',draft.fuel?.type?draft.fuel.type+' · '+draft.fuel.quantity+' × '+draft.fuel.price+' · '+cash(m.heatingTotal(draft)):draft.heating],['Observations',draft.observations]].map(([t,v])=><Tile key={t} title={t} detail={v||'Non saisi'}/>)}<Section>Produits vétérinaires</Section>{draft.products.map(x=><View key={x.id}><Tile title={vetPhoto.label(x)} detail={vetPhoto.quantityLabel(x)+' · '+(m.vetPreview(x)===null?'Prix à compléter':cash(m.vetPreview(x)))}/><VetPhoto scope={route} date={d} row={x} uid={cloudServices?.auth.getCurrentUser()?.uid}/></View>)}</>:
     <><View style={ui.pair}><View style={[ui.fill,{minWidth:0}]}><Field label="Mortalité" value={draft.deaths} onChangeText={v=>update('deaths',v)} keyboardType="number-pad"/></View><ReportCumulative value={cumulative.deaths} unit="morts"/></View>
      <Field label="Ration (poulets consommés)" value={draft.consumed} onChangeText={v=>update('consumed',v)} keyboardType="number-pad"/>
@@ -204,7 +213,7 @@ export default function Reports({state,route,go,back,commit}){
         onChange={name=>vetPatch(row.id,x=>pharmacy.select(x,vetChoices.find(v=>v.name===name)??{name},d))}/>
        {row.catalogId?<Text style={ui.muted}>{vetEnabled?'Catalogue de cette ferme · '+row.unit:'Catalogue désactivé · aucun mouvement de stock'}</Text>:
         <Field label="Nom du produit (saisie ponctuelle)" value={row.name} maxLength={90} onChangeText={name=>vetPatch(row.id,x=>({...x,name}))}/>}
-       <VetPhotoPicker scope={route} date={d} row={row} uid={cloudServices?.auth.getCurrentUser()?.uid} disabled={vetBusy} onChange={fields=>vetPatch(row.id,x=>({...x,...fields}))}/>
+       <VetPhotoPicker scope={route} date={d} row={row} uid={cloudServices?.auth.getCurrentUser()?.uid} ownerSession={state.session} disabled={vetBusy||photoBusy} onBusy={beginPhoto} onChange={fields=>capturePhoto(row.id,fields)}/>
        {canAddVet&&addingVet!==row.id&&<Action compact mode="quiet" label="Créer dans la pharmacie" onPress={()=>{setAddingVet(row.id);setVetForm({...vet.blankForm,name:row.name});setVetBoughtOn(entryDate);}}/>}
        {canAddVet&&addingVet===row.id&&<View style={[ui.box,nestedReportForm]}>
         <VetProductFields value={vetForm} onChange={setVetForm} categoryItems={vetData?.items??[]} inlineFormStyle={reportForm}/>
@@ -223,8 +232,8 @@ export default function Reports({state,route,go,back,commit}){
       <Action mode="quiet" label="＋ Ajouter une ligne" onPress={()=>update('products',[...latest.current.products,{id:key(),name:'',quantity:'',unit:'',price:''}])}/>
      </View>
      <Field label="Observations" value={draft.observations} onChangeText={v=>update('observations',v)} placeholder="Ajouter une note" multiline maxLength={500}/>
-     {b.live<0&&<Text style={ui.note}>Écart de stock : {n.format(-b.live)} sujet(s) à vérifier. Déclarations conservées.</Text>}{Err}{!!notice&&<Text accessibilityLiveRegion="polite" style={ui.note}>{notice}</Text>}{hasNext&&<Action label={'Enregistrer et passer au jour '+(age+1)} onPress={()=>save(true)}/>}
-     <Action mode={hasNext?'outline':'primary'} label="Enregistrer" onPress={()=>save(false)}/>{!!notice&&<Action label="Fermer la saisie" mode="quiet" onPress={back}/> }
+     {b.live<0&&<Text style={ui.note}>Écart de stock : {n.format(-b.live)} sujet(s) à vérifier. Déclarations conservées.</Text>}{Err}{!!notice&&<Text accessibilityLiveRegion="polite" style={ui.note}>{notice}</Text>}{hasNext&&<Action label={'Enregistrer et passer au jour '+(age+1)} disabled={photoBusy} onPress={()=>save(true)}/>}
+     <Action mode={hasNext?'outline':'primary'} label="Enregistrer" disabled={photoBusy} onPress={()=>save(false)}/>{!!notice&&<Action label="Fermer la saisie" mode="quiet" onPress={back}/> }
     </>}
    </>;
  }

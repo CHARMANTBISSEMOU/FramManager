@@ -64,6 +64,7 @@ function validate(s){
  safeTree(s);return s;
 }
 function exportFile(state,at=new Date().toISOString()){
+ requireThat(!vetPhotos.hasPendingLocalPhotos(state),'Une photo vétérinaire locale attend sa préparation. Réessayez après préparation ; aucun fichier incomplet n’a été créé.');
  requireThat(state?.schema===1&&state.session===state.localProfile?.id&&!!state.session,'Ouvrez votre espace local pour exporter.');
  requireThat(!state.cloudWorkspace&&!state.cloudOrganisations&&!state.remoteOrganisations,'Les espaces partagés en ligne nécessitent un export distinct.');
  requireThat(Array.isArray(state.organisations)&&Array.isArray(state.requests),'Espace local incompatible.');

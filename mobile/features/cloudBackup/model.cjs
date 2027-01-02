@@ -1,5 +1,6 @@
 'use strict';
 const {validateOrganisation}=require('../partners/model.cjs');
+const {hasPendingLocalPhotos}=require('../reports/vet-photo.cjs');
 const pieceLimit=100000, maxPieces=12, schema=1;
 const keys=['schema','session','localProfile','organisations','requests','feedStores',
  'moduleLinkRequests','devicePreferences','extensionPrefs'];
@@ -20,6 +21,7 @@ const validate=(s)=>{
 };
 function pack(state){
  validate(state);
+ if(hasPendingLocalPhotos(state))throw Error('Une photo vétérinaire locale attend sa préparation. Réessayez la sauvegarde dans quelques instants ; aucune donnée n’a été effacée.');
  // Never enable this transfer for a future synced/shared workspace without a scoped export.
  if(state.cloudWorkspace||state.cloudOrganisations||state.remoteOrganisations)throw Error('Les espaces déjà partagés en ligne ne sont pas exportés ici.');
  let localFiles=0;

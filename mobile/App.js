@@ -25,6 +25,7 @@ import Alerts from './features/alerts/Alerts';
 import OwnerAudit from './features/alerts/OwnerAudit';
 import useDirectoryAlerts from './features/publicDirectory/useDirectoryAlerts';
 import usePhotoSync from './features/publicDirectory/usePhotoSync';
+import useVetPhotoPreparation from './features/reports/useVetPhotoPreparation';
 import SharedScreens from './features/sharedWorkspace/Screens';
 import ConflictScreen from './features/sharedWorkspace/ConflictScreen';
 import useOwnerSync from './features/sharedWorkspace/useOwnerSync';
@@ -72,6 +73,7 @@ function Parcours({updateReady}) {
  useCloudBackupAuto(state,commit,!storageLoading&&!storageMessage);
  usePhotoSync(state,!storageLoading&&!storageMessage);
  const route=stack.at(-1),salesRef=useRef(null);
+ useVetPhotoPreparation(state,commit,!storageLoading&&!storageMessage,route);
  const salesRoute=route.name.startsWith('sales')||route.name.startsWith('result');
  const saleOrg=route.name==='sales-edit'?access.orgOf(state,route.orgId):null;
  const saleFarm=saleOrg?.farms.find(f=>f.id===route.farmId);

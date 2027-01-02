@@ -80,7 +80,7 @@ function saveReport(b,d,draft,mutationId,feedItems,state){
    &&price===Number((basis.amount/basis.capacity).toFixed(12))?basis:null;
   const product={id:x.id,name,quantity,price,...(priceBasis?{priceBasis}:{}),...(name&&x.catalogId?{catalogId:x.catalogId,unit:x.unit}:vet.measures.includes(x.unit)?{unit:x.unit}:{}),...image};
   const prior=records(b)[d]?.products?.find(p=>p.id===x.id&&p.photoId===image.photoId);
-  if(prior?.photoB64&&!product.photoB64&&image.photoId)product.photoB64=prior.photoB64;
+  if(prior?.photoB64&&!product.photoB64&&image.photoId){delete product.photoPending;product.photoB64=prior.photoB64;}
   if(price!==null&&!Number.isSafeInteger(vetAmount(product)))throw new Error('Le montant du produit est trop élevé.');
   return product;
  });
