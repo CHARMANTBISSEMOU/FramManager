@@ -207,7 +207,15 @@ try:
 finally:network(False)
 # No manual sync, owner automatically receives the image.
 owner.home();owner.tap(r"^Alertes");owner.wait(r"Modifications des collaborateurs",seconds=90);owner.tap(r"Modifications des collaborateurs")
-owner.tap(r"Collaborateur Photo QA.*Rapports");owner.tap(day_label+r".*modification reçue");owner.tap(r"Nouvelle saisie.*Photo vétérinaire")
+owner.tap(r"Collaborateur Photo QA.*Rapports")
+# When there is only one affected day/revision, the UI opens its detail
+# directly. That is the expected layout observed in the previous run.
+if owner.search(owner.dump(),r"Produit à identifier") is None:
+    if owner.search(owner.dump(),day_label+r".*modification reçue") is not None:
+        owner.tap(day_label+r".*modification reçue")
+    if owner.search(owner.dump(),r"Produit à identifier") is None:
+        owner.tap(r"Nouvelle saisie.*Photo vétérinaire")
+owner.wait(day_label+r".*Rapports",seconds=45)
 owner.wait(r"Produit à identifier",seconds=45,scroll=True);owner.tap(r"Voir la photo du produit")
 owner.wait(r"Photo privée du produit vétérinaire",seconds=45,scroll=True);owner.screenshot("vet-photo-02-owner-alert")
 owner.tap(r"Masquer la photo");owner.tap(r"Ouvrir la saisie actuelle");owner.wait(r"Saisir le rapport",seconds=30)
@@ -240,7 +248,11 @@ show_image(member,"vet-photo-08-official-image-while-pending","blue")
 
 owner.home();owner.tap(r"^Alertes");owner.wait(r"Modifications des collaborateurs",seconds=90);owner.tap(r"Modifications des collaborateurs")
 owner.wait(r"Collaborateur Photo QA.*Rapports.*1 modification",seconds=90,scroll=True);owner.tap(r"Collaborateur Photo QA.*Rapports")
-owner.tap(day_label+r".*modification reçue");owner.tap(r"Modification à valider.*Photo vétérinaire")
+if owner.search(owner.dump(),r"Avant / Après") is None:
+    if owner.search(owner.dump(),day_label+r".*modification reçue") is not None:
+        owner.tap(day_label+r".*modification reçue")
+    if owner.search(owner.dump(),r"Avant / Après") is None:
+        owner.tap(r"Modification à valider.*Photo vétérinaire")
 owner.wait(r"Avant / Après",seconds=45,scroll=True);owner.wait(r"Avant · Vitamine Photo QA",seconds=45,scroll=True)
 owner.tap(r"Voir la photo du produit");owner.wait(r"Photo privée du produit vétérinaire",seconds=45,scroll=True);owner.screenshot("vet-photo-09-owner-before")
 owner.wait(r"Proposition · Vitamine Photo QA",seconds=45,scroll=True);owner.tap(r"Voir la photo du produit")
