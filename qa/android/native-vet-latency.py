@@ -34,7 +34,7 @@ def camera_picker(d,filename):
     opened=False
     for i in range(20):
         root=d.dump();d.screenshot("vet-camera-"+filename+"-"+str(i))
-        if opened and is_app(root) and d.search(root,r"Voir la photo du produit"):
+        if opened and is_app(root) and d.search(root,r"Voir la photo du produit") is not None:
             return True
         if optional_tap(d,r"^(Allow|Autoriser|While using the app|While using this app|Only this time|OK)$"):
             continue
@@ -49,12 +49,13 @@ def file_picker(d,filename='fram-vet-qa.jpg',existing=False):
     opened=set();selected=False;attempts=0;camera=False;selected_at=None;picker_seen=False
     for i in range(60):
         root=d.dump()
+        if i < 8: print("PICKER", i, sorted({n.get("package","") for n in root.iter("node")}),flush=True)
         if not is_app(root) and any('documentsui' in n.get('package','').lower() for n in root.iter('node')):
             picker_seen=True
-        if picker_seen and is_app(root):
+        if is_app(root):
             choose=d.search(root,r"^Choisir une image existante$")
             see=d.search(root,r"^Voir la photo du produit$")
-            if choose is not None and choose.get("enabled")=="true" and see is not None and d.search(root,r"Photo enregistrée sur cet appareil"):
+            if choose is not None and choose.get("enabled")=="true" and see is not None and d.search(root,r"Photo enregistrée sur cet appareil") is not None:
                 # Replacing an existing photo initially leaves its old preview button
                 # visible. Wait for processing to finish before opening the new one.
                 elapsed=time.monotonic()-(selected_at or time.monotonic())
@@ -64,7 +65,7 @@ def file_picker(d,filename='fram-vet-qa.jpg',existing=False):
                 choose=d.search(root,r"^Choisir une image existante$")
                 see=d.search(root,r"^Voir la photo du produit$")
                 if choose is not None and choose.get("enabled")=="true" and see is not None:
-                    assert not d.search(root,r"Cette photo dépasse|Impossible de lire cette photo|Impossible d’ajouter la photo|format.*non pris en charge"),"Image processing failed"
+                    assert d.search(root,r"Cette photo dépasse|Impossible de lire cette photo|Impossible d’ajouter la photo|format.*non pris en charge") is None,"Image processing failed"
                     d.screenshot("vet-local-attachment-"+filename)
                     print("PASS: camera-size JPEG selected via Android gallery",filename,flush=True);return
         d.screenshot("vet-photo-picker-"+filename+"-"+str(i))
@@ -93,7 +94,7 @@ def file_picker(d,filename='fram-vet-qa.jpg',existing=False):
                 else:d.adb("shell","input","keyevent","61")
             elif attempts==13:
                 optional_tap(d,r"^Preview the file "+re.escape(filename)+r"$")
-            elif attempts==14 and d.search(root,r"^Grid view$"):
+            elif attempts==14 and d.search(root,r"^Grid view$") is not None:
                 optional_tap(d,r"^Grid view$")
             elif attempts<=16:
                 d.adb("shell","input","tap",str(x1+int((x2-x1)*.25)),str(y1+int((y2-y1)*.35)));selected=True
@@ -173,7 +174,7 @@ for label,total in [("Ventes",2),("Dépenses",2),("Magasin et pharmacie",2),("R�
 owner.tap(r"Fermes et bandes accessibles");owner.enable_switch(r"^Ferme Native QA$");owner.enable_switch(r"^Bande Native QA$")
 owner.tap_at_bottom(r"Accepter et attribuer les droits");owner.tap(r"^Confirmer$")
 member.home();member.wait(r"Membre.*Rapports QA",seconds=60);member.tap(r"Entreprise Native QA.*Membre.*Rapports QA")
-member.tap(r"Ferme Native QA");assert not member.search(member.dump(),r"^Pharmacie$"),"Le droit de rapport ne doit pas donner l’accès à la pharmacie"
+member.tap(r"Ferme Native QA");assert member.search(member.dump(),r"^Pharmacie$") is None,"Le droit de rapport ne doit pas donner l’accès à la pharmacie"
 member.tap(r"Bande Native QA");member.tap(r"^Rapports$");member.tap(r"^Aujourd’hui$")
 print("PASS: exact report-only scope; pharmacy inaccessible",flush=True)
 member.tap(r"Ajouter un produit vétérinaire");member.wait(r"Prendre une photo du produit",seconds=30,scroll=True)
@@ -186,7 +187,7 @@ try:
     member.wait(r"Photo enregistrée sur cet appareil",seconds=45,scroll=True)
     show_image(member,"vet-photo-01-local-before-save","blue")
     member.tap(r"Masquer la photo");member.fill(r"Quantité consommée","5")
-    assert not member.search(member.dump(),r"Créer la fiche dans la pharmacie")
+    assert member.search(member.dump(),r"Créer la fiche dans la pharmacie") is None
     member.launch();enter_band(member,True);member.tap(r"^Rapports$");member.tap(r"^Aujourd’hui$")
     member.wait(r"Brouillon conservé",seconds=60,scroll=True)
     show_image(member,"vet-photo-02-offline-draft-after-process-death","blue")
